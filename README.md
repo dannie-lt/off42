@@ -12,12 +12,12 @@ OFF42 is an open-source office toolkit for documents, spreadsheets, presentation
 
 | Platform | Edition | Get it |
 | --- | --- | --- |
-| **Android 8+** | Seven product flavors for phones and tablets. Each has its own package, file associations and launcher icon. The combined preview is also available from earlier builds. | [Android builds](https://github.com/sfzorin/off42/actions/workflows/android.yml) · [Build guide](android/) |
-| **iOS / iPadOS 17+** | Seven independent device and simulator targets. Choose the editor's scheme in Xcode. Device distribution requires the profile for that bundle ID. | [Xcode build guide](ios/README.md#build) · [iOS builds](https://github.com/sfzorin/off42/actions/workflows/ios.yml) |
+| **Android 8+** | Seven product flavors for phones and tablets. Each has its own package, file associations and launcher icon. The combined preview is also available from earlier builds. | [Android build workflow](https://github.com/dannie-lt/off42/blob/main/.github/workflows/android.yml) · [Build guide](android/) |
+| **iOS / iPadOS 17+** | Seven independent device and simulator targets. Choose the editor's scheme in Xcode. Device distribution requires the profile for that bundle ID. | [Xcode build guide](ios/README.md#build) · [iOS build workflow](https://github.com/dannie-lt/off42/blob/main/.github/workflows/ios.yml) |
 | **Browser** | Seven separately installable web editors for documents, spreadsheets, presentations, PDFs, images, scans and labels. Each opens in its own window and has a file assistant. In SCN42, ask it to count or move pages. | [Choose a web editor](https://off42.cc/en/download/#web) · [Web guide](web/README.md) |
-| **macOS 14+** | Seven native apps for Apple silicon, signed with Developer ID and notarized by Apple. Download one app as a ZIP or get all seven in the disk image. | [Individual apps](https://github.com/sfzorin/off42/releases/tag/v1.0.1-macos-notarized) · [Download DMG](https://github.com/sfzorin/off42/releases/download/v1.0.1-macos-notarized/off42-1.0-arm64-notarized.dmg) |
-| **Windows 10 / 11** | Seven native x64 apps. Extract the full preview ZIP to run the unsigned executables. | [Download ZIP](https://github.com/sfzorin/off42/releases/download/v1.0.0-windows-preview.10/off42-1.0.0-windows-preview.10-x64.zip) |
-| **Linux** | Experimental x86_64 desktop apps and command line. | [Download tar.gz](https://github.com/sfzorin/off42/releases/download/v1.0.0-linux-preview.4/off42-1.0.0-linux-preview.4-x86_64.tar.gz) |
+| **macOS 14+** | Seven native apps for Apple silicon, signed with Developer ID and notarized by Apple. Download one app as a ZIP or get all seven in the disk image. | [Individual apps](https://github.com/dannie-lt/off42/releases/tag/v1.0.1-macos-notarized) · [Download DMG](https://github.com/dannie-lt/off42/releases/download/v1.0.1-macos-notarized/off42-1.0-arm64-notarized.dmg) |
+| **Windows 10 / 11** | Seven native x64 apps. Extract the full preview ZIP to run the unsigned executables. | [Download ZIP](https://github.com/dannie-lt/off42/releases/download/v1.0.0-windows-preview.10/off42-1.0.0-windows-preview.10-x64.zip) |
+| **Linux** | Experimental x86_64 desktop apps and command line. | [Download tar.gz](https://github.com/dannie-lt/off42/releases/download/v1.0.0-linux-preview.4/off42-1.0.0-linux-preview.4-x86_64.tar.gz) |
 
 On Android, iPhone and iPad, use DOC42 to edit a paragraph, XLS42 to change a formula, PPT42 to update slide notes, PDF42 to extract pages, IMG42 to rotate a photo, SCN42 to turn page images into a PDF and LBL42 to make codes and label sheets. To create a signature or stamp image, open a document in PDF42. [Store materials and product IDs](appstore/mobile/README.md) · [Compare features across platforms](PARITY.md)
 
@@ -27,7 +27,7 @@ On iPhone the editor uses the full width in either orientation. On iPad the file
 
 ## Command line and Rust libraries
 
-**Automate file work.** Convert office files, extract text, merge or split PDFs, and generate labels or barcodes with `off42`. Download the [notarized CLI for Apple silicon](https://github.com/sfzorin/off42/releases/download/v1.0.1-macos-notarized/off42-cli-1.0-macos-arm64-notarized.tar.gz). The Linux archive includes the CLI. To install the current CLI from this checkout on macOS, Windows or Linux, run `cargo install --locked --path rust/apps/off42-cli` from the repository root. [Command reference](rust/README.md#off42-command-line-and-the-linux-preview)
+**Automate file work.** Convert office files, extract text, merge or split PDFs, and generate labels or barcodes with `off42`. Download the [notarized CLI for Apple silicon](https://github.com/dannie-lt/off42/releases/download/v1.0.1-macos-notarized/off42-cli-1.0-macos-arm64-notarized.tar.gz). The Linux archive includes the CLI. To install the current CLI from this checkout on macOS, Windows or Linux, run `cargo install --locked --path rust/apps/off42-cli` from the repository root. [Command reference](rust/README.md#off42-command-line-and-the-linux-preview)
 
 ```sh
 off42 convert notes.md notes.docx
