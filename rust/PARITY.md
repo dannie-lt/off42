@@ -168,7 +168,7 @@ The parity scope excludes grammar checking. Spelling remains in scope.
   Portable workspace: 370 passed, one OCR fixture ignored; GNU tests compile. Native table/image/surrogate Find,
   wraparound, Replace All, complete saved history and dirty/discard/reopen checks await a compatible build.
 
-- Final optimized run [42360592434](https://github.com/sfzorin/off42/actions/runs/42360592434) succeeded on
+- Final optimized run [42360592434](https://github.com/dannie-lt/off42-history/actions/runs/42360592434) succeeded on
   `6e4c55bdc5d9a4015428267a924800e162c17b6c`: **377 MSVC tests passed**, none failed, one OCR fixture ignored.
   **All 30 native result groups passed**, including structured DOC Find/Replace, all six independent-window and
   placement lifecycles, twenty languages, PDF exports and math/text XLSX dirty/discard/reopen checks.
@@ -198,7 +198,7 @@ The parity scope excludes grammar checking. Spelling remains in scope.
   Native PDF decoration controls/pixels/history/reopen verification is pending the next compatible Windows build.
 
 
-- Native run [42405270583](https://github.com/sfzorin/off42/actions/runs/42405270583) passed all 30 result groups
+- Native run [42405270583](https://github.com/dannie-lt/off42-history/actions/runs/42405270583) passed all 30 result groups
   and 269 targeted MSVC tests on dd33481. PDF text/image watermark pixels, rotated pages, Unicode headers,
   Bates/date/file tokens, ordered numbering, removal/history and dirty/discard/reopen pass. Earlier optimized
   run 42403791844 passed tests/import checks but failed the header dialog title wait; its failure is retained.
@@ -228,7 +228,7 @@ The parity scope excludes grammar checking. Spelling remains in scope.
   Portable workspace: **403 passed**, zero failed, one OCR fixture ignored; GNU all targets compile.
   New finance/calendar native scenarios await a compatible Windows build.
 
-- Optimized run [42408293307](https://github.com/sfzorin/off42/actions/runs/42408293307) on 373424b passed the
+- Optimized run [42408293307](https://github.com/dannie-lt/off42-history/actions/runs/42408293307) on 373424b passed the
   workspace MSVC tests, all six builds and the runtime import gate. DOC body/table/image statistics passed;
   PDF decorations and the other native groups passed. The XLS statistical scenario failed its strict one-step
   Undo assertion: replacing an EDIT selection emitted separate deletion/insertion EN_CHANGE notifications.
@@ -236,7 +236,7 @@ The parity scope excludes grammar checking. Spelling remains in scope.
   original complete-history assertion. Repeat native verification is pending; the failed evidence is retained.
 
 
-- Native run [42409672916](https://github.com/sfzorin/off42/actions/runs/42409672916) passed **284 targeted MSVC
+- Native run [42409672916](https://github.com/dannie-lt/off42-history/actions/runs/42409672916) passed **284 targeted MSVC
   tests and all 30 native result groups** on a666c7b. The original strict XLS Undo/Redo assertion now passes;
   so do typed date entry, financial/calendar values against the independent oracle, caches and discard/reopen.
   DOC statistics and PDF decoration scenarios remain passing. No public release was changed.
@@ -249,7 +249,7 @@ The parity scope excludes grammar checking. Spelling remains in scope.
   **407 passed**, zero failures, one OCR fixture ignored. GNU all targets compile. New native assertions pending.
 
 
-- Full optimized run [42410651353](https://github.com/sfzorin/off42/actions/runs/42410651353) succeeded on
+- Full optimized run [42410651353](https://github.com/dannie-lt/off42-history/actions/runs/42410651353) succeeded on
   5932667: **412 MSVC tests passed**, zero failures, one OCR fixture ignored; **all 30 native groups passed**.
   This includes the logical/information XLSX result types, conditions, complete history and discard/reopen.
   The ZIP passes CRC; all seven executable/PDFium hashes match the runtime import report. Size 61,565,630 bytes;
@@ -265,7 +265,7 @@ The parity scope excludes grammar checking. Spelling remains in scope.
   report/pixel/keep/history/reopen scenarios await a compatible build. Public preview/main/site are unchanged.
 
 
-- Native run [42412900551](https://github.com/sfzorin/off42/actions/runs/42412900551) passed 294 targeted MSVC
+- Native run [42412900551](https://github.com/dannie-lt/off42-history/actions/runs/42412900551) passed 294 targeted MSVC
   tests and all 30 native groups on 07e178d, including the comparison report, row selection/navigation, temporary
   orange pixels, explicit keeping/removal/history, identical inputs and saved/reopened PDFium text/annotations.
   Its report screenshot was taken after moving the window offscreen; the next audit returns it onscreen and
@@ -279,7 +279,7 @@ The parity scope excludes grammar checking. Spelling remains in scope.
   targets compile. Native multi-file picker, result window/dirty-parent history and PDFium label/bookmark scenarios
   are added for the next build. No public release, main merge or website update has occurred.
 
-- Run [42414794355](https://github.com/sfzorin/off42/actions/runs/42414794355) on d0cf09d passed the native PDF
+- Run [42414794355](https://github.com/dannie-lt/off42-history/actions/runs/42414794355) on d0cf09d passed the native PDF
   merge scenarios, including ordered PDFium text, labels/bookmarks, a separate result process and dirty-parent
   history. Its comparison report capture is now nonblank and was visually inspected. The overall run failed
   at the XLS edit assertion. The harness could send an edit before its asynchronously clicked range dialog
@@ -292,7 +292,7 @@ The parity scope excludes grammar checking. Spelling remains in scope.
   Portable workspace: **421 passed**, zero failures, one OCR fixture ignored; GNU all targets compile. New native
   batch controls/report/saved-text/labels/bookmarks/history assertions await the next run. Full parity remains open.
 
-- Native run [42416530246](https://github.com/sfzorin/off42/actions/runs/42416530246) on 714dc02 passes
+- Native run [42416530246](https://github.com/dannie-lt/off42-history/actions/runs/42416530246) on 714dc02 passes
   **301 targeted MSVC tests and all 30 native groups**. It verifies current-document-to-batch Bates continuation,
   natural file ordering, damaged-file outcomes without consuming a number, independently read PDFium body/token
   text and labels/bookmarks, current PDF Undo/Redo and source preservation. The monitor-aware settings form and
@@ -320,19 +320,19 @@ The parity scope excludes grammar checking. Spelling remains in scope.
   Workspace: **430 passed**, zero failures, one OCR fixture ignored; GNU all targets compile. Native external
   XLSX/ODS edit/cache/history scenarios await the next compatible build. No public release/main/site change.
 
-- Full optimized run [42417840799](https://github.com/sfzorin/off42/actions/runs/42417840799) on 123bf3c
+- Full optimized run [42417840799](https://github.com/dannie-lt/off42-history/actions/runs/42417840799) on 123bf3c
   passes **432 MSVC tests**, zero failures, one OCR fixture ignored, all 30 native groups and the seven-binary
   runtime import gate. Native reference/filter/ODS/reopen/history checks pass. Package CRC and all binary hashes
   match the runtime manifest. Development ZIP: 61,728,869 bytes, SHA-256
   `7bf41b95d6874389130cdd3ac40e25f9141a304d5eaa691e6d8b56c4ac75e70a`. It is not a public release.
-- Cache run [42418550661](https://github.com/sfzorin/off42/actions/runs/42418550661) on 1bd2c86 exposed an import
+- Cache run [42418550661](https://github.com/dannie-lt/off42-history/actions/runs/42418550661) on 1bd2c86 exposed an import
   defect: FORMULATEXT showed Excel's `_xlfn.` function prefixes after an external XLSX open. The assertion remains
   unchanged. Import now normalizes function-token prefixes, retaining quoted strings/names and original package
   formulas; portable regression verifies the stored original formula and corrected text cache. Repeat native
   verification is pending. Workspace: **431 passed**, zero failures, one OCR fixture ignored; GNU all targets compile.
 
 
-- Repeated native run [42419327644](https://github.com/sfzorin/off42/actions/runs/42419327644) on 0e1c87b
+- Repeated native run [42419327644](https://github.com/dannie-lt/off42-history/actions/runs/42419327644) on 0e1c87b
   passes **311 targeted MSVC tests and all 30 native groups**, including the unchanged FORMULATEXT assertion,
   imported scalar-cache edit/save/reopen/history and existing reference/filter scenarios.
 - Calculated-array source block adds arithmetic/conditional arrays, LET, spill conflict/shrink handling, sorting,
@@ -364,14 +364,14 @@ The parity scope excludes grammar checking. Spelling remains in scope.
   and the other application parity gaps remain open. No release/main/site publication.
 
 
-- First array-native run [42422535506](https://github.com/sfzorin/off42/actions/runs/42422535506) on 4d2fa4a
+- First array-native run [42422535506](https://github.com/dannie-lt/off42-history/actions/runs/42422535506) on 4d2fa4a
   passed the native baseline typed values/ranges/metadata, empty child input and blocked-anchor calculation.
   It stopped at a new harness assertion reading a shared-string index as literal XML text. Independent extraction
   resolves C2 to the exact expected `blocked` text. The audit now resolves the XLSX shared-string table and retains
   that exact expected value; full native Undo/Redo/reopen verification is pending a repeat. Grid capture was inspected.
 
 
-- Run [42423267384](https://github.com/sfzorin/off42/actions/runs/42423267384) on 3e1f271 passes **322 targeted
+- Run [42423267384](https://github.com/dannie-lt/off42-history/actions/runs/42423267384) on 3e1f271 passes **322 targeted
   MSVC tests and all 30 native groups**. It covers text/regression array values and ranges, complete blocking Undo/Redo,
   ODS matrix spans and saved/reopened results. The shared-string audit correction now passes; grid capture was inspected.
 - External standard arrays now import without private snapshots and save updated values/ranges after resizing,
@@ -401,21 +401,21 @@ The parity scope excludes grammar checking. Spelling remains in scope.
   classification now share the presentation formatter; no-private-payload scientific-number/hidden-row checks pass.
 - Portable workspace: **453 passed**, zero failures, one OCR fixture ignored; GNU all targets compile. Native
   formatted clipboard/text-cache assertions are added, pending a compatible run. Optimized external-array run
-  [42425180333](https://github.com/sfzorin/off42/actions/runs/42425180333) on b4e9675 is still running.
+  [42425180333](https://github.com/dannie-lt/off42-history/actions/runs/42425180333) on b4e9675 is still running.
   No release/main/site changes have been made; full suite parity remains open.
 
 
-- Optimized run [42425180333](https://github.com/sfzorin/off42/actions/runs/42425180333) on b4e9675 passes
+- Optimized run [42425180333](https://github.com/dannie-lt/off42-history/actions/runs/42425180333) on b4e9675 passes
   **455 MSVC tests**, zero failures, one OCR fixture ignored, and builds all executables. Native external XLSX
   import/resize/Undo/Redo reaches the blocked child, then a new harness reader misses its valid inline string.
   Independent extraction from both failing source artifacts resolves the exact expected `stop` text.
-- Run [42426181089](https://github.com/sfzorin/off42/actions/runs/42426181089) on 04bd50d reaches the same assertion,
+- Run [42426181089](https://github.com/dannie-lt/off42-history/actions/runs/42426181089) on 04bd50d reaches the same assertion,
   after the new rounded General clipboard check passes. Its PPT audit also encounters a transient sharing lock
   while reading the atomically saved JSON. The harness now reads standard inline strings and retries only sharing
   failures within the existing deadline; all exact data/geometry/history assertions remain. Repeat verification pending.
 
 
-- Run [42426756820](https://github.com/sfzorin/off42/actions/runs/42426756820) on ff84a6b completes the external
+- Run [42426756820](https://github.com/dannie-lt/off42-history/actions/runs/42426756820) on ff84a6b completes the external
   XLSX scenario and ODS resize/Undo/Redo, then exposes another new harness reader omission: ordinary ODS text may
   live only in `text:p`, without `office:string-value`. Independent reading of the actual saved artifact confirms
   `D1=#SPILL!`, `D2=stop` and every former child cleared. The audit now reads that standard text representation;

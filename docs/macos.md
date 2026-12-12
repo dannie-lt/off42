@@ -94,7 +94,7 @@ the stronger fixture baseline and failure diagnostics remain. Hardware and exter
 Distribution and format-test builds use the Rust toolchain alongside Xcode. `sh scripts/build-mac.sh --product IMG42` links the same lossless WebP encoder used by the other platforms. `build.sh` also links it in the sandboxed App Store edition.
 
 ```bash
-git clone https://github.com/sfzorin/off42.git && cd off42
+git clone https://github.com/dannie-lt/off42.git && cd off42
 ./build.sh                  # all apps → build/*.app
 ./build.sh PDF42 install    # one app, plus a copy in /Applications
 SUITE42_BUILD_DIR=build/languages ./build.sh # isolated output directory for verification
