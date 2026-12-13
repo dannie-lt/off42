@@ -477,7 +477,7 @@ notes. Replacement output is capped at 16 MB and 100000 occurrences before docum
 
 ### Verified development build
 
-[Windows validation run 42360592434](https://github.com/dannie-lt/off42-history/actions/runs/42360592434) builds source
+[Windows validation run 42360592434](https://github.com/dannie-lt/off42/actions/runs/42360592434/job/128367951643) builds source
 `6e4c55bdc5d9a4015428267a924800e162c17b6c` with release optimization: 377 MSVC tests passed (one OCR fixture ignored),
 all 30 native result groups passed, and packaged binary dependency checks passed. The `off42-windows-x64` workflow
 artifact contains the six apps, PDFium and licenses. ZIP SHA-256:
