@@ -880,12 +880,20 @@ final class AppUITests: XCTestCase {
         wait("image-rotate").tap()
         waitUntil(10, "rotation did not finish") { self.element("undo").isEnabled }
         wait("undo").tap()
+        if isPad {
+            waitUntil(10, "Undo did not restore the original image") {
+                self.element("redo").isEnabled && !self.element("undo").isEnabled
+            }
+        }
         saveAs("png")
         XCTAssertEqual(written(input.lastPathComponent), data)
         try FileManager.default.removeItem(at: exports.appendingPathComponent(input.lastPathComponent))
         // iPhone (ImgView): Redo is in More.
         if !isPad { wait("save-menu").tap() }
-        wait("redo").tap()
+        let redo = wait("redo")
+        waitUntil(10, "Redo is unavailable after export") { redo.isEnabled && redo.isHittable }
+        redo.tap()
+        waitUntil(10, "Redo did not restore the rotation") { self.element("undo").isEnabled }
         saveAs("png")
         let rotated = written(input.lastPathComponent)
         XCTAssertEqual(UIImage(data: rotated)?.size, CGSize(width: 12, height: 24))
