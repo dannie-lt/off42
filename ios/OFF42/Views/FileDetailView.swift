@@ -55,6 +55,9 @@ struct ImageCommands: View {
             command("image_flip", "flip", "flip")
             command("image_flip_vertical", "flip", "flip_vertical", turned: true)
         }
+        // In the iPad inspector List, automatic buttons share the row's tap action.
+        // Give each transform its own hit target so only the chosen edit runs.
+        .buttonStyle(.borderless)
         .disabled(working)
     }
 

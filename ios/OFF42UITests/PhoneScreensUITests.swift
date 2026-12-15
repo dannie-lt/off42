@@ -554,7 +554,8 @@ final class PhoneScreensUITests: XCTestCase {
                     .draw(at: CGPoint(x: 40, y: 60 + CGFloat(i) * 36))
             }
         }
-        launch("cc.off42.pdf42", paths: [url])
+        // Opening a converted DOCX in place needs the document editor. Standalone PDF42 shares the file instead.
+        launch("cc.off42.office", paths: [url])
         wait("save-menu").tap()
         wait("pdf-to-doc").tap()
         waitUntil(30, "no DOCX was created") {
@@ -1145,7 +1146,8 @@ final class PhoneScreensUITests: XCTestCase {
         for (index, expected) in [("Corner Coffee House", "12.03.2026", "7.30"), ("Book Nook", "2026-03-14", "18.90")].enumerated() {
             // Each receipt is opened on its own; Expenses.xlsx stays in the same folder between the two.
             if index == 1 { app.terminate() }
-            launch("cc.off42.pdf42", paths: [index == 0 ? first : second])
+            // Opening the workbook in place needs the spreadsheet editor. Standalone PDF42 shares the file instead.
+            launch("cc.off42.office", paths: [index == 0 ? first : second])
             wait("pdf-find")
             wait("save-menu").tap()
             wait("pdf-receipt").tap()
