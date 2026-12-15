@@ -605,7 +605,11 @@ def audit_generators(process, main, binary, output, results, local_app_data):
         sizes = {inked(path, 300) for path in variants}
         assert len(sizes) > 1, "variants differ"
         assert choose_file(process, variants[1]) == picker
-        click(modal(process, native_class="#32770"), 1)
+        wait_for(lambda: gone(picker), "variant picker closed", process)
+        saved = modal(process, title="off42", native_class="#32770")
+        assert any(text(h) == "Saved to the shared signature and stamp library." for h in windows_for_dialog(saved))
+        click(saved, 1)
+        wait_for(lambda: gone(saved) and u.IsWindowEnabled(main), "library confirmation closed", process)
         return variants[1]
 
     command(main, 65498)
@@ -617,7 +621,8 @@ def audit_generators(process, main, binary, output, results, local_app_data):
 
     command(main, 65497)
     settings = finish_prompt(process, "Create Stamp", ["ru.ooo", "Red ink"])
-    wait_for(lambda: gone(settings), "stamp settings replaced by its text fields", process)
+    wait_for(lambda: gone(settings) or classname(u.GetDlgItem(settings, 100)).lower() == "edit",
+             "stamp settings replaced by its text fields", process)
     finish_prompt(process, "Create Stamp", [])
     pick_variant("Choose a Stamp", lambda name: not name.startswith("Sergey Zorin "), timeout=120)
     stamp = wait_for(lambda: next(iter(library.glob("Stamp - *.png")), None), "stamp kept in the library", process)
@@ -720,7 +725,7 @@ def audit_sheet_pictures(process, main, output, results):
     wait_for(lambda: u.IsWindowEnabled(main), "picture geometry applied", process)
     project = output / "pictures.xls42"
     save_as(main)
-    choose_file(process, project)
+    choose_file(process, project, format_name="XLS42 workbook")
     output_ready(process, main, project, b"{")
     def picture():
         images = json.loads(project.read_text(encoding="utf-8"))["sheets"][0]["images"]
@@ -788,7 +793,8 @@ def audit_technical_objects(process, main, binary, output, results):
     extension = {"doc42": "doc42", "xls42": "xls42", "pdf42": "pdf", "ppt42": "json"}[binary.stem.lower()]
     saved = output / f"{binary.stem}-technical.{extension}"
     save_as(main)
-    choose_file(process, saved)
+    project_format = {"doc42": "DOC42 project", "xls42": "XLS42 workbook"}.get(extension)
+    choose_file(process, saved, format_name=project_format)
     output_ready(process, main, saved, b"%PDF-" if extension == "pdf" else b"{")
     command(main, 4)
     editor_value("PCB-0007")
@@ -4766,7 +4772,7 @@ def audit_multiple_windows(bin_dir, output):
                     command(window,5)
                     wait_for(lambda: text(edit)=="child window text","child redo",child)
                     target=output/f"new-window-{identifier}.doc42"
-                    save_as(window); choose_file(child,target)
+                    save_as(window); choose_file(child, target, format_name=translated("de", "DOC42 project"))
                     output_ready(child,window,target,b"{")
                     assert b"child window text" in target.read_bytes()
                     assert text(u.GetDlgItem(main,101))=="parent unsaved text" and text(main)==caption
