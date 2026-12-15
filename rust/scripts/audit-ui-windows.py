@@ -238,8 +238,12 @@ def fill_prompt(process, main, identifier, title, values):
             replace_editor_text(control, value)
         else:
             set_text(control, value)
+    # The language picker and individual corrections are both named Spelling.
+    # The inspector HWND can stay alive while its controls are replaced.
+    submit = u.GetDlgItem(dialog, 1)
     click(dialog, 1)
-    wait_for(lambda: gone(dialog), title + " applied and closed", process)
+    wait_for(lambda: gone(dialog) or (title == "Spelling" and not u.IsWindow(submit)),
+             title + " applied and closed", process)
     return dialog
 
 
@@ -803,13 +807,13 @@ def audit_technical_objects(process, main, binary, output, results):
     def editor_value(expected, change=False):
         command(main, 65508)
         dialog = modal(process, title="Symbol or Code", native_class="Suite42InputDialog")
-        actual = text(u.GetDlgItem(dialog, 101))
-        assert actual == expected, {"expected": expected, "actual": actual, "saved": text(main)}
+        wait_for(lambda: text(u.GetDlgItem(dialog, 101)) == expected,
+                 "technical editor value " + expected, process)
         if change:
             set_text(u.GetDlgItem(dialog, 101), "PCB-0008" if change is True else change)
             set_text(u.GetDlgItem(dialog, 102), "25")
         click(dialog, 1 if change else 2)
-        wait_for(lambda: u.IsWindowEnabled(main), "technical editor closed", process)
+        wait_for(lambda: gone(dialog) and u.IsWindowEnabled(main), "technical editor closed", process)
     editor_value("PCB-0007", True)
     extension = {"doc42": "doc42", "xls42": "xls42", "pdf42": "pdf", "ppt42": "json"}[binary.stem.lower()]
     saved = output / f"{binary.stem}-technical.{extension}"
@@ -1557,7 +1561,7 @@ def audit_spelling(process,main,binary,output,results):
     def complete():
         dialog=modal(process,title='Spelling',native_class='#32770');assert 'Spelling check complete.'in' '.join(text(h)for h in windows_for_dialog(dialog));click(dialog,1);wait_for(lambda:u.IsWindowEnabled(main),'spelling completion closed',process)
     baseline=saved('spelling-before.doc42');select_word();caption=text(main)
-    dialog=start();capture_window(dialog,output/'DOC42-spelling-dialog.bmp');click(dialog,2);wait_for(lambda:u.IsWindowEnabled(main),'spelling Cancel closed',process)
+    dialog=start();capture_window(dialog,output/'DOC42-spelling-dialog.bmp');click(dialog,2);wait_for(lambda:gone(dialog) and u.IsWindowEnabled(main),'spelling Cancel closed',process)
     assert text(main)==caption and saved('spelling-cancel.doc42')==baseline
     select_word();dialog=start();set_text(u.GetDlgItem(dialog,101),'spelling');set_text(u.GetDlgItem(dialog,102),'Replace');click(dialog,1);complete()
     first=saved('spelling-body.doc42');expected=copy.deepcopy(baseline);expected['blocks'][0]['Paragraph']['runs'][0]['text']='😀 spelling world';assert first==expected,'Body correction changed formatting, tables or picture bytes'
