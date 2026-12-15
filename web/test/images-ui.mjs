@@ -143,7 +143,9 @@ export async function checkImageEditor(page, { app, ready, driver }) {
   await page.waitForFunction(() => document.querySelector('#images canvas.image-canvas').getContext('2d').getImageData(380, 180, 1, 1).data[1] < 80);
   await brightness.evaluate((input) => { input.value = '60'; input.dispatchEvent(new Event('input')); input.dispatchEvent(new Event('change')); });
   await page.click('#images .image-adjust-apply');
-  await page.waitForFunction(() => document.querySelector('#images .image-reset').disabled);
+  // Reset is disabled before imgApply runs. Wait for the editor to commit and repaint the canvas.
+  await page.waitForFunction(() => document.querySelector('#images .image-reset').disabled
+    && document.querySelector('#images .image-adjust-apply')?.getAttribute('aria-busy') === null);
   shot = await shown('400 × 200');
   assert.ok(at(shot, 390, 190)[1] > 100 && at(shot, 10, 10)[1] > 80, 'brightness applied to the image');
   const adjusted = at(shot, 390, 190);
