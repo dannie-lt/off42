@@ -132,8 +132,18 @@ export async function checkRulerIndents(page, { app, ready }) {
   const redo = '#documents .bar-tools button[aria-label^="Redo"]';
   const ruler = '#documents .doc-ruler.h';
   const style = (i, prop) => page.evaluate(([i, p]) => parseFloat(getComputedStyle(document.querySelectorAll('#documents .doc-page [data-para]')[i])[p]) || 0, [i, prop]);
+  // The ruler replaces tab buttons during layout. Find and measure the live
+  // marker in the same frame so a detached button cannot yield a null box.
+  const rulerBox = async (selector) => {
+    const handle = await page.waitForFunction((s) => {
+      const rect = document.querySelector(s)?.getBoundingClientRect();
+      return rect?.width && rect.height ? rect.toJSON() : null;
+    }, selector, { timeout: 10_000 });
+    try { return await handle.jsonValue(); }
+    finally { await handle.dispose(); }
+  };
   const drag = async (selector, dx, dy = 0, check) => {
-    const box = await page.locator(selector).boundingBox();
+    const box = await rulerBox(selector);
     const x = box.x + box.width / 2, y = box.y + box.height / 2;
     await page.mouse.move(x, y);
     await page.mouse.down();
@@ -164,7 +174,7 @@ export async function checkRulerIndents(page, { app, ready }) {
   await page.mouse.click(bar.x + bar.width / 2, bar.y + bar.height / 2);
   await page.waitForSelector(`${ruler} .doc-ruler-tab:not(.new)`);
   assert.equal(await page.locator(`${ruler} .doc-ruler-tab`).count(), 1);
-  const before = (await page.locator(`${ruler} .doc-ruler-tab`).boundingBox()).x;
+  const before = (await rulerBox(`${ruler} .doc-ruler-tab`)).x;
   await drag(`${ruler} .doc-ruler-tab`, 40);
   await settle((x) => { const t = document.querySelector('#documents .doc-ruler.h .doc-ruler-tab'); return t && t.getBoundingClientRect().x > x + 30; }, 'tab moved', before);
   await drag(`${ruler} .doc-ruler-tab`, 0, 60, async () => {
