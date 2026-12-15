@@ -1310,9 +1310,9 @@ def audit_rich_search(process,main,binary,output,results):
     find_prompt(process,main,8,"Replace all",["TARGET","REPLACED"])
     confirmation=wait_for(lambda:next((h for h in windows(process.pid)if classname(h)=="#32770"and u.IsWindowEnabled(h)and "Replaced 3"in" ".join(text(c)for c in windows_for_dialog(h))),None),"three body/table replacements",process)
     click(confirmation,1)
-    modified=saved("rich-search-after.doc42")
+    replaced=saved("rich-search-after.doc42")
     statistics(55)
-    blocks=modified["state"]["blocks"]
+    blocks=replaced["state"]["blocks"]
     paragraphs=[]
     for block in blocks:
         if "Paragraph"in block:paragraphs.append(block["Paragraph"])
@@ -5023,7 +5023,7 @@ def audit_chrome_structure(process, main, app, result, output=None):
             u.keybd_event(0x10, 0, 2, 0)
         wait_for(lambda: text(name_box) == "A2:A5", "shift-selected A2:A5", process)
         chip = wait_for(lambda: next((h for h in statuses() if text(h)), None), "selection chip", process)
-        assert text(chip) == "Sum: 31,500 · Count: 4", ("selection chip text", text(chip))
+        assert text(chip) == "Sum: 31,500 · Count: 4 · Modified", ("selection chip text", text(chip))
         tabs = rect(listing)
         box_chip = rect(chip)
         assert tabs.top - 1 <= box_chip.top and box_chip.bottom <= bottom and box_chip.left >= tabs.right, ("chip is not in the tab bar", (box_chip.left, box_chip.top, box_chip.right, box_chip.bottom), (tabs.left, tabs.top, tabs.right, tabs.bottom))
@@ -5197,14 +5197,18 @@ def audit_dark_mode(bin_dir, output):
                 def state(dark):
                     caption = caption_dark(main)
                     chrome = luminance(main, status)
-                    # In Pages view the right edge can be on the dark desk. Sample the blank page itself.
+                    # PrintWindow can paint the parent background over the page after a theme switch.
+                    # Read the blank document directly from its visible native editor.
                     paper = None
                     if content:
                         page = rect(content)
-                        top_left = w.POINT(0, 0)
-                        assert u.ClientToScreen(main, c.byref(top_left))
-                        paper = luminance_at(main, (page.left + page.right) // 2 - top_left.x,
-                                             (page.top + page.bottom) // 2 - top_left.y)
+                        dc = u.GetDC(content)
+                        try:
+                            colour = gdi.GetPixel(dc, (page.right - page.left) // 2, (page.bottom - page.top) // 2)
+                            assert colour != 0xffffffff, "document pixel unavailable"
+                            paper = ((colour & 255) + (colour >> 8 & 255) + (colour >> 16 & 255)) / 3
+                        finally:
+                            u.ReleaseDC(content, dc)
                     # Title row left margin (left of the app mark) and the strip's empty right end.
                     title = luminance_at(main, 6, 26)
                     strip_box = rect(undo)

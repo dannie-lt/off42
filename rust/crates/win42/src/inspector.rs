@@ -103,6 +103,27 @@ unsafe fn px(hwnd: HWND, v: i32) -> i32 {
     chrome::scale(chrome::dpi(hwnd), v)
 }
 
+/// Keep every field and the commit button reachable. Long forms use the existing
+/// multi-column dialog. Account for the title, tab strip, validation message and buttons.
+pub(crate) unsafe fn fits_form(count: usize, multiline: &[usize]) -> bool {
+    let pane = hwnd();
+    if pane.is_null() {
+        return false;
+    }
+    let mut bounds: RECT = zeroed();
+    let height = if IsWindowVisible(pane) != 0 {
+        GetClientRect(pane, &mut bounds);
+        bounds.bottom
+    } else {
+        GetClientRect(GetParent(pane), &mut bounds);
+        bounds.bottom - px(pane, 116)
+    };
+    let fields: i32 = (0..count).map(|i| {
+        px(pane, 20) + px(pane, if multiline.contains(&i) { 120 } else { 26 }) + px(pane, 4) + px(pane, 6)
+    }).sum();
+    px(pane, 56) + px(pane, 30) + fields + px(pane, 40) + px(pane, 42) <= height
+}
+
 /// Create the (hidden) pane as a child of the document window.
 pub(crate) unsafe fn create(parent: HWND) -> HWND {
     let instance = GetModuleHandleW(null());

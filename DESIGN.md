@@ -1575,7 +1575,8 @@ commands and document models remain available. Menu checks reflect availability 
 The Windows inspector keeps a pending change for the current live property form. After 250 ms of inactivity
 or a click on **Done**, it asks the parent window to read and apply the fields before they can be destroyed.
 A failed edit keeps the form open for correction. Opening or closing a form clears its pending state.
-The parent keeps successive changes to the same property form in one Undo step.
+The parent keeps successive changes to the same property form in one Undo step. If the fields, validation
+message and buttons would exceed the available height, the host opens its multi-column dialog instead.
 
 PDF header/footer font programs are bounded immutable values, shared across decoration history and batch
 workers. Windows GDI resolves the requested family/style to its actual TrueType bytes; substitution to a
