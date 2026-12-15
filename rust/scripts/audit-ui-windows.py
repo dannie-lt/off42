@@ -2956,7 +2956,7 @@ def audit_preset_shapes(process,main,output,results):
     assert classname(selector).lower()=="combobox" and u.SendMessageW(selector,0x146,0,0)==187
     set_text(selector,"Round Rect")
     click(picker,1)
-    wait_for(lambda:u.IsWindowEnabled(main),"preset inserted",process)
+    wait_for(lambda:gone(picker) and u.IsWindowEnabled(main),"preset inserted",process)
     fill_prompt(process,main,26,"Object geometry",["300","150","180","90","0"])
     wait_for(lambda:u.IsWindowEnabled(main),"preset positioned",process)
     project=output/"preset-shapes.json"
@@ -3293,7 +3293,7 @@ try {
     set_text(u.GetDlgItem(prompt, 100), "Yes")
     set_text(u.GetDlgItem(prompt, 101), "Board revision 42")
     click(prompt, 2)
-    wait_for(lambda: not u.IsWindow(prompt) and u.IsWindowEnabled(main), "certificate settings cancelled", process)
+    wait_for(lambda: gone(prompt) and u.IsWindowEnabled(main), "certificate settings cancelled", process)
     assert text(main).startswith(unsigned.name + " — ") and unsigned.read_bytes() == original
     results["checks"].append("certificate-signing settings offer an optional visible appearance and reason, and Cancel preserves the unsigned PDF")
 
@@ -3959,7 +3959,7 @@ def audit_scan_history(process, main, output, results, lossless, targets):
         window = modal(child, native_class="Suite42Native")
         def imported_single_page():
             for handle in windows(child.pid, window):
-                fields = text(handle).split(" | ")
+                fields = text(handle).split(" · ", 1)[0].split(" | ")
                 if fields[0] == "1 pages" and "PDF pages imported" in fields:
                     return True
             return False
@@ -4290,10 +4290,12 @@ def audit_pdf_vector_print(process,main,binary,output,results):
 def toolbar_buttons(main, app):
     # Caption and menus have ID zero. Zoom, text view modes and Add sheet live below the editor.
     excluded = {0, 2, 65460, 65461, 65462}
+    if app == "DOC42":
+        excluded.update((403, 404))  # Pages and Continuous (doc42/src/modes.rs)
     if app == "XLS42":
         excluded.add(20)
     return [h for h in windows_for_dialog(main) if u.GetParent(h) == main and classname(h) == "Button"
-            and u.GetDlgCtrlID(h) not in excluded and not 0x7A00 <= u.GetDlgCtrlID(h) < 0x7B00]
+            and u.GetDlgCtrlID(h) not in excluded]
 
 
 def audit_common_print_command(process,main,app,results):
@@ -5195,7 +5197,14 @@ def audit_dark_mode(bin_dir, output):
                 def state(dark):
                     caption = caption_dark(main)
                     chrome = luminance(main, status)
-                    paper = luminance(main, content) if content else None
+                    # In Pages view the right edge can be on the dark desk. Sample the blank page itself.
+                    paper = None
+                    if content:
+                        page = rect(content)
+                        top_left = w.POINT(0, 0)
+                        assert u.ClientToScreen(main, c.byref(top_left))
+                        paper = luminance_at(main, (page.left + page.right) // 2 - top_left.x,
+                                             (page.top + page.bottom) // 2 - top_left.y)
                     # Title row left margin (left of the app mark) and the strip's empty right end.
                     title = luminance_at(main, 6, 26)
                     strip_box = rect(undo)
