@@ -74,6 +74,14 @@ In PDF42 the markup strip is shown by default; the status bar switches between o
 
 [macOS app and format guide](docs/macos.md) · [Mac build instructions](docs/macos.md#build-and-install-on-macos) · [Regression checks](docs/macos.md#regression-checks) · [Windows guide](rust/README.md#implemented-scope-and-limits) · [MIT license](LICENSE)
 
+### Recheck an existing Windows build
+
+In **Actions**, open **Rust Windows** and choose **Run workflow**. Select the branch containing the audit scripts.
+Enable `audit_only` and `audit_full`. Enter the run ID of a build that uploaded `off42-windows-x64` in
+`audit_run_id`. Leave `quick_ui` off and click **Run workflow**. The **native-ui** job runs the packaged
+command tests on that ZIP and uploads the **native-windows-ui** report. Changes to the application itself
+require a fresh build. This check leaves the published downloads unchanged.
+
 ## Developer and support
 
 Dannie LT UAB publishes OFF42. For help with any of the seven apps, email [info@dnn.cc](mailto:info@dnn.cc). [Company website](https://dnn.cc/)

@@ -32,6 +32,10 @@ on:
         description: Run native GUI audits against the current Windows preview
         type: boolean
         default: false
+      audit_full:
+        description: With audit_only and a build ID, repeat all native command checks on that artifact
+        type: boolean
+        default: false
       audit_run_id:
         description: Optional build run ID for native audits; empty audits the public preview
         type: string
@@ -187,7 +191,7 @@ jobs:
       - name: Audit DOC42 document model through native controls
         run: python scripts/audit-doc42-windows.py --bin-dir build/off42 --output build/native-ui
       - name: Audit native commands in the packaged apps
-        run: python scripts/audit-ui-windows.py --bin-dir build/off42 --output build/native-ui --extended --pictures --technical-objects --languages --recents --page-exports --host-commands --engineering --text-exports --extended-formulas --multiwindow --window-layout --dark-mode --rich-search --preset-shapes --pdf-decorations --statistical-formulas --pdf-comparison --pdf-merge --pdf-batch-headers --array-formulas --ocr --recovery --native-print
+        run: python scripts/audit-ui-windows.py --bin-dir build/off42 --output build/native-ui --full
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -279,6 +283,7 @@ jobs:
       - name: Audit native commands and generated files
         env:
           AUDIT_RUN_ID: ${{ inputs.audit_run_id }}
+          AUDIT_FULL: ${{ inputs.audit_full }}
           AUDIT_PICTURES: ${{ inputs.audit_pictures }}
           AUDIT_TECHNICAL: ${{ inputs.audit_technical }}
           AUDIT_LANGUAGES: ${{ inputs.audit_languages }}
@@ -297,6 +302,10 @@ jobs:
           if ($env:AUDIT_PAGES -eq 'true') { $extra += '--page-exports' }
           if ($env:AUDIT_HOST_COMMANDS -eq 'true') { $extra += @('--host-commands', '--recovery', '--rich-search') }
           if ($env:AUDIT_ENGINEERING -eq 'true') { $extra += '--engineering' }
+          if ($env:AUDIT_FULL -eq 'true') {
+            if (-not $env:AUDIT_RUN_ID -or $env:QUICK_UI -eq 'true') { throw 'Full audit requires a build ID and quick_ui disabled' }
+            $extra = @('--full')
+          }
           python rust/scripts/audit-ui-windows.py --bin-dir build/preview/off42 --output build/native-ui @extra
       - uses: actions/upload-artifact@v4
         if: always()

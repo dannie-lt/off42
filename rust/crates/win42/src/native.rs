@@ -3710,7 +3710,7 @@ unsafe fn command(hwnd: HWND, id: u16, notify: u16) {
                 let choices = STATE.with(|s| s.borrow().as_ref().unwrap().app.input_choices(id));
                 // A command form: the inspector shows it beside the document and runs it on its button (or applies a
                 // property form live). Password forms still wait for their answer before anything else happens.
-                if password {
+                if password || !crate::inspector::fits_form(req.fields.len(), &multiline) {
                     if let Some(mut values) =
                         crate::prompt::show_choices_for_fields(hwnd, &req, &multiline, password, &choices)
                     {

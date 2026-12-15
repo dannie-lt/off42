@@ -245,13 +245,11 @@ def audit_print_layout(binary, output):
         original = ui.text(edit)
         baseline = output / "doc-print-layout-before.rtf"
         save(process, main, baseline, RTF_FORMAT, b"{\\rtf")
-        assert desk_window(process, main) is None, "Print Layout is off by default"
-        ui.command(main, PRINT_LAYOUT)
         wait_sheets(process, main, lambda s: s == (1, count), f"Print Layout with {count} sheets, editor on sheet 1")
         assert u.GetMenuState(ui.window_menu(main), PRINT_LAYOUT, 0) & 8, "Print Layout menu item checked"
         for _ in range(3):
             ui.command(main, 318)
-        ui.wait_for(lambda: any(" 25%" in ui.text(h) for h in ui.windows(process.pid, main)), "zoom 25%", process)
+        ui.wait_for(lambda: any(ui.text(h).replace(" ", "") == "25%" for h in ui.windows(process.pid, main)), "zoom 25%", process)
         capture = output / "DOC42-print-layout.bmp"
 
         def sheets_drawn():
@@ -314,7 +312,7 @@ def audit_print_layout(binary, output):
             f"typing at the end of page 1 (paragraph {last_on_one + 1}) moves the caret and the editor onto sheet 2 "
             f"({count} -> {grown} sheets); status follows",
             "Undo/Redo restore text and sheet count; RTF saved after edit and Undo is byte-identical to the RTF "
-            "saved before Print Layout",
+            "saved before editing in Print Layout",
             "saved DOC42 project reopens with the typed text and the same sheets; turning Print Layout off keeps the text",
         ]}
     finally:
