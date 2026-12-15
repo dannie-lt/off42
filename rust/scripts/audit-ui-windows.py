@@ -759,6 +759,17 @@ def audit_sheet_pictures(process, main, output, results):
     def picture():
         images = json.loads(project.read_text(encoding="utf-8"))["sheets"][0]["images"]
         return images[0] if images else None
+    def wait_for_picture(matches, description):
+        def saved():
+            try:
+                image = picture()
+            except (FileNotFoundError, PermissionError):
+                # Windows can lock or replace the file during Save. An unreadable
+                # workbook must not count as a successfully deleted picture.
+                return False
+            return matches(image)
+        wait_for(saved, description, process)
+
     original = picture()
     geometry = tuple(original[k] for k in ("row", "column", "offset_x", "offset_y", "width_points", "height_points"))
     assert geometry == (1, 1, 6, 6, 30, 15), ("picture geometry immediately after Done", geometry)
@@ -784,21 +795,21 @@ def audit_sheet_pictures(process, main, output, results):
     u.SendMessageW(grid, 0x200, 1, point(246, 83))
     u.SendMessageW(grid, 0x202, 0, point(246, 83))
     command(main, 2)
-    wait_for(lambda: picture()["column"] == 2 and picture()["row"] == 2, "drag saved at the new anchor", process)
+    wait_for_picture(lambda image: image["column"] == 2 and image["row"] == 2, "drag saved at the new anchor")
     moved = picture()
     wait_for(lambda: red(246, 83), "picture renders after dragging", process)
     command(main, 4)
     command(main, 2)
-    wait_for(lambda: picture() == original, "Undo restores complete picture geometry", process)
+    wait_for_picture(lambda image: image == original, "Undo restores complete picture geometry")
     command(main, 5)
     command(main, 2)
-    wait_for(lambda: picture() == moved, "Redo restores complete picture geometry", process)
+    wait_for_picture(lambda image: image == moved, "Redo restores complete picture geometry")
     command(main, 78)
     command(main, 2)
-    wait_for(lambda: picture() is None, "picture deletion saved", process)
+    wait_for_picture(lambda image: image is None, "picture deletion saved")
     command(main, 4)
     command(main, 2)
-    wait_for(lambda: picture() == moved, "Undo restores deleted picture and data", process)
+    wait_for_picture(lambda image: image == moved, "Undo restores deleted picture and data")
     command(main, 1)
     choose_file(process, project)
     wait_for(lambda: project.name in text(main) and u.IsWindowEnabled(main), "picture project reopened", process)
