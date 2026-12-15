@@ -232,8 +232,8 @@ def fill_prompt(process, main, identifier, title, values):
     command(main, identifier)
     dialog = modal(process, title=title, native_class="Suite42InputDialog")
     for index, value in enumerate(values):
-        control = u.GetDlgItem(dialog, 100 + index)
-        assert control, f"Missing field {index} in {title}"
+        # Opening the inspector can trigger a layout pass that recreates the fields.
+        control = wait_for(lambda: u.GetDlgItem(dialog, 100 + index), f"field {index} in {title}", process)
         if title == "Speaker Notes":
             replace_editor_text(control, value)
         else:
@@ -994,7 +994,7 @@ def audit_pdf_page_exports(process, main, binary, output, results):
     command(main, 80)
     settings = modal(process, title="Extract PDF Pages", native_class="Suite42InputDialog")
     click(settings, 2)
-    wait_for(lambda: u.IsWindowEnabled(main), "page settings cancelled", process)
+    wait_for(lambda: gone(settings) and u.IsWindowEnabled(main), "page settings cancelled", process)
     assert text(main) == caption
     fill_prompt(process, main, 80, "Extract PDF Pages", ["3,1"])
     target = output / "chosen-pages.pdf"
@@ -1126,7 +1126,7 @@ def audit_pdf_text_exports(process, main, binary, output, results):
     command(main, 86)
     settings = modal(process, title="Export PDF Text", native_class="Suite42InputDialog")
     click(settings, 2)
-    wait_for(lambda: u.IsWindowEnabled(main), "text settings cancelled", process)
+    wait_for(lambda: gone(settings) and u.IsWindowEnabled(main), "text settings cancelled", process)
     formats = [("txt", "Plain text (TXT)"), ("rtf", "Rich text (RTF)"), ("html", "Web page (HTML)"), ("docx", "Word document (DOCX)")]
     for extension, name in formats:
         fill_prompt(process, main, 86, "Export PDF Text", ["2,1", name])
