@@ -1716,17 +1716,24 @@ class AppTest {
         val copy = "${stem}x " + target.getString(R.string.copy_suffix) + ".csv"
         waitFor("recent-more-$copy")
         assertEquals("a,b\n1,2", File(root, copy).readText())
-        node("recent-more-$copy").performClick()
-        node("file-delete").performClick()
-        node("file-delete-confirm").performClick()
-        compose.waitUntil(10_000) { !exists("recent-more-$copy") }
-        assertFalse(File(root, copy).exists())
+        // After removal, rows move up and a notice can overlap the next row.
+        // Wait for the menu and confirmation, then check both the list and disk.
+        fun deleteFromHome(name: String) {
+            val menu = "recent-more-$name"
+            waitForNoticeGone()
+            waitFor(menu)
+            node(menu).performClick()
+            waitFor("file-delete")
+            node("file-delete").performClick()
+            waitFor("file-delete-confirm")
+            node("file-delete-confirm").performClick()
+            compose.waitUntil(10_000) {
+                !exists("file-delete-confirm") && !exists(menu) && !File(root, name).exists()
+            }
+        }
+        deleteFromHome(copy)
         assertTrue(File(root, "${stem}x.csv").exists())
-        // Clean up the remaining file the same way.
-        node("recent-more-${stem}x.csv").performClick()
-        node("file-delete").performClick()
-        node("file-delete-confirm").performClick()
-        compose.waitUntil(10_000) { !File(root, "${stem}x.csv").exists() }
+        deleteFromHome("${stem}x.csv")
     }
 
     /** Home (mobile v3): a long press starts selecting; the tinted bar counts, the bottom action bar deletes them all. */
