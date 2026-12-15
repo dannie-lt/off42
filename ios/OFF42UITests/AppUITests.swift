@@ -424,7 +424,19 @@ final class AppUITests: XCTestCase {
                 waitUntil(15, "Second slide did not open") {
                     second.isSelected && second.label.contains("Paper and texture")
                 }
-            case "PDF42": openInspector(); wait("pdf-info-pages")
+            case "PDF42":
+                if isPad {
+                    // A slow document transition can consume the first toolbar tap.
+                    let toggle = wait("inspector-toggle")
+                    let inspector = element("inspector")
+                    waitUntil(15, "Inspector button is unavailable") { toggle.isHittable && toggle.isEnabled }
+                    if !inspector.exists && !toggle.isSelected { toggle.tap() }
+                    if !inspector.waitForExistence(timeout: 5) && !toggle.isSelected { toggle.tap() }
+                    wait("inspector")
+                } else {
+                    openInspector()
+                }
+                XCTAssertTrue(wait("pdf-info-pages").label.contains("2"), "The field guide has two pages")
             case "IMG42":
                 if isPad && !element("image-rotate").exists { openInspector() }
                 wait("image-rotate").tap()
