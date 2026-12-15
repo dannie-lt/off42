@@ -625,13 +625,25 @@ class AppTest {
         compose.onNode(hasTestTag(textStatus()) and hasText("UTF-8 BOM", substring = true), useUnmergedTree = true).assertExists()
         compose.onNode(hasTestTag(textStatus()) and hasText("CRLF", substring = true), useUnmergedTree = true).assertExists()
         val editor = node("code-editor")
+        // Establish the input connection before placing the caret. Otherwise
+        // the keyboard can restore its initial selection over the requested one.
+        editor.performSemanticsAction(SemanticsActions.RequestFocus)
+        fun placeCaret(offset: Int) {
+            val selection = androidx.compose.ui.text.TextRange(offset)
+            editor.performTextInputSelection(selection)
+            compose.waitUntil(10_000) {
+                editor.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange] == selection
+            }
+        }
         // Return after ":" keeps (deepens) the indentation.
-        editor.performTextInputSelection(androidx.compose.ui.text.TextRange(8))
+        placeCaret(8)
         editor.performTextInput("\n")
         compose.waitUntil(10_000) { (current("tool.py").content as FileContent.Text).text.startsWith("def f():\n    \n") }
-        // Toggle Comment on the first line, then the Tab accessory key.
-        editor.performTextInputSelection(androidx.compose.ui.text.TextRange(0))
-        textTool("text-comment")
+        // Wait for the caret to reach the first line before toggling its comment.
+        placeCaret(0)
+        if (exists("text-comment")) {
+            node("text-comment").assertIsDisplayed().performSemanticsAction(SemanticsActions.OnClick)
+        } else textTool("text-comment")
         compose.waitUntil(10_000) { (current("tool.py").content as FileContent.Text).text.startsWith("# def f():") }
         textUndo()
         compose.waitUntil(10_000) { (current("tool.py").content as FileContent.Text).text.startsWith("def f():") }
@@ -1725,7 +1737,10 @@ class AppTest {
             val menu = "recent-more-$name"
             waitForNoticeGone()
             waitFor(menu)
-            node(menu).performClick()
+            // The copied row can still be moving. Invoke the visible button by
+            // its semantics instead of injecting a tap at a stale screen position.
+            node(menu).assertIsDisplayed().performSemanticsAction(SemanticsActions.OnClick)
+            waitFor("file-menu")
             waitFor("file-delete")
             node("file-delete").performClick()
             waitFor("file-delete-confirm")
