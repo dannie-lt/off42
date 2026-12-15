@@ -694,9 +694,9 @@ final class AppUITests: XCTestCase {
         wait("ppt-notes-apply").tap()
         if !isPad { wait("ppt-done").tap() }
         let bytes = savedInPlace(ext: "pptx") { (try? officeRead(bytes: $0, ext: "pptx", index: 0, address: ""))?.notes == "Discuss totals" }
-        let field = try officeRead(bytes: bytes, ext: "pptx", index: 0, address: "")
-        XCTAssertEqual(field.title, "Quarterly results")
-        XCTAssertEqual(field.notes, "Discuss totals")
+        let slide = try officeRead(bytes: bytes, ext: "pptx", index: 0, address: "")
+        XCTAssertEqual(slide.title, "Quarterly results")
+        XCTAssertEqual(slide.notes, "Discuss totals")
     }
 
     func testEditsTheSelectedSlideAndSheet() throws {
@@ -794,7 +794,10 @@ final class AppUITests: XCTestCase {
                 XCUIDevice.shared.orientation = orientation
                 let window = app.windows.firstMatch
                 waitUntil(10, "window did not rotate") { (window.frame.width > window.frame.height) == orientation.isLandscape }
-                XCTAssertTrue(strip.isSelected, "slide 2 lost its selection")
+                waitUntil(10, "slide 2 lost its selection") {
+                    let wide = self.element("tab-slide-1")
+                    return (strip.exists && strip.isSelected) || (wide.exists && wide.isSelected)
+                }
                 let browserRow = element("recent-sample.pptx")
                 XCTAssertFalse(browserRow.exists && browserRow.isHittable, "the editor covers the browser")
             }
@@ -872,7 +875,16 @@ final class AppUITests: XCTestCase {
         saveAs("png")
         let rotated = written(input.lastPathComponent)
         XCTAssertEqual(UIImage(data: rotated)?.size, CGSize(width: 12, height: 24))
-        XCTAssertEqual(rotated, try imageOutput(bytes: data, action: "rotate", format: "png"))
+        // The PNG encoder may vary ancillary chunks. Compare every decoded pixel.
+        func pixels(_ bytes: Data) throws -> Data {
+            let image = try XCTUnwrap(UIImage(data: bytes)?.cgImage)
+            let buffer = try XCTUnwrap(CGContext(data: nil, width: image.width, height: image.height,
+                bitsPerComponent: 8, bytesPerRow: image.width * 4, space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+            buffer.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+            return Data(bytes: try XCTUnwrap(buffer.data), count: buffer.bytesPerRow * image.height)
+        }
+        XCTAssertEqual(try pixels(rotated), try pixels(imageOutput(bytes: data, action: "rotate", format: "png")))
     }
 
     /// Pages | Continuous | Text per format, at the right end of the bottom status bar (spec 2026-12-08).
@@ -965,12 +977,7 @@ final class AppUITests: XCTestCase {
         wait("save-confirm").tap()
         XCTAssertTrue(((try? documentHtml(bytes: written("sample.docx"), from: "docx")) ?? "").contains("Quarterly"))
         waitForTitle("sample.docx")
-        if isPad {
-            wait("view-pages")
-            XCTAssertTrue(element("view-pages").isSelected)
-        } else {
-            wait("page-editor") // iPhone: the converted Word file opens as reflowed text
-        }
+        wait("page-editor")
         // A Word file saved as Markdown shows the Markdown loss line.
         wait("save-menu").tap()
         menuItem("save-as", label: "Save As…").tap()
@@ -1065,7 +1072,7 @@ final class AppUITests: XCTestCase {
         let docx = written("sample.docx")
         XCTAssertTrue(((try? documentHtml(bytes: docx, from: "docx")) ?? "").contains("Quarterly"))
         waitForTitle("sample.docx")
-        wait(isPad ? "view-pages" : "page-editor")
+        wait("page-editor")
 
         select(file: "sample.csv")
         saveAs("ods")
@@ -1088,19 +1095,11 @@ final class AppUITests: XCTestCase {
         wait("notice")
     }
 
-    /// EPUB opens in Continuous only and Save writes EPUB; a Word 97 file shows Pages and saves as .docx.
+    /// EPUB stays editable in place. Word 97 is read-only and saves as .docx.
     func testEpubAndWord97FilesOpenAndSave() {
         launch(open: ["sample.epub", "sample.doc"])
-        if isPad {
-            wait("view-pages")
-            XCTAssertTrue(element("view-pages").isSelected)
-            XCTAssertTrue(element("view-continuous").exists)
-            XCTAssertFalse(element("page-editor").exists, "Word 97 files are not edited in place")
-        } else {
-            // iPhone: read as reflowed text; no Edit button, since Word 97 files are not edited in place.
-            wait("page-editor")
-            XCTAssertFalse(element("doc-edit").waitForExistence(timeout: 3), "Word 97 files are not edited in place")
-        }
+        wait("page-editor")
+        XCTAssertFalse(element("doc-edit").waitForExistence(timeout: 3), "Word 97 files are not edited in place")
         // Save goes to Save As with .docx chosen and the Word 97 line.
         wait("save-menu").tap()
         menuItem("doc-save", label: "Save").tap()
@@ -1114,12 +1113,8 @@ final class AppUITests: XCTestCase {
         waitForTitle("sample.docx")
 
         select(file: "sample.epub")
-        if isPad {
-            XCTAssertTrue(app.webViews["doc-preview"].waitForExistence(timeout: 20))
-            XCTAssertFalse(element("view-switch").exists, "EPUB has one view")
-        } else {
-            wait("page-editor")
-        }
+        wait("page-editor")
+        XCTAssertFalse(element("view-switch").exists, "EPUB has one view")
         // EPUB is written in place, so the Share menu has no separate Save; Save As keeps EPUB first.
         wait("save-menu").tap()
         XCTAssertFalse(app.buttons["doc-save"].waitForExistence(timeout: 2))
@@ -1147,15 +1142,10 @@ final class AppUITests: XCTestCase {
         XCTAssertFalse(shown.string?.contains("Tea") == true, "only the sheet on screen is printed")
         try FileManager.default.removeItem(at: exports.appendingPathComponent("two-sheets.pdf"))
         wait("save-menu").tap()
-        if isPad {
-            menuItem("save-pdf-all", label: "PDF, all sheets").tap()
-        } else {
-            // iPhone (v3): Save As › PDF with the "PDF, all sheets" switch.
-            wait("save-as").tap()
-            wait("save-pdf").tap()
-            wait("save-pdf-all").tap()
-            wait("save-confirm").tap()
-        }
+        wait("save-as").tap()
+        wait("save-pdf").tap()
+        wait("save-pdf-all").tap()
+        wait("save-confirm").tap()
         let book = try XCTUnwrap(PDFDocument(data: written("two-sheets.pdf")))
         XCTAssertGreaterThanOrEqual(book.pageCount, 2, "every sheet is printed")
         XCTAssertTrue(book.string?.contains("Tea") == true && book.string?.contains("Second value") == true, book.string ?? "")
