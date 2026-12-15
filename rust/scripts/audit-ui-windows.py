@@ -151,8 +151,8 @@ def modal(process, title=None, native_class=None):
     return wait_for(find, title or native_class or "modal", process)
 
 
-def modified(main):
-    """The document has unsaved changes: the status bar ends with "Modified" (the title is only "File — APP")."""
+def modified(main, language="en"):
+    """The localized status bar, not the title, carries the document state."""
     found = []
 
     @c.WINFUNCTYPE(w.BOOL, w.HWND, w.LPARAM)
@@ -161,12 +161,12 @@ def modified(main):
             found.append(text(hwnd))
         return True
     u.EnumChildWindows(main, collect, 0)
-    return any(t.rstrip().endswith("Modified") for t in found)
+    return any(t.rstrip().endswith(translated(language, "Modified")) for t in found)
 
 
 def gone(dialog):
     """A dialog was closed, or the inspector left the form it showed."""
-    if gone(dialog):
+    if not u.IsWindow(dialog):
         return True
     if classname(dialog) == "Suite42Inspector":
         return not u.IsWindowVisible(dialog) or text(dialog) != INSPECTOR_TITLES.get(dialog)
@@ -486,7 +486,10 @@ def start_image(output):
 def recent_rows(start):
     """Names on the Recent tab's rows, top to bottom (the rows live in the scrolling pane)."""
     rows = [h for h in windows_for_dialog(start) if classname(h).lower() == "button" and u.GetParent(h) != start]
-    return [text(h) for h in sorted(rows, key=lambda h: window_rect(h).top)]
+    # Each recent document also has its own Pin/Unpin button.
+    names = {text(h) for h in rows}
+    return [text(h) for h in sorted(rows, key=lambda h: window_rect(h).top)
+            if not any(text(h).startswith(prefix) and text(h)[len(prefix):] in names for prefix in ("Pin ", "Unpin "))]
 
 
 def check_start_window(process, start, app, language="en", tab=None):
@@ -503,6 +506,8 @@ def check_start_window(process, start, app, language="en", tab=None):
     wanted = ([("new", new_title)] if new_title else []) + [("open", open_title)] + ([("folder", "Open Folder…")] if open_folder else [])
     for key, title in wanted:
         controls[key] = wait_for(lambda: find(title), f"start window {key} action '{translated(language, title)}'", process)
+    if app == "PDF42":
+        wanted.reverse()  # PDF opens existing documents first.
     template_action = find("New from Template…")
     if template_action:
         controls["template"] = template_action
@@ -4272,6 +4277,15 @@ def audit_pdf_vector_print(process,main,binary,output,results):
     results['checks'].append('ordinary PDF printing uses a vector snapshot, native page range and Mac-style no-upscale centered fit, preserves crop/rotation and unsaved edits, honors print-only/nonprinting annotations, and leaves source/history/Undo/Redo intact')
 
 
+def toolbar_buttons(main, app):
+    # Caption and menus have ID zero. Zoom, text view modes and Add sheet live below the editor.
+    excluded = {0, 2, 65460, 65461, 65462}
+    if app == "XLS42":
+        excluded.add(20)
+    return [h for h in windows_for_dialog(main) if u.GetParent(h) == main and classname(h) == "Button"
+            and u.GetDlgCtrlID(h) not in excluded and not 0x7A00 <= u.GetDlgCtrlID(h) < 0x7B00]
+
+
 def audit_common_print_command(process,main,app,results):
     identifier={'DOC42':315,'XLS42':62,'PDF42':52,'IMG42':36,'PPT42':40,'SCN42':27}[app]
     u.GetSubMenu.argtypes,u.GetSubMenu.restype=[w.HMENU,c.c_int],w.HMENU
@@ -4279,12 +4293,12 @@ def audit_common_print_command(process,main,app,results):
     assert u.GetMenuState(file_menu,identifier,0)!=0xffffffff,'Print is absent from File menu'
     if app=='DOC42':
         client=w.RECT();u.GetClientRect(main,c.byref(client))
-        buttons=[h for h in windows_for_dialog(main)if classname(h)=='Button'and u.GetDlgCtrlID(h) not in(65520,2)]
+        buttons = toolbar_buttons(main, app)
         if client.right>=900:
             tops=[]
             for button in buttons:
                 rect=w.RECT();u.GetWindowRect(button,c.byref(rect));tops.append(rect.top)
-            assert len(set(tops))<=1,'DOC primary toolbar still consumes multiple rows'
+            assert len(set(tops)) == 1, ('DOC toolbar must occupy one row', tops)
         assert u.GetMenuState(window_menu(main),323,0)!=0xffffffff,'A secondary command disappeared with toolbar compaction'
     caption=text(main);u.SetForegroundWindow(main)
     u.keybd_event.argtypes=[c.c_ubyte,c.c_ubyte,w.DWORD,c.c_size_t]
@@ -4567,10 +4581,10 @@ def audit_language(binary, output, code, index):
             time.sleep(0.15)
             capture_window(dialog, output / f"language-{code}.bmp")
         click(dialog, 1)
-        wait_for(lambda: u.IsWindowEnabled(main), "localized technical insertion", process)
+        wait_for(lambda: gone(dialog) and u.IsWindowEnabled(main), "localized technical insertion", process)
         command(main, 65508)
         dialog = modal(process, native_class="Suite42InputDialog")
-        assert text(u.GetDlgItem(dialog, 101)) == "PCB-0007", (code, "barcode value changed")
+        wait_for(lambda: text(u.GetDlgItem(dialog, 101)) == "PCB-0007", f"{code} inserted barcode value", process)
         yes = next((value for key, value in catalog.items() if key.lower() == "yes"), "yes")
         assert text(u.GetDlgItem(dialog, 103)) == yes, (code, "choice lost its value")
         click(dialog, 2)
@@ -4729,7 +4743,7 @@ def audit_multiple_windows(bin_dir, output):
             if app == "DOC42":
                 wait_for(lambda: source.name in text(main),"parent source opened",process)
                 replace_editor_text(u.GetDlgItem(main,101),"parent unsaved text")
-                wait_for(lambda: modified(main),"parent remains dirty",process)
+                wait_for(lambda: modified(main, "de"),"parent remains dirty",process)
             caption = text(main)
             for identifier in ([9,65506] if app=="DOC42" else [65506] if app in {"PDF42","IMG42"} else [9]):
                 command(main,identifier)
@@ -4814,24 +4828,22 @@ def audit_window_layout(bin_dir,output):
                 value=w.RECT();assert u.GetWindowRect(body,c.byref(value));return(value.left,value.top,value.right-value.left,value.bottom-value.top)
             def hidden_panels():
                 children=windows(process.pid,main)
-                # The title row's Save pill (command 2) is not a panel; it is checked separately below. Neither is the
-                # XLS42 formula bar's name box (104), which stays with the grid; the XLS42 status chip must hide.
-                return not any(u.IsWindowVisible(h)for h in children if classname(h).lower()in{'button','static'}and u.GetDlgCtrlID(h)not in(2,104 if app=='XLS42'else 2))
+                # The caption and its menus stay visible when the panels are hidden.
+                return not toolbar_buttons(main, app) and not any(
+                    classname(h).lower() == 'static' and u.GetDlgCtrlID(h) == 0 and u.GetParent(h) == main
+                    for h in children)
             fixture = audit_chrome_structure(process,main,app,result,output)
             caption=text(main);history=[u.GetMenuState(window_menu(main),i,0)for i in(4,5)];before=body_rect()
             toggles=[i for i in(65503,65502,65501,65500)if u.GetMenuState(window_menu(main),i,0)&3==0]
             assert 65501 in toggles
             if 65502 not in toggles:
-                assert not any(u.IsWindowVisible(h)for h in windows(process.pid,main)if classname(h).lower()=='button'),app+' disabled a populated toolbar'
+                assert not toolbar_buttons(main, app), app+' disabled a populated toolbar'
             names={65503:'sidebar',65502:'toolbar',65501:'status',65500:'rulers'}
             for identifier in toggles:
                 assert u.GetMenuState(window_menu(main),identifier,0)&8
                 command(main,identifier);wait_for(lambda:u.GetMenuState(window_menu(main),identifier,0)&8==0,'panel hidden '+str(identifier)+' '+app,process)
             wait_for(hidden_panels,'toolbar/status hidden '+app,process)
-            save_pill=u.GetDlgItem(main,2)
-            assert save_pill and u.IsWindowVisible(save_pill),app+' title row Save pill hidden with the panels'
-            pill=w.RECT();u.GetWindowRect(save_pill,c.byref(pill));body=body_rect()
-            assert pill.bottom<=body[1],(app,'Save pill overlaps the document area',pill.bottom,body)
+            assert u.GetMenuState(window_menu(main), 2, 0) != 0xffffffff, (app, 'File > Save missing with panels hidden')
             after=body_rect();assert after[0]<=before[0]and after[1]<=before[1]and after[2]>=before[2]and after[3]>=before[3],(app,before,after)
             assert text(main)==caption and[u.GetMenuState(window_menu(main),i,0)for i in(4,5)]==history
             stored=json.loads(preferences.read_text(encoding='utf-8'));assert all(stored['panels'][names[i]]is False for i in toggles)
@@ -4891,28 +4903,29 @@ def audit_chrome_structure(process, main, app, result, output=None):
     origin = w.POINT(0, 0)
     u.ClientToScreen.argtypes = [w.HWND, c.POINTER(w.POINT)]
     assert u.ClientToScreen(main, c.byref(origin))
-    # Title row: the primary Save pill is a native button for the Save command at the top right.
-    pill = u.GetDlgItem(main, 2)
-    assert pill and classname(pill) == "Button" and text(pill) == "Save" and u.IsWindowVisible(pill), (app, "Save pill")
-    box = rect(pill)
-    assert box.top - origin.y < 60 and origin.x + client.right - box.right < 40, (app, "Save pill is not in the title row", box.top - origin.y)
-    menu_save = u.GetMenuState(window_menu(main), 2, 0)
-    assert bool(u.IsWindowEnabled(pill)) == (menu_save & 3 == 0), (app, "Save pill and File > Save disagree")
+    # Save stays in File. The custom title row now contains the menus and window controls.
+    assert not u.IsWindowVisible(u.GetDlgItem(main, 2)), (app, "unexpected title Save button")
+    assert u.GetMenuState(window_menu(main), 2, 0) != 0xffffffff, (app, "File > Save missing")
+    close = next(h for h in windows_for_dialog(main) if classname(h) == "Button" and text(h) == "Close" and u.GetParent(h) == main)
+    box = rect(close)
     # One toolbar strip in a single row below the title row: Undo and Redo first.
     undo, redo = u.GetDlgItem(main, 4), u.GetDlgItem(main, 5)
     assert undo and redo and classname(undo) == "Button" and classname(redo) == "Button", (app, "Undo/Redo toolbar buttons")
     assert text(undo) == "Undo" and text(redo) == "Redo"
-    strip_buttons = [h for h in windows(process.pid, main) if classname(h) == "Button" and u.GetDlgCtrlID(h) not in (2, 20 if app == "XLS42" else -1)]
+    strip_buttons = toolbar_buttons(main, app)
+    assert undo in strip_buttons and redo in strip_buttons, (app, "hidden Undo/Redo")
     tops = {rect(h).top for h in strip_buttons}
     assert len(tops) == 1 and min(tops) > box.top, (app, "toolbar is not one strip below the title row", sorted(tops))
     assert rect(undo).left < rect(redo).left and all(rect(undo).left <= rect(h).left for h in strip_buttons), (app, "Undo does not lead the strip")
     assert bool(u.IsWindowEnabled(undo)) == (u.GetMenuState(window_menu(main), 4, 0) & 3 == 0), (app, "Undo button and menu disagree")
-    # Every strip command is an icon button: a fixed square icon cell, never a label-sized text button, with the
-    # label kept as window text (accessible name) and registered as a tooltip.
+    # The primary action is text-sized. The other commands use 32 by 28 DIP icon cells.
+    primary = {"SCN42": 19, "PPT42": 41, "LBL42": 33}.get(app)
+    icons = [h for h in strip_buttons if u.GetDlgCtrlID(h) not in (primary, 65520)]
     u.GetDpiForWindow.argtypes, u.GetDpiForWindow.restype = [w.HWND], w.UINT
-    icon_cell = round(32 * u.GetDpiForWindow(main) / 96)
-    sizes = {text(h): (rect(h).right - rect(h).left, rect(h).bottom - rect(h).top) for h in strip_buttons}
-    text_buttons = {name: size for name, size in sizes.items() if abs(size[0] - icon_cell) > 1 or abs(size[1] - icon_cell) > 1}
+    scale = u.GetDpiForWindow(main) / 96
+    icon_cell = round(32 * scale), round(28 * scale)
+    sizes = {text(h): (rect(h).right - rect(h).left, rect(h).bottom - rect(h).top) for h in icons}
+    text_buttons = {name: size for name, size in sizes.items() if any(abs(a - b) > 1 for a, b in zip(size, icon_cell))}
     assert not text_buttons, (app, "toolbar commands drawn as text buttons", icon_cell, text_buttons)
     assert all(text(h).strip() for h in strip_buttons), (app, "toolbar icon button without an accessible name")
     tooltips = []
@@ -4926,7 +4939,7 @@ def audit_chrome_structure(process, main, app, result, output=None):
     u.GetWindow.argtypes, u.GetWindow.restype = [w.HWND, w.UINT], w.HWND
     u.EnumWindows(collect_tooltips, 0)
     tool_count = max((u.SendMessageW(h, 0x40D, 0, 0) for h in tooltips), default=0)  # TTM_GETTOOLCOUNT
-    assert tool_count >= len(strip_buttons), (app, "toolbar icon buttons without tooltips", tool_count, len(strip_buttons))
+    assert tool_count >= len(icons), (app, "toolbar icon buttons without tooltips", tool_count, len(icons))
     # Flat panels: no sunken client edges on the side list, the editor or the table.
     for identifier in (100, 101, 102):
         control = u.GetDlgItem(main, identifier)
@@ -4935,7 +4948,7 @@ def audit_chrome_structure(process, main, app, result, output=None):
     listing = u.GetDlgItem(main, 100)
     style = u.GetWindowLongW(listing, GWL_STYLE)
     assert style & LBS_OWNERDRAWFIXED and style & LBS_HASSTRINGS, (app, "side list is not drawn by the shared chrome")
-    checks = ["title row Save pill", "single toolbar strip led by Undo/Redo", "flat owner-drawn side list"]
+    checks = ["File > Save and custom title row", "single toolbar strip led by Undo/Redo", "flat owner-drawn side list"]
     if app == "XLS42":
         grid, editor, add = rect(u.GetDlgItem(main, 102)), rect(u.GetDlgItem(main, 101)), u.GetDlgItem(main, 20)
         tabs = rect(listing)
@@ -5199,7 +5212,10 @@ def audit_dark_mode(bin_dir, output):
                 wait_for(lambda: reached(False), app + " light chrome after ImmersiveColorSet", process, timeout=10)
                 set_mode(False)
                 broadcast(main)
-                wait_for(lambda: reached(True), app + " dark chrome restored live", process, timeout=10)
+                try:
+                    wait_for(lambda: reached(True), app + " dark chrome restored live", process, timeout=10)
+                except AssertionError as error:
+                    raise AssertionError((app, "dark chrome after switch", last["observed"])) from error
                 result["checks"].append(app + ": dark caption/status bar/title row/toolbar strip at launch, live switch to light and back via "
                                         "WM_SETTINGCHANGE ImmersiveColorSet" + ("; document editor stays white" if content else "")
                                         + f"; last observed {last['observed']}")
@@ -5454,7 +5470,7 @@ def audit_recovery(binary,output):
         selected=text(u.GetDlgItem(picker,100));assert source.name in selected
         click(picker,2);wait_for(lambda:u.IsWindowEnabled(main),'recovery Cancel',process);assert backup.is_file()
         command(main,65505);finish_prompt(process,'Recover Unsaved Document',[selected,'Recover'])
-        wait_for(lambda:text(main).startswith('Untitled *')and u.IsWindowEnabled(main),'recovered independent dirty copy',process)
+        wait_for(lambda:text(main) == f'Untitled — {app}' and modified(main) and u.IsWindowEnabled(main),'recovered independent dirty copy',process)
         assert source.read_bytes()==original
         check_latest(process,main)
         capture_window(main,output/(app+'-recovered.bmp'))
