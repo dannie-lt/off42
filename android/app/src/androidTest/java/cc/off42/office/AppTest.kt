@@ -499,10 +499,13 @@ class AppTest {
         compose.runOnUiThread { after = Off42ViewModel(app, snapshot); after.writePending(destinationUri) }
         compose.waitUntil(30_000) { after.state.value.pendingOutput == null }
         assertTrue(destination.readBytes().contentEquals(first))
-        compose.runOnUiThread { after.output("cancelled.pdf", second) }
-        compose.waitUntil(30_000) { after.state.value.pendingOutput != null }
-        compose.runOnUiThread { after.writePending(null) }
-        compose.waitUntil(30_000) { after.state.value.pendingOutput == null }
+        // Clearing pendingOutput promises that the next picker result will be handled immediately.
+        repeat(3) { attempt ->
+            compose.runOnUiThread { after.output("cancelled-$attempt.pdf", second) }
+            compose.waitUntil(30_000) { after.state.value.pendingOutput != null }
+            compose.runOnUiThread { after.writePending(null) }
+            compose.waitUntil(30_000) { after.state.value.pendingOutput == null }
+        }
         assertTrue(destination.readBytes().contentEquals(first))
     }
 
