@@ -144,7 +144,16 @@ def modal(process, title=None, native_class=None):
         for h in candidates:
             kind = classname(h)
             matches_class = native_class is None or kind == native_class or (native_class == "Suite42InputDialog" and kind == "Suite42Inspector")
-            if u.IsWindowEnabled(h) and (title is None or text(h) == title) and matches_class:
+            if not matches_class or not u.IsWindowEnabled(h):
+                continue
+            # Reading a top-level caption across processes does not message the
+            # owner thread, which may be blocked while Windows enumerates printers.
+            if title is not None and kind == "#32770":
+                caption = c.create_unicode_buffer(len(title) + 2)
+                u.GetWindowTextW(h, caption, len(caption))
+                if caption.value != title:
+                    continue
+            if title is None or kind == "#32770" or text(h) == title:
                 if kind == "Suite42Inspector":
                     INSPECTOR_TITLES[h] = text(h)
                 return h
