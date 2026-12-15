@@ -80,6 +80,7 @@ struct Pane {
     tab: Tab,
     form: Option<Form>,
     error: Option<String>,
+    live_pending: bool,
     controls: Vec<HWND>,
     fields: Vec<HWND>,
     find: (String, String),
@@ -136,6 +137,7 @@ pub(crate) unsafe fn create(parent: HWND) -> HWND {
             tab: Tab::Document,
             form: None,
             error: None,
+            live_pending: false,
             controls: Vec::new(),
             fields: Vec::new(),
             find: (String::new(), String::new()),
@@ -218,6 +220,7 @@ pub(crate) unsafe fn set_document(rows: Vec<(String, String)>) {
 /// Show a form on the Form tab (and the pane).
 pub(crate) unsafe fn show_form(form: Form) {
     with(|p| {
+        p.live_pending = false;
         p.form = Some(form);
         p.error = None;
         p.tab = Tab::Form;
@@ -233,9 +236,20 @@ pub(crate) unsafe fn show_form(form: Form) {
     }
 }
 
+/// A click on Done can beat the debounce timer. Let the parent read the current fields
+/// before the inspector destroys them. No borrow of the pane may span SendMessageW.
+unsafe fn flush_live(hwnd: HWND, parent: HWND) {
+    KillTimer(hwnd, LIVE_TIMER);
+    let pending = with(|p| p.tab == Tab::Form && p.asking.is_none() && std::mem::take(&mut p.live_pending));
+    if pending == Some(true) {
+        SendMessageW(parent, WM_COMMAND, LIVE as usize, 0);
+    }
+}
+
 /// Leave the form (after Close, Done or a successful command).
 pub(crate) unsafe fn close_form() {
     with(|p| {
+        p.live_pending = false;
         p.form = None;
         p.error = None;
         p.tab = Tab::Document;
@@ -605,9 +619,8 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
             0
         }
         WM_TIMER if w == LIVE_TIMER => {
-            KillTimer(h, LIVE_TIMER);
             let parent = with(|p| p.parent).unwrap();
-            PostMessageW(parent, WM_COMMAND, LIVE as usize, 0);
+            flush_live(h, parent);
             0
         }
         WM_COMMAND => {
@@ -630,6 +643,12 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
                     } else if id == PRIMARY && !live {
                         PostMessageW(parent, WM_COMMAND, APPLY as usize, 0);
                     } else {
+                        if live && id == PRIMARY {
+                            flush_live(h, parent);
+                            if with(|p| p.error.is_some()) == Some(true) {
+                                return 0;
+                            }
+                        }
                         close_form();
                         PostMessageW(parent, WM_COMMAND, CLOSED as usize, 0);
                     }
@@ -654,8 +673,11 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
                     with(|p| if id == FIND_FIELD { p.find.0 = text } else { p.find.1 = text });
                 }
                 _ if id >= FIELD_FIRST && live && !asking && (code == EN_CHANGE || code == CBN_SELCHANGE || code == CBN_EDITCHANGE) => {
-                    // Property forms apply shortly after the last change.
-                    SetTimer(h, LIVE_TIMER, 250, None);
+                    // Ignore notifications from controls being built or another tab.
+                    if with(|p| p.tab == Tab::Form && p.fields.contains(&(l as HWND))) == Some(true) {
+                        with(|p| p.live_pending = true);
+                        SetTimer(h, LIVE_TIMER, 250, None);
+                    }
                 }
                 _ => {}
             }

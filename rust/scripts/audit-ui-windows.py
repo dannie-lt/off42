@@ -231,7 +231,9 @@ def fill_prompt(process, main, identifier, title, values):
 def find_prompt(process, main, identifier, title, values):
     """Edit › Find (7) / Replace (8) on the inspector's Find tab, with the values the old Find next / Replace all
     dialogs took: Find, [Replace with], Match case, Whole words, Regular expression, then the direction or action."""
-    command(main, identifier)
+    # show_find rebuilds its controls during layout. Wait for WM_COMMAND to return
+    # before using the new fields, especially on repeated Find Next operations.
+    bounded_send(main, WM_COMMAND, identifier)
     pane = wait_for(lambda: next((h for h in inspector_forms(process.pid) if u.GetDlgItem(h, 192)), None), title + " in the inspector", process)
     replace = identifier == 8
     set_text(u.GetDlgItem(pane, 192), values[0])
@@ -732,7 +734,8 @@ def audit_sheet_pictures(process, main, output, results):
         images = json.loads(project.read_text(encoding="utf-8"))["sheets"][0]["images"]
         return images[0] if images else None
     original = picture()
-    assert (original["row"], original["column"], original["width_points"], original["height_points"]) == (1, 1, 30, 15)
+    geometry = tuple(original[k] for k in ("row", "column", "offset_x", "offset_y", "width_points", "height_points"))
+    assert geometry == (1, 1, 6, 6, 30, 15), ("picture geometry immediately after Done", geometry)
     grid = u.GetDlgItem(main, 102)
     assert classname(grid) == "Off42VariableGrid"
     gdi = c.WinDLL("gdi32", use_last_error=True)
