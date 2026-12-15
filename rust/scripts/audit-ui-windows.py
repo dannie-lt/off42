@@ -12,6 +12,7 @@ from pathlib import Path
 import re
 import struct
 import subprocess
+import sys
 import time
 import traceback
 import uuid
@@ -5553,7 +5554,19 @@ def main():
     parser.add_argument("--engineering", action="store_true")
     parser.add_argument("--text-exports", action="store_true")
     parser.add_argument("--extended-formulas", "--text-functions", dest="extended_formulas", action="store_true")
+    parser.add_argument("--full", action="store_true", help="Run the packaged-app command suite")
     args = parser.parse_args()
+    if args.full:
+        if args.ocr_only:
+            parser.error("--full and --ocr-only cannot be combined")
+        # Keep packaged builds and repeat audits of the same artifact on one list.
+        flags = (
+            "--extended --pictures --technical-objects --languages --recents --page-exports --host-commands "
+            "--engineering --text-exports --extended-formulas --multiwindow --window-layout --dark-mode "
+            "--rich-search --preset-shapes --pdf-decorations --statistical-formulas --pdf-comparison --pdf-merge "
+            "--pdf-batch-headers --array-formulas --ocr --recovery --native-print "
+        ).split()
+        args = parser.parse_args([*sys.argv[1:], *flags])
     args.bin_dir = args.bin_dir.resolve()
     args.output = args.output.resolve()
     args.output.mkdir(parents=True, exist_ok=True)
