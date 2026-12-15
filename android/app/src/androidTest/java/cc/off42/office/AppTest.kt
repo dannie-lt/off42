@@ -1318,6 +1318,9 @@ class AppTest {
         val first = paragraphs("sample.docx").first().text
         node("paragraph-0").performClick()
         waitFor("page-field")
+        // A centred tap can put the caret inside the text at a different density.
+        // The editable field includes a start marker before the first character.
+        node("page-field").performTextInputSelection(androidx.compose.ui.text.TextRange(first.length + 1))
         node("page-field").performTextInput(" typed")
         // A pause applies the typing as one step of the file.
         compose.waitUntil(15_000) { paragraphs("sample.docx").first().text == "$first typed" }
@@ -1755,7 +1758,7 @@ class AppTest {
         val before = activity.viewModel.themeMode
         if (exists("home-menu")) node("home-menu").performClick()
         compose.waitForIdle()
-        node("settings").performClick()
+        node("settings").performScrollTo().performClick()
         waitFor("settings-screen")
         node("theme-dark").performClick()
         compose.waitUntil(5_000) { activity.viewModel.themeMode == "dark" }
@@ -2331,6 +2334,9 @@ class AppTest {
         val first = paragraphs("sample.docx").first().text
         node("paragraph-0").performClick()
         waitFor("page-field")
+        // A centred tap can put the caret inside the text at a different density.
+        // The editable field includes a start marker before the first character.
+        node("page-field").performTextInputSelection(androidx.compose.ui.text.TextRange(first.length + 1))
         node("page-field").performTextInput(" kept")
         try {
             // At once, before the pause that applies typing: the switch must not lose it.
