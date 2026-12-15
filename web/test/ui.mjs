@@ -977,6 +977,7 @@ try {
     await formula.fill('cancel formula');
     await page.keyboard.press('Escape');
     await page.keyboard.type('cancel in cell');
+    assert.equal(await b1.locator('.cell-editor').inputValue(), 'cancel in cell');
     await page.keyboard.press('Escape');
     const afterCancel = await save();
     assert.match(afterCancel.bytes.toString(), /^clicked away,4/);

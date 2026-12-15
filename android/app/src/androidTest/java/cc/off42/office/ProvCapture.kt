@@ -21,10 +21,13 @@ class ProvCapture {
     private fun fixture(n: String) = instrumentation.context.assets.open("fixtures/provenance/$n").use { it.readBytes() }
 
     private fun run(mode: String) {
+        // Both emulator profiles must start the capture sequence in phone layout.
+        shell("wm size 720x1440")
         shell("cmd uimode night $mode")
         Thread.sleep(1500)
         runBlocking { compose.activity.viewModel.openBytes("lighthouse.jpg", null, fixture("c2pa-ai-es256.jpg")) }
         waitFor("provenance-badge")
+        compose.waitUntil(20_000) { !exists("editor-status-bar") }
         shot("phone-viewer-$mode")
         compose.onNodeWithTag("provenance-badge", useUnmergedTree = true).performClick()
         waitFor("provenance-verdict")

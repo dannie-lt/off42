@@ -855,7 +855,7 @@ class AppTest {
         try {
             android.graphics.pdf.PdfRenderer(android.os.ParcelFileDescriptor.open(file, android.os.ParcelFileDescriptor.MODE_READ_ONLY)).use { pdf ->
                 return (0 until pdf.pageCount).joinToString("\n") { i ->
-                    pdf.openPage(i).use { page -> page.textContents.joinToString("") { it.text } }
+                    pdf.openPage(i).use { page -> PdfPageText.read(page, "") }
                 }
             }
         } finally {
@@ -1534,7 +1534,7 @@ class AppTest {
         try {
             val p = renderer.openPage(0)
             try {
-                val text = p.textContents.joinToString(" ") { it.text.orEmpty() }
+                val text = PdfPageText.read(p, " ")
                 assertTrue(text, text.contains("Invoice") && text.contains("118"))
                 // A4 portrait: the picture fills the page at the resolution that fits it.
                 assertTrue("${p.width}", p.width in 590..600)
@@ -3078,4 +3078,11 @@ class AppTest {
         }
     }
 
+}
+
+// Keep the newer PDF content types out of the methods JUnit reflects on older devices.
+private object PdfPageText {
+    @android.annotation.SuppressLint("NewApi")
+    fun read(page: android.graphics.pdf.PdfRenderer.Page, separator: String) =
+        page.textContents.joinToString(separator) { it.text.orEmpty() }
 }

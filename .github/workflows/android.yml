@@ -75,6 +75,10 @@ jobs:
           else
             echo "No signing secrets: the release bundle stays unsigned."
           fi
+      - name: Install fonts for multilingual PDF rendering
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y fonts-noto-core fonts-noto-cjk
       - name: Build, unit tests and lint
         env:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
