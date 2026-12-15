@@ -244,7 +244,13 @@ final class AppUITests: XCTestCase {
         let field = wait(identifier)
         // The right edge of a multiline text view can hit the scroll bar. Focus its text and select the entire value.
         field.tap()
-        if field.elementType == .textView || isPad {
+        if isPad && field.elementType == .textField {
+            // On iPad the centre of a wide field may be far beyond the text.
+            // Tap the trailing edge to place the insertion point after the value.
+            field.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
+            let count = (field.value as? String ?? "").count
+            if count > 0 { field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: count)) }
+        } else if field.elementType == .textView {
             // A synthesized Command-A is not delivered to the text view while the simulator shows the on-screen
             // keyboard, so the new text would be inserted at the caret. Use the edit menu's Select All instead.
             field.press(forDuration: 1.0)

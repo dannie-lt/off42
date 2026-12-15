@@ -197,8 +197,13 @@ final class PhoneScreensUITests: XCTestCase {
         let activity = app.otherElements.matching(identifier: "ActivityListView").firstMatch
         XCTAssertTrue(activity.waitForExistence(timeout: 20), "the system share sheet did not open")
         let closeShare = app.buttons.matching(NSPredicate(format: "label == 'Close'")).firstMatch
-        if closeShare.exists { closeShare.tap() }
-        if activity.waitForNonExistence(timeout: 3) == false { activity.swipeDown(velocity: .fast) }
+        if closeShare.waitForExistence(timeout: 2) && closeShare.isHittable { closeShare.tap() }
+        if !activity.waitForNonExistence(timeout: 3) {
+            // Drag the sheet by its header. The content area scrolls independently.
+            let handle = activity.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.02))
+            let bottom = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.98))
+            handle.press(forDuration: 0.1, thenDragTo: bottom)
+        }
         waitUntil(15, "the share sheet stayed open") { self.element("save-menu").isHittable || self.element("send-close").isHittable }
         if element("send-close").isHittable { element("send-close").tap() }
         waitUntil(10, "the Send sheet stayed open") { self.element("save-menu").isHittable }
@@ -433,13 +438,16 @@ final class PhoneScreensUITests: XCTestCase {
         XCTAssertEqual(saved, "- [x] milk\n- [x] eggs\n")
         try FileManager.default.removeItem(at: exports.appendingPathComponent("tasks.md"))
         // Undo in the toast (shown again by a second toggle) takes the tick back.
+        let undoTask = element("task-toast-action")
         var again = false
         for x in stride(from: 18.0, through: 90.0, by: 6.0) where !again {
             formatted.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: x, dy: 32)).tap()
-            again = element("task-toast").waitForExistence(timeout: 1)
+            again = undoTask.waitForExistence(timeout: 1)
         }
         XCTAssertTrue(again)
-        wait("task-toast-action").tap()
+        // The action disappears after four seconds. Avoid a second lookup and wait.
+        undoTask.tap()
+        XCTAssertTrue(undoTask.waitForNonExistence(timeout: 5))
         app.descendants(matching: .any).matching(identifier: "hide-keyboard").firstMatch.tapIfExists()
         saveAs("md", document: true)
         XCTAssertEqual(String(decoding: try written("tasks.md"), as: UTF8.self), "- [x] milk\n- [x] eggs\n",
