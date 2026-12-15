@@ -260,6 +260,8 @@ def open_fixture(process,main,path):
         return (
             not u.IsWindowVisible(picker)
             and text(main).startswith(path.name + " — ")
+            # Reopening the current file leaves its title unchanged while the discard prompt is pending.
+            and not modified(main)
             and u.IsWindowEnabled(main)
         )
 
@@ -1737,7 +1739,11 @@ def audit_advanced_sort(process,main,binary,output,results):
     assert [cells(changed)[(row,2)]for row in range(1,5)]==['second','third','fourth','first'];assert [cells(changed)[(0,col)]for col in range(3)]==['Priority','Part','ID']
     command(main,4);undo=saved('undo');assert undo['sheets']==before['sheets']and undo['selection']==before['selection'];command(main,5);redo=saved('redo');assert redo['sheets']==changed['sheets']and redo['selection']==changed['selection']
     for extension,kind in [('xlsx','Excel workbook'),('ods','OpenDocument spreadsheet')]:
-        path=saved('multi-'+extension,kind,extension);replace_editor_text(u.GetDlgItem(main,101),'REOPEN-STALE');open_fixture(process,main,path);assert cells(saved('reopened-'+extension))==cells(changed)
+        path = saved('multi-' + extension, kind, extension)
+        replace_editor_text(u.GetDlgItem(main, 101), 'REOPEN-STALE')
+        wait_for(lambda: modified(main), "sort fixture edited before reload", process)
+        open_fixture(process, main, path)
+        assert cells(saved('reopened-' + extension)) == cells(changed)
     assert seed.read_bytes()==original
     horizontal=output/'sort-horizontal.csv';horizontal.write_text('Label,R10,R2,R1,R02\nValue,=B3*2,=C3*2,=D3*2,=E3*2\nN,10,20,30,40\n',encoding='utf-8');horizontal_bytes=horizontal.read_bytes();open_fixture(process,main,horizontal)
     fill_prompt(process,main,25,'Range (1-based)',['1','1','3','5']);before=saved('horizontal-before');fill_prompt(process,main,85,'Advanced Sort',['1 asc','Columns','yes','no','yes','']);changed=saved('horizontal')
@@ -2369,8 +2375,14 @@ def audit_ppt_notes(process, main, output, results):
     select_second()
     dialog, edit = notes_prompt("Original cue")
     set_text(edit, "discard this draft")
-    click(dialog, 2)
-    wait_for(lambda: gone(dialog), "speaker notes cancelled", process)
+    # Notes apply live. Done commits the last input, and Undo discards the draft.
+    click(dialog, 1)
+    wait_for(lambda: gone(dialog) and modified(main), "speaker notes committed", process)
+    command(main, 4)
+    wait_for(lambda: not modified(main), "speaker notes draft undone", process)
+    dialog, _ = notes_prompt("Original cue")
+    click(dialog, 1)
+    wait_for(lambda: gone(dialog), "original notes retained", process)
     assert text(main).startswith(source.name + " — ")
     fill_prompt(process, main, 74, "Speaker Notes", [second.replace("\n", "\r\n")])
     command(main, 4)
@@ -2396,7 +2408,7 @@ def audit_ppt_notes(process, main, output, results):
     open_fixture(process, main, odp)
     select_second()
     dialog, _ = notes_prompt(second)
-    click(dialog, 2)
+    click(dialog, 1)
     wait_for(lambda: gone(dialog), "reopened ODP notes checked", process)
     open_fixture(process, main, pptx)
     select_second()
@@ -2412,7 +2424,7 @@ def audit_ppt_notes(process, main, output, results):
     open_fixture(process, main, updated)
     select_second()
     dialog, _ = notes_prompt("Office source\nrevised")
-    click(dialog, 2)
+    click(dialog, 1)
     wait_for(lambda: gone(dialog), "reopened PPTX notes checked", process)
     without_notes = output / "ppt-show-hidden.pptx"
     original_pptx = without_notes.read_bytes()
@@ -2427,11 +2439,11 @@ def audit_ppt_notes(process, main, output, results):
     open_fixture(process, main, without_notes)
     open_fixture(process, main, with_notes)
     dialog, _ = notes_prompt("First note in this presentation")
-    click(dialog, 2)
+    click(dialog, 1)
     wait_for(lambda: gone(dialog), "new PPTX notes part reopened", process)
     assert without_notes.read_bytes() == original_pptx
     assert source.read_bytes() == original
-    results["checks"].append("PPT42 multiline notes edit and cancel, per-slide identity, Undo/Redo, standard PPTX/ODP parts and reopen, imported PPTX note edit and first note/master creation preserving unrelated package bytes")
+    results["checks"].append("PPT42 live multiline notes and draft rollback, per-slide identity, Undo/Redo, standard PPTX/ODP parts and reopen, imported PPTX note edit and first note/master creation preserving unrelated package bytes")
 
 
 def audit_ppt_rehearsal(process, main, output, results):
@@ -5201,12 +5213,14 @@ def audit_dark_mode(bin_dir, output):
                     # Read the blank document directly from its visible native editor.
                     paper = None
                     if content:
-                        page = rect(content)
                         dc = u.GetDC(content)
                         try:
-                            colour = gdi.GetPixel(dc, (page.right - page.left) // 2, (page.bottom - page.top) // 2)
-                            assert colour != 0xffffffff, "document pixel unavailable"
-                            paper = ((colour & 255) + (colour >> 8 & 255) + (colour >> 16 & 255)) / 3
+                            # Pages clips the edit control to the visible part of the active page.
+                            clip = w.RECT()
+                            gdi.GetClipBox.argtypes = [w.HDC, c.POINTER(w.RECT)]
+                            assert gdi.GetClipBox(dc, c.byref(clip)), "cannot read editor clipping region"
+                            colour = gdi.GetPixel(dc, (clip.left + clip.right) // 2, (clip.top + clip.bottom) // 2)
+                            paper = 0 if colour == 0xffffffff else ((colour & 255) + (colour >> 8 & 255) + (colour >> 16 & 255)) / 3
                         finally:
                             u.ReleaseDC(content, dc)
                     # Title row left margin (left of the app mark) and the strip's empty right end.
@@ -5226,7 +5240,10 @@ def audit_dark_mode(bin_dir, output):
                     ok, observed = state(dark)
                     last["observed"] = observed
                     return ok
-                wait_for(lambda: reached(True), app + " dark chrome at launch", process, timeout=10)
+                try:
+                    wait_for(lambda: reached(True), app + " dark chrome at launch", process, timeout=10)
+                except AssertionError as error:
+                    raise AssertionError((app, "dark chrome at launch", last["observed"])) from error
                 if last["observed"][0] is None:
                     result["notes"].append(app + ": DwmGetWindowAttribute(20) unavailable; caption not read back")
                 capture_window(main, output / (app + "-dark.bmp"))
