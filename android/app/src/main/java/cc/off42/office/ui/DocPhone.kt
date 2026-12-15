@@ -62,6 +62,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -111,7 +112,10 @@ fun PhoneMenu(viewModel: Off42ViewModel, file: OpenedFile, onSaveAs: () -> Unit,
     var sending by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
-    if (sending) viewModel.state.value.files.firstOrNull { it.id == file.id }?.let { SendSheet(viewModel, it) { sending = false } }
+    if (sending) {
+        val state by viewModel.state.collectAsStateWithLifecycle()
+        state.files.firstOrNull { it.id == file.id }?.let { SendSheet(viewModel, it) { sending = false } }
+    }
     Box {
         KitIconButton("more", stringResource(R.string.more_options), "share", { open = true })
         KitMenu(open, { open = false }) {

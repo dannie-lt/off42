@@ -359,6 +359,7 @@ private fun Swatches(colours: List<String>, current: String, tag: String, automa
 private fun InsertSheet(viewModel: Off42ViewModel, file: OpenedFile, typing: PageTypingState, run: ((DocSnapshot) -> List<String>) -> Unit,
                         onDismiss: () -> Unit) {
     val context = LocalContext.current
+    val unreadable = stringResource(R.string.file_unreadable)
     val scope = rememberCoroutineScope()
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
         if (uri == null) return@rememberLauncherForActivityResult
@@ -374,7 +375,7 @@ private fun InsertSheet(viewModel: Off42ViewModel, file: OpenedFile, typing: Pag
                     } ?: return@runCatching null)
                 }.getOrNull()
             }
-            if (picture == null) viewModel.notify(context.getString(R.string.file_unreadable), true)
+            if (picture == null) viewModel.notify(unreadable, true)
             else run { listOfNotNull(typing.block()?.id?.let { DocCommand.image(it, picture.first, picture.second, 360.0) }) }
             onDismiss()
         }
