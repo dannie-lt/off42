@@ -66,6 +66,18 @@ fun rememberProvenance(viewModel: Off42ViewModel, file: OpenedFile): ImageProven
     return value
 }
 
+/** Stop at the size limit even for a provider with no reliable content length. */
+internal fun readProvenanceBytes(stream: java.io.InputStream, limit: Int = 64 shl 20): ByteArray? {
+    val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+    val output = java.io.ByteArrayOutputStream()
+    while (output.size() < limit) {
+        val count = stream.read(buffer, 0, minOf(buffer.size, limit - output.size()))
+        if (count < 0) return output.toByteArray()
+        output.write(buffer, 0, count)
+    }
+    return if (stream.read() < 0) output.toByteArray() else null
+}
+
 /** Provenance of a picture in the file list (read from its document, at most 64 MB), or null. */
 @Composable
 fun rememberEntryProvenance(entry: RecentFile): ImageProvenance? {
@@ -75,8 +87,7 @@ fun rememberEntryProvenance(entry: RecentFile): ImageProvenance? {
         val read = withContext(Dispatchers.IO) {
             runCatching {
                 context.contentResolver.openInputStream(android.net.Uri.parse(entry.uri))?.use { stream ->
-                    val bytes = stream.readNBytes(64 shl 20)
-                    if (stream.read() >= 0) null else bytes
+                    readProvenanceBytes(stream)
                 }
             }.getOrNull()
         }?.let { bytes -> engine { cc.off42.mobile.imageProvenance(bytes) } }

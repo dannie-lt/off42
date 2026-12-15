@@ -147,6 +147,7 @@ internal fun LabelImportSheet(stocks: List<LabelStock>, sheet: SheetInput, table
 @Composable
 internal fun rememberLabelImport(viewModel: Off42ViewModel, onTable: (LabelTable) -> Unit): () -> Unit {
     val context = LocalContext.current
+    val unreadable = stringResource(R.string.file_unreadable)
     val scope = rememberCoroutineScope()
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri == null) return@rememberLauncherForActivityResult
@@ -158,7 +159,7 @@ internal fun rememberLabelImport(viewModel: Off42ViewModel, onTable: (LabelTable
                     name to (context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: ByteArray(0))
                 }
                 val table = engine { cc.off42.mobile.labelImport(name, bytes, true) }
-                if (table.headers.isEmpty() || table.rows.isEmpty()) viewModel.notify(context.getString(R.string.file_unreadable), true)
+                if (table.headers.isEmpty() || table.rows.isEmpty()) viewModel.notify(unreadable, true)
                 else onTable(table)
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
             catch (e: Exception) { viewModel.notify(e.message ?: e.toString(), true) }

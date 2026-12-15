@@ -83,11 +83,12 @@ internal suspend fun shareFiles(context: Context, files: List<Pair<String, ByteA
 @Composable
 fun rememberShareEntries(viewModel: Off42ViewModel): (List<RecentFile>) -> Unit {
     val context = LocalContext.current
+    val unreadable = stringResource(R.string.file_unreadable)
     val scope = rememberCoroutineScope()
-    return remember(viewModel, context, scope) { { entries ->
+    return remember(viewModel, context, scope, unreadable) { { entries ->
         scope.launch {
             val read = viewModel.readEntries(entries)
-            if (read.size < entries.size) viewModel.notify(context.getString(R.string.file_unreadable), true)
+            if (read.size < entries.size) viewModel.notify(unreadable, true)
             if (read.isNotEmpty()) runCatching {
                 context.startActivity(Intent.createChooser(shareFiles(context, read.map { it.first.name to it.second }), null))
             }.onFailure { viewModel.notify(it.message ?: it.toString(), true) }
@@ -108,6 +109,7 @@ internal val PROVENANCE_IMAGES = setOf("png", "jpg", "jpeg", "webp", "tif", "tif
 fun FileSheet(viewModel: Off42ViewModel, entry: RecentFile, section: Section, inRecent: Boolean, onDismiss: () -> Unit,
               onAction: (FileAction) -> Unit, share: (List<RecentFile>) -> Unit) {
     val context = LocalContext.current
+    val unreadable = stringResource(R.string.file_unreadable)
     var abilities by remember(entry.uri) { mutableStateOf(false to false) }
     LaunchedEffect(entry.uri) { abilities = viewModel.fileAbilities(entry) }
     fun then(action: () -> Unit) { onDismiss(); action() }
@@ -144,7 +146,7 @@ fun FileSheet(viewModel: Off42ViewModel, entry: RecentFile, section: Section, in
             }
         }
         KitSheetRow("external", stringResource(R.string.open_elsewhere), "file-open-elsewhere") {
-            then { viewElsewhere(context, android.net.Uri.parse(entry.uri)) { viewModel.notify(context.getString(R.string.file_unreadable), true) } }
+            then { viewElsewhere(context, android.net.Uri.parse(entry.uri)) { viewModel.notify(unreadable, true) } }
         }
         KitSheetRow("folder", stringResource(R.string.file_move), "file-move") { then { onAction(FileAction.Move(listOf(entry))) } }
         if (inRecent) KitSheetRow("close", stringResource(R.string.recent_remove), "recent-remove") { then { viewModel.forget(entry) } }

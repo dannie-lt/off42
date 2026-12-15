@@ -75,6 +75,10 @@ jobs:
           else
             echo "No signing secrets: the release bundle stays unsigned."
           fi
+      - name: Install fonts for multilingual PDF rendering
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y fonts-noto-core fonts-noto-cjk
       - name: Build, unit tests and lint
         env:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -156,8 +160,10 @@ jobs:
         include:
           - name: tablet
             profile: pixel_tablet
+            api: 34
           - name: phone
             profile: pixel_6
+            api: 35
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -180,7 +186,7 @@ jobs:
       - name: Instrumented tests (${{ matrix.name }})
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 34
+          api-level: ${{ matrix.api }}
           target: google_apis
           arch: x86_64
           profile: ${{ matrix.profile }}
