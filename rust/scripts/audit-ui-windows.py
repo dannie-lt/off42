@@ -317,7 +317,12 @@ def choose_file(process, path, format_name=None, keep_preview=False, open_previe
     dialog, control = wait_for(filename_control, "file dialog filename field", process)
     if format_name is not None:
         def format_selector():
-            for combo in windows(process.pid, dialog):
+            # A previous Open dialog may still be closing when Save As starts.
+            # Resolve the live dialog and its filter together on every poll.
+            current = filename_control()
+            if not current:
+                return None
+            for combo in windows(process.pid, current[0]):
                 if classname(combo).lower() != "combobox":
                     continue
                 count = u.SendMessageW(combo, 0x146, 0, 0)  # CB_GETCOUNT
