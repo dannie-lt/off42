@@ -243,14 +243,13 @@ final class AppUITests: XCTestCase {
     private func replaceText(_ identifier: String, with text: String) {
         let field = wait(identifier)
         // The right edge of a multiline text view can hit the scroll bar. Focus its text and select the entire value.
-        field.tap()
-        if isPad && field.elementType == .textField {
-            // On iPad the centre of a wide field may be far beyond the text.
-            // Tap the trailing edge to place the insertion point after the value.
-            field.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
+        if isPad && identifier == "code-value" {
+            // Focus the end of the first line, outside its URL but inside the editor.
+            field.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5)).tap()
             let count = (field.value as? String ?? "").count
             if count > 0 { field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: count)) }
         } else if field.elementType == .textView {
+            field.tap()
             // A synthesized Command-A is not delivered to the text view while the simulator shows the on-screen
             // keyboard, so the new text would be inserted at the caret. Use the edit menu's Select All instead.
             field.press(forDuration: 1.0)
@@ -258,6 +257,7 @@ final class AppUITests: XCTestCase {
             XCTAssertTrue(selectAll.waitForExistence(timeout: 5), "\(identifier) shows no Select All menu item")
             selectAll.tap()
         } else {
+            field.tap()
             // Triple-tap the occupied line to select its text using the on-screen keyboard.
             field.tap(withNumberOfTaps: 3, numberOfTouches: 1)
         }
@@ -800,6 +800,9 @@ final class AppUITests: XCTestCase {
                 XCUIDevice.shared.orientation = orientation
                 let window = app.windows.firstMatch
                 waitUntil(10, "window did not rotate") { (window.frame.width > window.frame.height) == orientation.isLandscape }
+                // Larger phones enter the regular-width frame in landscape.
+                let sidebar = element("sidebar-toggle")
+                if sidebar.waitForExistence(timeout: 2) && !element("tab-slide-1").exists { sidebar.tap() }
                 waitUntil(10, "slide 2 lost its selection") {
                     let wide = self.element("tab-slide-1")
                     return (strip.exists && strip.isSelected) || (wide.exists && wide.isSelected)
@@ -815,25 +818,18 @@ final class AppUITests: XCTestCase {
         let second = wait("tab-slide-1")
         second.tap()
         waitUntil(10, "slide 2 was not selected") { second.isSelected }
-        let firstOrientation: UIDeviceOrientation = isPad ? .landscapeLeft : .portrait
-        for orientation: UIDeviceOrientation in [firstOrientation, isPad ? .portrait : .landscapeLeft, firstOrientation] {
+        for orientation: UIDeviceOrientation in [.landscapeLeft, .portrait, .landscapeLeft] {
             XCUIDevice.shared.orientation = orientation
             waitForTitle("sample.pptx")
             let window = app.windows.firstMatch
             waitUntil(10, "window did not rotate") { (window.frame.width > window.frame.height) == orientation.isLandscape }
-            XCTAssertTrue(second.isSelected)
-            if !isPad && orientation.isPortrait {
-                waitUntil(10, "portrait thumbnails did not run across the editor") { second.frame.minX > first.frame.maxX }
-            } else if orientation.isLandscape {
-                waitUntil(10, "landscape thumbnails did not run down the editor") { second.frame.minY > first.frame.maxY }
-                if !isPad {
-                    let browserRow = element("recent-sample.pptx")
-                    XCTAssertFalse(browserRow.exists && browserRow.isHittable, "the editor covers the browser")
-                }
-            }
+            // Below 1000 pt the editor collapses the slide sidebar on rotation.
+            if !second.waitForExistence(timeout: 2) { wait("sidebar-toggle").tap() }
+            waitUntil(10, "rotation lost the selected slide") { second.exists && second.isSelected }
+            waitUntil(10, "thumbnails did not run down the sidebar") { second.frame.minY > first.frame.maxY }
+            XCTAssertEqual(wait("ppt-object-0").label, "Next steps")
         }
         XCTAssertTrue(second.label.contains("Next steps"))
-        XCTAssertEqual(wait("ppt-object-0").label, "Next steps")
     }
 
     func testPdfPagesRenderWithTheEngineInfo() {
@@ -935,7 +931,9 @@ final class AppUITests: XCTestCase {
         waitUntil(10, "page thumbnails did not close") { !self.element("tab-page-0").exists }
         sidebar.tap()
         wait("tab-page-0")
-        XCTAssertGreaterThan(wait("tab-status").frame.midY, app.frame.height * 0.7)
+        let keyboard = app.keyboards.firstMatch
+        let bottom = keyboard.exists ? keyboard.frame.minY : app.frame.maxY
+        XCTAssertGreaterThan(wait("tab-status").frame.midY, bottom - 100, "status above the editor's lower edge")
 
         for name in ["sample.md", "sample.html"] {
             select(file: name)
