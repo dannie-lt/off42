@@ -1662,7 +1662,10 @@ export async function viewSpreadsheet(ctx: Context): Promise<Editor> {
     }
   });
   valueBox.addEventListener('blur', () => {
+    const origin = formulaOrigin;
     setTimeout(() => {
+      // Escape can start a new edit before the old field's blur runs.
+      if (origin !== formulaOrigin || editing) return;
       if (document.activeElement !== valueBox && !pointAnchor && !pointAxisAnchor && !switchingFormulaSheet) {
         commitEdit();
         hint.hidden = true;
