@@ -155,6 +155,9 @@ def modal(process, title=None, native_class=None):
                     continue
             if title is None or kind == "#32770" or text(h) == title:
                 if kind == "Suite42Inspector":
+                    # The pane receives its title before it finishes building the form.
+                    if not u.GetDlgItem(h, 1):
+                        continue
                     INSPECTOR_TITLES[h] = text(h)
                 return h
         return None
@@ -4715,7 +4718,8 @@ class OwnedChildProcess:
         self.kernel.TerminateProcess.argtypes = [w.HANDLE, w.UINT]
         self.kernel.CloseHandle.argtypes = [w.HANDLE]
         self.handle = self.kernel.OpenProcess(0x1000 | 0x0001, False, pid)
-        assert self.handle
+        if not self.handle:
+            raise c.WinError(c.get_last_error())
     def poll(self):
         status = w.DWORD()
         assert self.kernel.GetExitCodeProcess(self.handle, c.byref(status))
@@ -4819,7 +4823,13 @@ def audit_multiple_windows(bin_dir, output):
                                     + ("; New Window goes through the German start window" if app in {"DOC42","PDF42","IMG42"} else ""))
         finally:
             for pid in child_processes(process.pid,binary.name):
-                if all(child.pid!=pid for child in owned): owned.append(OwnedChildProcess(pid))
+                if all(child.pid != pid for child in owned):
+                    try:
+                        owned.append(OwnedChildProcess(pid))
+                    except OSError as error:
+                        # A closed window can exit between the process snapshot and OpenProcess.
+                        if error.winerror != 87 or pid in child_processes(process.pid, binary.name):
+                            raise
             for child in owned:
                 if child.poll() is None: child.terminate()
                 child.close_handle()
@@ -5518,7 +5528,7 @@ def audit_recovery(binary,output):
         if app=='DOC42':source.write_bytes(br'{\rtf1\ansi EXTERNAL-CHANGE}');original=source.read_bytes()
         process,main=launch(recovering=True);picker=modal(process,title='Recover Unsaved Document',native_class='Suite42InputDialog')
         selected=text(u.GetDlgItem(picker,100));assert source.name in selected
-        click(picker,2);wait_for(lambda:u.IsWindowEnabled(main),'recovery Cancel',process);assert backup.is_file()
+        click(picker,2);wait_for(lambda:gone(picker) and u.IsWindowEnabled(main),'recovery Cancel',process);assert backup.is_file()
         command(main,65505);finish_prompt(process,'Recover Unsaved Document',[selected,'Recover'])
         wait_for(lambda:text(main) == f'Untitled — {app}' and modified(main) and u.IsWindowEnabled(main),'recovered independent dirty copy',process)
         assert source.read_bytes()==original
