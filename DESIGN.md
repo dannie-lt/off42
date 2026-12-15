@@ -1572,6 +1572,11 @@ space. `Window Layout` preferences persist the visibility flags with the normal 
 omitted to retain the old placement representation. Generated UI controls still exist while hidden, so their
 commands and document models remain available. Menu checks reflect availability and current visibility.
 
+The Windows inspector keeps a pending change for the current live property form. After 250 ms of inactivity
+or a click on **Done**, it asks the parent window to read and apply the fields before they can be destroyed.
+A failed edit keeps the form open for correction. Opening or closing a form clears its pending state.
+The parent keeps successive changes to the same property form in one Undo step.
+
 PDF header/footer font programs are bounded immutable values, shared across decoration history and batch
 workers. Windows GDI resolves the requested family/style to its actual TrueType bytes; substitution to a
 missing family is refused. The shared PDF font layer validates outline-embedding permissions and preserves
