@@ -222,7 +222,10 @@ def fill_prompt(process, main, identifier, title, values):
     for index, value in enumerate(values):
         control = u.GetDlgItem(dialog, 100 + index)
         assert control, f"Missing field {index} in {title}"
-        set_text(control, value)
+        if title == "Speaker Notes":
+            replace_editor_text(control, value)
+        else:
+            set_text(control, value)
     click(dialog, 1)
     wait_for(lambda: gone(dialog), title + " applied and closed", process)
     return dialog
@@ -2374,7 +2377,7 @@ def audit_ppt_notes(process, main, output, results):
 
     select_second()
     dialog, edit = notes_prompt("Original cue")
-    set_text(edit, "discard this draft")
+    replace_editor_text(edit, "discard this draft")
     # Notes apply live. Done commits the last input, and Undo discards the draft.
     click(dialog, 1)
     wait_for(lambda: gone(dialog) and modified(main), "speaker notes committed", process)
@@ -2413,7 +2416,7 @@ def audit_ppt_notes(process, main, output, results):
     open_fixture(process, main, pptx)
     select_second()
     dialog, edit = notes_prompt(second)
-    set_text(edit, "Office source\r\nrevised")
+    replace_editor_text(edit, "Office source\r\nrevised")
     click(dialog, 1)
     wait_for(lambda: gone(dialog), "imported PPTX notes edited", process)
     updated = saved("overlay", "pptx", "PowerPoint presentation")
@@ -5223,14 +5226,12 @@ def audit_dark_mode(bin_dir, output):
                             paper = 0 if colour == 0xffffffff else ((colour & 255) + (colour >> 8 & 255) + (colour >> 16 & 255)) / 3
                         finally:
                             u.ReleaseDC(content, dc)
-                    # Title row left margin (left of the app mark) and the strip's empty right end.
+                    # Sample the margins before the app mark and Undo, outside coloured action buttons.
                     title = luminance_at(main, 6, 26)
                     strip_box = rect(undo)
                     origin = w.POINT(0, 0)
                     u.ClientToScreen(main, c.byref(origin))
-                    client = w.RECT()
-                    u.GetClientRect(main, c.byref(client))
-                    strip = luminance_at(main, client.right - 34, (strip_box.top + strip_box.bottom) // 2 - origin.y)
+                    strip = luminance_at(main, 5, (strip_box.top + strip_box.bottom) // 2 - origin.y)
                     surfaces = [chrome, title, strip]
                     ok = (caption is None or caption == dark) and all(v < 80 if dark else v > 170 for v in surfaces)
                     return ok and (paper is None or paper > 160), (caption, [round(v) for v in surfaces], paper and round(paper))
