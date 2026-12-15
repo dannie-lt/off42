@@ -1025,7 +1025,7 @@ impl Host {
         }
         ui.add_space(4.0);
         let action = form.title.trim_end_matches(['…', '.']).to_string();
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             if form.live {
                 // Properties are already applied; Done only closes the form.
                 if ui.add(egui::Button::new(RichText::new(tr("Done")).color(Color32::WHITE)).fill(self.info.accent).corner_radius(6).min_size(Vec2::new(0.0, 30.0))).clicked() {
@@ -1034,7 +1034,7 @@ impl Host {
                 return;
             }
             let button = egui::Button::new(RichText::new(&action).color(Color32::WHITE)).fill(self.info.accent).corner_radius(6).min_size(Vec2::new(0.0, 30.0));
-            let response = ui.add(button);
+            let response = ui.add(button.wrap());
             let label = action.clone();
             response.widget_info(|| WidgetInfo::labeled(Role::Button, true, &label));
             if response.clicked() {
