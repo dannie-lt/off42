@@ -154,7 +154,7 @@ struct MailRootView: View {
                                     .font(.system(size: 11, weight: .bold))
                                     .padding(.horizontal, 7)
                                     .padding(.vertical, 2)
-                                    .background(accent.opacity(0.15), in: Capsule())
+                                    .background(accent.opacity(0.15), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
                                     .foregroundStyle(accent)
                             }
                         }

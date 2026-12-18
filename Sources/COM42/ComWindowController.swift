@@ -828,13 +828,27 @@ struct ComRootView: View {
 
     private var sidebarView: some View {
         VStack(spacing: 0) {
-            // Segmented Tabs
-            Picker("", selection: $state.sidebarTab) {
+            // Crisp Flat Sidebar Tabs (NO pills!)
+            HStack(spacing: 2) {
                 ForEach(ComSidebarTab.allCases, id: \.self) { tab in
-                    Text(tab.rawValue).tag(tab)
+                    Button {
+                        state.sidebarTab = tab
+                    } label: {
+                        Text(tab.rawValue)
+                            .font(.system(size: 12, weight: state.sidebarTab == tab ? .semibold : .medium))
+                            .foregroundStyle(state.sidebarTab == tab ? Color.primary : Color.secondary)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 5)
+                            .background(
+                                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                    .fill(state.sidebarTab == tab ? Color(nsColor: .controlBackgroundColor) : Color.clear)
+                            )
+                    }
+                    .buttonStyle(.plain)
                 }
             }
-            .pickerStyle(.segmented)
+            .padding(2)
+            .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             .padding(.horizontal, 12)
             .padding(.top, 8)
             .padding(.bottom, 8)
@@ -1167,8 +1181,8 @@ struct ComRootView: View {
         .padding(.vertical, 8)
         .frame(maxWidth: 420)
         .background(.ultraThinMaterial)
-        .clipShape(Capsule())
-        .overlay(Capsule().stroke(Color.white.opacity(0.16), lineWidth: 1))
+        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(Color.white.opacity(0.16), lineWidth: 1))
         .shadow(color: .black.opacity(0.28), radius: 18, y: 8)
     }
 
@@ -1231,8 +1245,8 @@ struct ComRootView: View {
         .padding(.vertical, 10)
         .frame(maxWidth: 520)
         .background(.ultraThinMaterial)
-        .clipShape(Capsule())
-        .overlay(Capsule().stroke(Color.cyan.opacity(0.45), lineWidth: 1.2))
+        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(Color.cyan.opacity(0.45), lineWidth: 1.2))
         .shadow(color: .black.opacity(0.32), radius: 22, y: 10)
     }
 
@@ -1393,7 +1407,7 @@ struct ComRootView: View {
                                         .padding(.horizontal, 10)
                                         .padding(.vertical, 3)
                                         .background(.ultraThinMaterial)
-                                        .clipShape(Capsule())
+                                        .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
                                     Spacer()
                                 }
                                 .padding(.bottom, 6)
@@ -1488,7 +1502,7 @@ struct ComRootView: View {
                     .padding(.horizontal, 10)
                     .padding(.vertical, 4)
                     .background(Color.secondary.opacity(0.10))
-                    .clipShape(Capsule())
+                    .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
                 Spacer()
             }
             .padding(.vertical, 2)
@@ -1582,7 +1596,7 @@ struct ComRootView: View {
                                             .padding(.horizontal, 6)
                                             .padding(.vertical, 2)
                                             .background(Color.secondary.opacity(0.14))
-                                            .clipShape(Capsule())
+                                            .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
                                     }
                                     .buttonStyle(.plain)
                                 }
@@ -1617,7 +1631,7 @@ struct ComRootView: View {
                         .padding(.horizontal, 7)
                         .padding(.vertical, 3)
                         .background(.ultraThickMaterial)
-                        .clipShape(Capsule())
+                        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                         .shadow(radius: 3)
                         .offset(y: -14)
                     }

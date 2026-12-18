@@ -381,9 +381,29 @@ struct CalRootView: View {
         } detail: {
             HSplitView {
                 VStack(spacing: 0) {
-                    // Navigation Header
-                    HStack {
-                        Text(headerTitle).font(.system(size: 22, weight: .bold))
+                    // Navigation Header — click the month title directly to toggle Week ↔ Month!
+                    HStack(spacing: 10) {
+                        Button {
+                            withAnimation(.easeInOut(duration: 0.16)) {
+                                mode = (mode == .week) ? .month : .week
+                            }
+                        } label: {
+                            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                                Text(headerTitle)
+                                    .font(.system(size: 22, weight: .bold))
+                                    .foregroundStyle(.primary)
+                                Text(mode == .week ? "Неделя" : "Месяц")
+                                    .font(.system(size: 12, weight: .medium))
+                                    .foregroundStyle(.secondary)
+                                    .padding(.horizontal, 7)
+                                    .padding(.vertical, 3)
+                                    .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .help(mode == .week ? "Нажмите, чтобы переключить на Месяц" : "Нажмите, чтобы переключить на Неделю")
+
                         Spacer()
                         HStack(spacing: 6) {
                             Button { shiftAnchor(-1) } label: { Image(systemName: "chevron.left") }
@@ -412,13 +432,6 @@ struct CalRootView: View {
             }
         }
         .toolbar {
-            ToolbarItem(placement: .principal) {
-                Picker("Вид", selection: $mode) {
-                    ForEach(CalDisplayMode.allCases, id: \.self) { m in Text(m.rawValue).tag(m) }
-                }
-                .pickerStyle(.segmented)
-                .frame(width: 180)
-            }
             ToolbarItemGroup(placement: .primaryAction) {
                 OFF42ToolbarIconButton(glyph: .plus, helpText: "Новое событие (⌘N)") {
                     createNewEvent(on: selectedDay, hour: 10)
