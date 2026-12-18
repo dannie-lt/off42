@@ -418,6 +418,113 @@ final class OFF42AccountStore: ObservableObject {
     }
 }
 
+// MARK: - Unified Single-Screen Dannie / OFF42 Sign-In Form (No double prompts!)
+
+struct OFF42SignInCard: View {
+    @ObservedObject var store = OFF42AccountStore.shared
+    var onSignedIn: (() -> Void)? = nil
+
+    @State private var isSignup = false
+    @State private var email = ""
+    @State private var password = ""
+    @State private var firstName = ""
+    @State private var lastName = ""
+
+    var body: some View {
+        VStack(spacing: 14) {
+            Image(systemName: "person.badge.shield.checkmark.fill")
+                .font(.system(size: 36))
+                .foregroundStyle(Color(red: 0.31, green: 0.27, blue: 0.90))
+
+            VStack(spacing: 4) {
+                Text("Dannie / OFF42 ID").font(.system(size: 20, weight: .bold))
+                Text("Один вход для COM42, почты, календаря, заметок и AI-агента")
+                    .font(.caption).foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+            }
+
+            // Primary 1-click browser SSO (like Antigravity)
+            Button {
+                store.startOIDCLogin(passportAction: false) { ok in
+                    if ok { onSignedIn?() }
+                }
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "safari.fill")
+                    Text(store.busy ? "Ожидание входа в браузере…" : "Войти через браузер (login.dannie.cc)")
+                        .fontWeight(.semibold)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 5)
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(Color(red: 0.31, green: 0.27, blue: 0.90))
+            .controlSize(.large)
+            .disabled(store.busy)
+
+            HStack(spacing: 8) {
+                Rectangle().fill(Color.secondary.opacity(0.2)).frame(height: 1)
+                Text("или по email прямо здесь").font(.caption2).foregroundStyle(.secondary)
+                Rectangle().fill(Color.secondary.opacity(0.2)).frame(height: 1)
+            }
+
+            // Clean inline fields — zero second modal!
+            VStack(spacing: 8) {
+                TextField("Email", text: $email)
+                    .textFieldStyle(.roundedBorder)
+                SecureField("Пароль", text: $password)
+                    .textFieldStyle(.roundedBorder)
+                    .onSubmit { submitDirect() }
+                if isSignup {
+                    HStack(spacing: 8) {
+                        TextField("Имя (латиницей)", text: $firstName).textFieldStyle(.roundedBorder)
+                        TextField("Фамилия (латиницей)", text: $lastName).textFieldStyle(.roundedBorder)
+                    }
+                }
+            }
+
+            HStack {
+                Button(isSignup ? "Уже есть аккаунт" : "Создать аккаунт") {
+                    isSignup.toggle()
+                    store.errorMessage = nil
+                }
+                .buttonStyle(.plain)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+
+                Spacer()
+
+                Button(store.busy ? "Вход…" : (isSignup ? "Зарегистрироваться" : "Войти")) {
+                    submitDirect()
+                }
+                .buttonStyle(.bordered)
+                .disabled(store.busy || !email.contains("@") || password.isEmpty || (isSignup && (password.count < 8 || firstName.count < 2 || lastName.count < 2)))
+            }
+
+            if let msg = store.statusMessage {
+                Text(msg).font(.caption).foregroundStyle(.green).multilineTextAlignment(.center)
+            }
+            if let err = store.errorMessage {
+                Text(err).font(.caption).foregroundStyle(.red).multilineTextAlignment(.center)
+            }
+        }
+        .frame(width: 370)
+    }
+
+    private func submitDirect() {
+        guard !store.busy, email.contains("@"), !password.isEmpty else { return }
+        if isSignup {
+            store.signupWithDNN(email: email, password: password, firstName: firstName, lastName: lastName) { ok in
+                if ok { onSignedIn?() }
+            }
+        } else {
+            store.loginWithDNN(email: email, password: password) { ok in
+                if ok { onSignedIn?() }
+            }
+        }
+    }
+}
+
 // MARK: - Unified Dannie / OFF42 ID Account Sheet
 
 struct OFF42AccountSheet: View {
@@ -425,36 +532,17 @@ struct OFF42AccountSheet: View {
     @ObservedObject var store = OFF42AccountStore.shared
     var onChanged: (() -> Void)? = nil
 
-    @State private var showDirectForm = false
-    @State private var mode = 0
-    @State private var email = ""
-    @State private var password = ""
-    @State private var firstName = ""
-    @State private var lastName = ""
     @State private var showDeleteConfirm = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Dannie / OFF42 ID").font(.title3.bold())
-                    Text("Единый вход для мессенджера, звонков, AI-агента и всех приложений dnn.cc")
-                        .font(.caption).foregroundStyle(.secondary)
-                }
-                Spacer()
-            }
-
             if !store.account.isSignedIn {
-                signInView
+                OFF42SignInCard(onSignedIn: {
+                    onChanged?()
+                    dismiss()
+                })
             } else {
                 manageView
-            }
-
-            if let msg = store.statusMessage {
-                Text(msg).font(.caption).foregroundStyle(.green)
-            }
-            if let err = store.errorMessage {
-                Text(err).font(.caption).foregroundStyle(.red)
             }
 
             HStack {
@@ -467,7 +555,7 @@ struct OFF42AccountSheet: View {
             }
         }
         .padding(22)
-        .frame(width: 470)
+        .frame(width: store.account.isSignedIn ? 460 : 420)
         .onAppear {
             store.errorMessage = nil; store.statusMessage = nil
             if store.account.isSignedIn { store.refreshProfile() }
@@ -479,70 +567,6 @@ struct OFF42AccountSheet: View {
             }
         } message: {
             Text("Вы выйдете из всех приложений OFF42 на этом Mac, а профиль будет удалён из каталога COM42.")
-        }
-    }
-
-    private var signInView: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Button {
-                store.startOIDCLogin(passportAction: false) { ok in
-                    if ok { onChanged?(); dismiss() }
-                }
-            } label: {
-                HStack {
-                    Image(systemName: "person.badge.shield.checkmark.fill")
-                    Text(store.busy ? "Ожидание входа в браузере…" : "Войти через login.dannie.cc (Email · Телефон · DNN ID)")
-                        .fontWeight(.semibold)
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 4)
-            }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.large)
-            .disabled(store.busy)
-
-            DisclosureGroup("Прямой вход по Email и паролю (api.dnn.cc)", isExpanded: $showDirectForm) {
-                VStack(alignment: .leading, spacing: 10) {
-                    Picker("", selection: $mode) {
-                        Text("Вход").tag(0)
-                        Text("Регистрация").tag(1)
-                    }
-                    .pickerStyle(.segmented)
-
-                    Form {
-                        TextField("Email", text: $email)
-                        SecureField("Пароль", text: $password)
-                        if mode == 1 {
-                            TextField("Имя (латиницей)", text: $firstName)
-                            TextField("Фамилия (латиницей)", text: $lastName)
-                        }
-                    }
-                    .formStyle(.grouped)
-
-                    HStack {
-                        if mode == 0 {
-                            Button(store.busy ? "Вход…" : "Войти") {
-                                store.loginWithDNN(email: email, password: password) { ok in
-                                    if ok { onChanged?(); dismiss() }
-                                }
-                            }
-                            .buttonStyle(.borderedProminent)
-                            .disabled(store.busy || !email.contains("@") || password.isEmpty)
-                        } else {
-                            Button(store.busy ? "Регистрация…" : "Создать аккаунт") {
-                                store.signupWithDNN(email: email, password: password, firstName: firstName, lastName: lastName) { ok in
-                                    if ok { onChanged?(); dismiss() }
-                                }
-                            }
-                            .buttonStyle(.borderedProminent)
-                            .disabled(store.busy || !email.contains("@") || password.count < 8 || firstName.count < 2 || lastName.count < 2)
-                        }
-                        Spacer()
-                    }
-                }
-                .padding(.top, 6)
-            }
-            .font(.caption)
         }
     }
 

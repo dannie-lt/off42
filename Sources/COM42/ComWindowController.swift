@@ -299,45 +299,14 @@ struct ComRootView: View {
     var body: some View {
         Group {
             if !accountStore.account.isSignedIn {
-                // Online apps (Messenger & Calls) require unified Dannie ID; offline OFF42 apps work without login.
+                // Single-screen sign-in right over the wallpaper — zero extra modal sheets!
                 ZStack {
                     TelegramWallpaperView().ignoresSafeArea()
-                    VStack(spacing: 16) {
-                        Image(systemName: "person.badge.shield.checkmark.fill")
-                            .font(.system(size: 42))
-                            .foregroundStyle(accent)
-                        Text("Вход в COM42")
-                            .font(.system(size: 22, weight: .bold))
-                        Text("Офлайн-приложения OFF42 работают без регистрации. Для мессенджера, видеозвонков и AI-агента войдите в единый Dannie ID (по email, телефону или DNN ID).")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                            .multilineTextAlignment(.center)
-                            .frame(maxWidth: 410)
-                        HStack(spacing: 10) {
-                            Button {
-                                accountStore.startOIDCLogin(passportAction: false) { ok in
-                                    if ok { state.syncFromStore(); ComRelayClient.shared.matchContacts() }
-                                }
-                            } label: {
-                                Label(accountStore.busy ? "Ожидание браузера…" : "Войти через login.dannie.cc", systemImage: "arrow.up.right.square.fill")
-                                    .fontWeight(.semibold)
-                            }
-                            .buttonStyle(.borderedProminent)
-                            .tint(accent)
-                            .controlSize(.large)
-                            .disabled(accountStore.busy)
-
-                            Button { state.showProfileSheet = true } label: {
-                                Label("Email и пароль", systemImage: "envelope.fill")
-                            }
-                            .buttonStyle(.bordered)
-                            .controlSize(.large)
-                        }
-                        if let err = accountStore.errorMessage {
-                            Text(err).font(.caption).foregroundStyle(.red)
-                        }
-                    }
-                    .padding(30)
+                    OFF42SignInCard(onSignedIn: {
+                        state.syncFromStore()
+                        ComRelayClient.shared.matchContacts()
+                    })
+                    .padding(28)
                     .background(.ultraThinMaterial)
                     .clipShape(RoundedRectangle(cornerRadius: 16))
                     .shadow(color: .black.opacity(0.12), radius: 16, y: 4)
