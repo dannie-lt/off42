@@ -484,6 +484,124 @@ private struct TelegramWallpaperView: View {
     }
 }
 
+// MARK: - Unified OFF42 Thin Vector Icons (24×24 grid, 1.6pt round stroke — matches SuiteIcon & Call HUD)
+
+private enum ComGlyph {
+    case voice, video, link, addPerson, copy, chat, attach, settings, send
+}
+
+private struct ComIcon: View {
+    let glyph: ComGlyph
+    var size: CGFloat = 17
+
+    var body: some View {
+        Canvas { ctx, sz in
+            let s = min(sz.width, sz.height) / 24.0
+            var t = CGAffineTransform(scaleX: s, y: s)
+            let p = CGMutablePath()
+            switch glyph {
+            case .voice:
+                // Clean studio soundwave (5 balanced vertical bars)
+                for (x, y1, y2) in [(4.0, 10.0, 14.0), (8.0, 6.5, 17.5), (12.0, 3.5, 20.5), (16.0, 6.5, 17.5), (20.0, 10.0, 14.0)] {
+                    p.move(to: CGPoint(x: x, y: y1)); p.addLine(to: CGPoint(x: x, y: y2))
+                }
+            case .video:
+                p.addRoundedRect(in: CGRect(x: 3, y: 6.5, width: 12.5, height: 11), cornerWidth: 2.4, cornerHeight: 2.4)
+                p.move(to: CGPoint(x: 15.5, y: 10.2))
+                p.addLine(to: CGPoint(x: 20.8, y: 7.2))
+                p.addLine(to: CGPoint(x: 20.8, y: 16.8))
+                p.addLine(to: CGPoint(x: 15.5, y: 13.8))
+                p.closeSubpath()
+            case .link:
+                p.move(to: CGPoint(x: 10, y: 14))
+                p.addLine(to: CGPoint(x: 14, y: 10))
+                p.move(to: CGPoint(x: 11, y: 7))
+                p.addLine(to: CGPoint(x: 13.5, y: 4.5))
+                p.addArc(center: CGPoint(x: 16.5, y: 7.5), radius: 4.2, startAngle: -.pi * 0.75, endAngle: .pi * 0.25, clockwise: false)
+                p.addLine(to: CGPoint(x: 17, y: 13))
+                p.move(to: CGPoint(x: 13, y: 17))
+                p.addLine(to: CGPoint(x: 10.5, y: 19.5))
+                p.addArc(center: CGPoint(x: 7.5, y: 16.5), radius: 4.2, startAngle: .pi * 0.25, endAngle: -.pi * 0.75, clockwise: false)
+                p.addLine(to: CGPoint(x: 7, y: 11))
+            case .addPerson:
+                p.addEllipse(in: CGRect(x: 6.5, y: 4.5, width: 6.5, height: 6.5))
+                p.move(to: CGPoint(x: 3.5, y: 19.5))
+                p.addQuadCurve(to: CGPoint(x: 16, y: 19.5), control: CGPoint(x: 9.75, y: 12.5))
+                p.move(to: CGPoint(x: 19, y: 8.5)); p.addLine(to: CGPoint(x: 19, y: 14.5))
+                p.move(to: CGPoint(x: 16, y: 11.5)); p.addLine(to: CGPoint(x: 22, y: 11.5))
+            case .copy:
+                p.addRoundedRect(in: CGRect(x: 8.5, y: 8.5, width: 11, height: 11.5), cornerWidth: 2, cornerHeight: 2)
+                p.move(to: CGPoint(x: 15.5, y: 8.5))
+                p.addLine(to: CGPoint(x: 15.5, y: 6))
+                p.addQuadCurve(to: CGPoint(x: 13.5, y: 4), control: CGPoint(x: 15.5, y: 4))
+                p.addLine(to: CGPoint(x: 6.5, y: 4))
+                p.addQuadCurve(to: CGPoint(x: 4.5, y: 6), control: CGPoint(x: 4.5, y: 4))
+                p.addLine(to: CGPoint(x: 4.5, y: 14))
+                p.addQuadCurve(to: CGPoint(x: 6.5, y: 16), control: CGPoint(x: 4.5, y: 16))
+                p.addLine(to: CGPoint(x: 8.5, y: 16))
+            case .chat:
+                p.move(to: CGPoint(x: 5, y: 5.5))
+                p.addLine(to: CGPoint(x: 19, y: 5.5))
+                p.addQuadCurve(to: CGPoint(x: 21, y: 7.5), control: CGPoint(x: 21, y: 5.5))
+                p.addLine(to: CGPoint(x: 21, y: 14.5))
+                p.addQuadCurve(to: CGPoint(x: 19, y: 16.5), control: CGPoint(x: 21, y: 16.5))
+                p.addLine(to: CGPoint(x: 10.5, y: 16.5))
+                p.addLine(to: CGPoint(x: 6, y: 20))
+                p.addLine(to: CGPoint(x: 6, y: 16.5))
+                p.addLine(to: CGPoint(x: 5, y: 16.5))
+                p.addQuadCurve(to: CGPoint(x: 3, y: 14.5), control: CGPoint(x: 3, y: 16.5))
+                p.addLine(to: CGPoint(x: 3, y: 7.5))
+                p.addQuadCurve(to: CGPoint(x: 5, y: 5.5), control: CGPoint(x: 3, y: 5.5))
+            case .attach:
+                p.move(to: CGPoint(x: 18.5, y: 11.5))
+                p.addLine(to: CGPoint(x: 11, y: 19))
+                p.addArc(center: CGPoint(x: 8.2, y: 16.2), radius: 3.9, startAngle: .pi * 0.25, endAngle: .pi * 1.25, clockwise: false)
+                p.addLine(to: CGPoint(x: 14.5, y: 6.2))
+                p.addArc(center: CGPoint(x: 16.3, y: 8.0), radius: 2.5, startAngle: -.pi * 0.75, endAngle: .pi * 0.25, clockwise: false)
+                p.addLine(to: CGPoint(x: 10.5, y: 16.2))
+            case .settings:
+                p.addEllipse(in: CGRect(x: 9, y: 9, width: 6, height: 6))
+                p.addEllipse(in: CGRect(x: 4.5, y: 4.5, width: 15, height: 15))
+            case .send:
+                p.move(to: CGPoint(x: 4, y: 12))
+                p.addLine(to: CGPoint(x: 20, y: 5))
+                p.addLine(to: CGPoint(x: 14.5, y: 20))
+                p.addLine(to: CGPoint(x: 11.5, y: 13.5))
+                p.closeSubpath()
+            }
+            if let scaled = p.copy(using: &t) {
+                ctx.stroke(Path(scaled), with: .foreground, style: StrokeStyle(lineWidth: max(1.35, 1.65 * s), lineCap: .round, lineJoin: .round))
+            }
+        }
+        .frame(width: size, height: size)
+    }
+}
+
+private struct ComCleanIconButton: View {
+    let glyph: ComGlyph
+    let helpText: String
+    var tint: Color = .primary
+    var isEmphasized: Bool = false
+    var action: () -> Void
+    @State private var hovered = false
+
+    var body: some View {
+        Button(action: action) {
+            ComIcon(glyph: glyph, size: 16.5)
+                .foregroundStyle(isEmphasized ? Color.white : (hovered ? tint : tint.opacity(0.82)))
+                .frame(width: 30, height: 28)
+                .background(
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .fill(isEmphasized ? Color.green : (hovered ? Color.primary.opacity(0.08) : Color.clear))
+                )
+                .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .onHover { hovered = $0 }
+        .help(helpText)
+    }
+}
+
 // MARK: - Main SwiftUI View (Telegram-class Messenger + Cinema-First Calls)
 
 struct ComRootView: View {
@@ -577,36 +695,28 @@ struct ComRootView: View {
                         }
                         .toolbar {
                             ToolbarItemGroup(placement: .primaryAction) {
-                                Button {
+                                ComCleanIconButton(glyph: .voice, helpText: accountStore.account.callsAllowed ? "Голосовой звонок по ссылке" : "Сервис звонков недоступен в вашей локации") {
                                     let r = ComStore.shared.createQuickMeeting()
                                     state.startCall(in: r, audioOnly: true)
                                     state.copyInvite(for: r)
-                                } label: {
-                                    Label("Голосовой звонок", systemImage: "waveform")
                                 }
                                 .disabled(!accountStore.account.callsAllowed)
-                                .help(accountStore.account.callsAllowed ? "Создать голосовой звонок по ссылке" : "Сервис звонков недоступен в вашей локации")
 
-                                Button {
+                                ComCleanIconButton(glyph: .video, helpText: accountStore.account.callsAllowed ? "Видеозвонок по ссылке" : "Сервис звонков недоступен в вашей локации") {
                                     let r = ComStore.shared.createQuickMeeting()
                                     state.startCall(in: r, audioOnly: false)
                                     state.copyInvite(for: r)
-                                } label: {
-                                    Label("Видеозвонок", systemImage: "video.badge.plus")
                                 }
                                 .disabled(!accountStore.account.callsAllowed)
-                                .help(accountStore.account.callsAllowed ? "Создать звонок по ссылке" : "Сервис звонков недоступен в вашей локации")
 
-                                Button { state.showJoinLinkSheet = true } label: {
-                                    Label("Войти по ссылке", systemImage: "link")
+                                ComCleanIconButton(glyph: .link, helpText: accountStore.account.callsAllowed ? "Войти по ссылке-приглашению" : "Сервис звонков недоступен в вашей локации") {
+                                    state.showJoinLinkSheet = true
                                 }
                                 .disabled(!accountStore.account.callsAllowed)
-                                .help(accountStore.account.callsAllowed ? "Войти по ссылке-приглашению" : "Сервис звонков недоступен в вашей локации")
 
-                                Button { state.showAddContactSheet = true } label: {
-                                    Label("Новый контакт", systemImage: "person.badge.plus")
+                                ComCleanIconButton(glyph: .addPerson, helpText: "Найти или добавить контакт") {
+                                    state.showAddContactSheet = true
                                 }
-                                .help("Найти или добавить контакт")
                             }
                         }
                     }
@@ -854,23 +964,15 @@ struct ComRootView: View {
             }
             Spacer()
             if registered {
-                Button { state.openChat(with: c, startCall: false) } label: {
-                    Image(systemName: "message.fill").font(.system(size: 11.5)).foregroundStyle(.secondary)
+                ComCleanIconButton(glyph: .chat, helpText: "Написать", tint: .secondary) {
+                    state.openChat(with: c, startCall: false)
                 }
-                .buttonStyle(.borderless)
-                .help("Написать")
-
-                Button { state.openChat(with: c, startCall: true, audioOnly: true) } label: {
-                    Image(systemName: "waveform").font(.system(size: 11.5, weight: .semibold)).foregroundStyle(.green)
+                ComCleanIconButton(glyph: .voice, helpText: "Голосовой звонок") {
+                    state.openChat(with: c, startCall: true, audioOnly: true)
                 }
-                .buttonStyle(.borderless)
-                .help("Голосовой звонок")
-
-                Button { state.openChat(with: c, startCall: true, audioOnly: false) } label: {
-                    Image(systemName: "video.fill").font(.system(size: 11.5)).foregroundStyle(accent)
+                ComCleanIconButton(glyph: .video, helpText: "Видеозвонок") {
+                    state.openChat(with: c, startCall: true, audioOnly: false)
                 }
-                .buttonStyle(.borderless)
-                .help("Видеозвонок")
             } else {
                 Button("Пригласить") { state.copyAppInvite(for: c) }
                     .buttonStyle(.bordered)
@@ -1191,32 +1293,21 @@ struct ComRootView: View {
                 Spacer()
 
                 if room.kind != .saved {
-                    Button { state.copyInvite(for: room) } label: {
-                        Image(systemName: "doc.on.doc")
-                    }
-                    .buttonStyle(.bordered)
-                    .help("Скопировать ссылку на комнату")
+                    HStack(spacing: 4) {
+                        ComCleanIconButton(glyph: .voice, helpText: "Голосовой звонок (камера выключена)", isEmphasized: livePeers > 0) {
+                            state.startCall(in: room, audioOnly: true)
+                        }
+                        .disabled(!accountStore.account.callsAllowed)
 
-                    Button {
-                        state.startCall(in: room, audioOnly: true)
-                    } label: {
-                        Label("Голос", systemImage: "waveform")
-                            .fontWeight(.semibold)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .tint(.green)
-                    .disabled(!accountStore.account.callsAllowed)
-                    .help("Голосовой звонок (камера выключена, можно включить в любой момент)")
+                        ComCleanIconButton(glyph: .video, helpText: livePeers > 0 ? "Присоединиться с видео" : "Видеозвонок") {
+                            state.startCall(in: room, audioOnly: false)
+                        }
+                        .disabled(!accountStore.account.callsAllowed)
 
-                    Button {
-                        state.startCall(in: room, audioOnly: false)
-                    } label: {
-                        Label(livePeers > 0 ? "Войти" : "Видео", systemImage: "video.fill")
-                            .fontWeight(.semibold)
+                        ComCleanIconButton(glyph: .copy, helpText: "Скопировать ссылку на комнату") {
+                            state.copyInvite(for: room)
+                        }
                     }
-                    .buttonStyle(.borderedProminent)
-                    .tint(accent)
-                    .disabled(!accountStore.account.callsAllowed)
                 }
             }
             .padding(.horizontal, 18)
