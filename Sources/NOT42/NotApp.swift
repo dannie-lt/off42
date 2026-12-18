@@ -1,46 +1,103 @@
 import AppKit
-import Foundation
-import UniformTypeIdentifiers
-import WebKit
+import Combine
+import SwiftUI
 
-private extension NSColor {
-    static let notAccent = NSColor(srgbRed: 0xD9 / 255.0, green: 0x77 / 255.0, blue: 0x06 / 255.0, alpha: 1)
+// MARK: - Data Model (Plain `.md` files with optional YAML-like meta comment, 100% local)
+
+enum NoteTint: String, CaseIterable, Codable {
+    case none, amber, mint, sky, lavender, rose
+
+    var color: Color {
+        switch self {
+        case .none: return Color(NSColor.controlBackgroundColor)
+        case .amber: return Color(red: 1.0, green: 0.88, blue: 0.48).opacity(0.24)
+        case .mint: return Color(red: 0.42, green: 0.88, blue: 0.68).opacity(0.22)
+        case .sky: return Color(red: 0.45, green: 0.76, blue: 1.0).opacity(0.22)
+        case .lavender: return Color(red: 0.72, green: 0.58, blue: 1.0).opacity(0.22)
+        case .rose: return Color(red: 1.0, green: 0.56, blue: 0.68).opacity(0.22)
+        }
+    }
+
+    var dot: Color {
+        switch self {
+        case .none: return .gray.opacity(0.4)
+        case .amber: return .orange
+        case .mint: return .mint
+        case .sky: return .blue
+        case .lavender: return .purple
+        case .rose: return .pink
+        }
+    }
 }
 
-// MARK: - Local Markdown Notes Store
-
-struct NoteItem: Equatable {
+struct NoteItem: Identifiable, Equatable {
+    var id: URL { url }
     var url: URL
     var title: String
     var body: String
+    var icon: String
+    var tint: NoteTint
+    var isPinned: Bool
     var tags: [String]
     var openTasks: Int
     var doneTasks: Int
     var modified: Date
 }
 
-final class NoteStore {
+final class NoteStore: ObservableObject {
     static let shared = NoteStore()
-    var folderURL: URL = {
+
+    @Published var notes: [NoteItem] = []
+    let folderURL: URL = {
         let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
             .appendingPathComponent("NOT42", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir
     }()
-    var notes: [NoteItem] = []
 
-    init() { reload(); if notes.isEmpty { seedWelcome() } }
+    private struct MetaPrefs: Codable {
+        var icons: [String: String] = [:]
+        var tints: [String: NoteTint] = [:]
+        var pinned: Set<String> = []
+    }
+    private var prefs = MetaPrefs()
+    private var prefsURL: URL { folderURL.appendingPathComponent(".not42-meta.json") }
+
+    init() {
+        loadPrefs()
+        reload()
+        if notes.isEmpty { seedWelcome() }
+    }
+
+    private func loadPrefs() {
+        if let d = try? Data(contentsOf: prefsURL), let p = try? JSONDecoder().decode(MetaPrefs.self, from: d) {
+            prefs = p
+        }
+    }
+
+    private func savePrefs() {
+        if let d = try? JSONEncoder().encode(prefs) { try? d.write(to: prefsURL, options: .atomic) }
+    }
 
     func reload() {
         let files = (try? FileManager.default.contentsOfDirectory(at: folderURL, includingPropertiesForKeys: [.contentModificationDateKey], options: [.skipsHiddenFiles])) ?? []
         notes = files.filter { $0.pathExtension.lowercased() == "md" }.compactMap { u in
             guard let text = try? String(contentsOf: u, encoding: .utf8) else { return nil }
             let mod = (try? u.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? Date()
-            return Self.parseNote(url: u, text: text, modified: mod)
-        }.sorted { $0.modified > $1.modified }
+            let key = u.lastPathComponent
+            return Self.parseNote(
+                url: u, text: text, modified: mod,
+                icon: prefs.icons[key] ?? "📝",
+                tint: prefs.tints[key] ?? .none,
+                isPinned: prefs.pinned.contains(key)
+            )
+        }.sorted {
+            if $0.isPinned != $1.isPinned { return $0.isPinned }
+            return $0.modified > $1.modified
+        }
     }
 
-    static func parseNote(url: URL, text: String, modified: Date) -> NoteItem {
+    static func parseNote(url: URL, text: String, modified: Date, icon: String = "📝", tint: NoteTint = .none, isPinned: Bool = false) -> NoteItem {
         var title = url.deletingPathExtension().lastPathComponent
         var tagSet = Set<String>()
         var openT = 0, doneT = 0
@@ -56,279 +113,421 @@ final class NoteStore {
                 if !clean.isEmpty { tagSet.insert(String(clean).lowercased()) }
             }
         }
-        return NoteItem(url: url, title: title, body: text, tags: tagSet.sorted(), openTasks: openT, doneTasks: doneT, modified: modified)
+        return NoteItem(url: url, title: title, body: text, icon: icon, tint: tint, isPinned: isPinned, tags: tagSet.sorted(), openTasks: openT, doneTasks: doneT, modified: modified)
     }
 
-    func createNote(title: String = "Untitled Note", body: String? = nil) -> NoteItem {
+    func createNote(title: String = "Новая заметка", body: String? = nil, icon: String = "📝", tint: NoteTint = .none) -> NoteItem {
         let stem = title.lowercased().filter { $0.isLetter || $0.isNumber || $0 == "-" || $0 == " " }.replacingOccurrences(of: " ", with: "-")
         let url = folderURL.appendingPathComponent((stem.isEmpty ? "note" : stem) + "-\(Int(Date().timeIntervalSince1970)).md")
         let content = body ?? "# \(title)\n\n"
         try? content.write(to: url, atomically: true, encoding: .utf8)
+        prefs.icons[url.lastPathComponent] = icon
+        prefs.tints[url.lastPathComponent] = tint
+        savePrefs()
         reload()
-        return notes.first(where: { $0.url == url }) ?? Self.parseNote(url: url, text: content, modified: Date())
+        return notes.first(where: { $0.url == url }) ?? Self.parseNote(url: url, text: content, modified: Date(), icon: icon, tint: tint)
     }
-    func save(note: NoteItem, newText: String) { try? newText.write(to: note.url, atomically: true, encoding: .utf8); reload() }
-    func delete(note: NoteItem) { try? FileManager.default.removeItem(at: note.url); reload() }
+
+    func save(url: URL, newText: String) {
+        try? newText.write(to: url, atomically: true, encoding: .utf8)
+        reload()
+    }
+
+    func togglePin(_ note: NoteItem) {
+        let k = note.url.lastPathComponent
+        if prefs.pinned.contains(k) { prefs.pinned.remove(k) } else { prefs.pinned.insert(k) }
+        savePrefs(); reload()
+    }
+
+    func setTint(_ note: NoteItem, tint: NoteTint) {
+        prefs.tints[note.url.lastPathComponent] = tint
+        savePrefs(); reload()
+    }
+
+    func setIcon(_ note: NoteItem, icon: String) {
+        prefs.icons[note.url.lastPathComponent] = icon
+        savePrefs(); reload()
+    }
+
+    func toggleTaskLine(in note: NoteItem, lineIndex: Int) {
+        var lines = note.body.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+        guard lines.indices.contains(lineIndex) else { return }
+        if lines[lineIndex].contains("- [ ] ") {
+            lines[lineIndex] = lines[lineIndex].replacingOccurrences(of: "- [ ] ", with: "- [x] ")
+        } else if lines[lineIndex].contains("- [x] ") {
+            lines[lineIndex] = lines[lineIndex].replacingOccurrences(of: "- [x] ", with: "- [ ] ")
+        } else if lines[lineIndex].contains("- [X] ") {
+            lines[lineIndex] = lines[lineIndex].replacingOccurrences(of: "- [X] ", with: "- [ ] ")
+        }
+        save(url: note.url, newText: lines.joined(separator: "\n"))
+    }
+
+    func delete(_ note: NoteItem) {
+        try? FileManager.default.removeItem(at: note.url)
+        reload()
+    }
+
     func allTags() -> [String] { Array(Set(notes.flatMap(\.tags))).sorted() }
 
     private func seedWelcome() {
-        _ = createNote(title: "Добро пожаловать в NOT42", body: """
-        # Добро пожаловать в NOT42
+        _ = createNote(title: "План запуска OFF42", body: """
+        # План запуска OFF42
 
-        Быстрые офлайн-заметки в чистом **Markdown** — все файлы хранятся локально в `~/Documents/NOT42` в формате `.md` без привязки к облаку.
+        Быстрые локальные заметки в стиле **Notion + Google Keep** — все файлы хранятся в `~/Documents/NOT42` в открытом формате Markdown.
 
-        ## Возможности
-        - [x] Мгновенный поиск по тексту и `#тегам`
-        - [x] Списки задач (`- [ ]` / `- [x]`)
-        - [x] Живой предпросмотр Markdown справа
-        - [x] Открытие любой заметки прямо в **DOC42** для печати и PDF
+        ## Задачи на неделю
+        - [x] Видеоплеер в IMG42 с эргономикой Серета
+        - [x] Многопользовательские звонки в COM42
+        - [ ] Проверить синхронизацию почты в EML42
+        - [ ] Добавить общие теги и быстрые карточки #off42 #план
+        """, icon: "🚀", tint: .amber)
 
-        Попробуйте добавить тег `#off42` или `#идеи` и нажать **⌘N** для новой заметки.
-        """)
+        _ = createNote(title: "Идеи по продуктам", body: """
+        # Идеи по продуктам
+
+        - Единый стиль иконок и светлая/тёмная тема
+        - Кликабельные чеклисты прямо в карточках заметок
+        - Мгновенный переход из заметки в DOC42 для печати
+
+        #идеи #дизайн
+        """, icon: "💡", tint: .sky)
     }
 }
 
-enum MarkdownHTML {
-    static func render(_ md: String) -> String {
-        var htmlLines: [String] = []
-        for raw in md.split(separator: "\n", omittingEmptySubsequences: false).map(String.init) {
-            var line = raw.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;").replacingOccurrences(of: ">", with: "&gt;")
-            line = line.replacingOccurrences(of: "\\*\\*([^*]+)\\*\\*", with: "<strong>$1</strong>", options: .regularExpression)
-            line = line.replacingOccurrences(of: "`([^`]+)`", with: "<code>$1</code>", options: .regularExpression)
-            line = line.replacingOccurrences(of: "\\[\\[([^\\]]+)\\]\\]", with: "<span class='wikilink'>$1</span>", options: .regularExpression)
-            let t = line.trimmingCharacters(in: .whitespaces)
-            if t.hasPrefix("### ") { htmlLines.append("<h3>\(t.dropFirst(4))</h3>") }
-            else if t.hasPrefix("## ") { htmlLines.append("<h2>\(t.dropFirst(3))</h2>") }
-            else if t.hasPrefix("# ") { htmlLines.append("<h1>\(t.dropFirst(2))</h1>") }
-            else if t.hasPrefix("- [x] ") || t.hasPrefix("- [X] ") { htmlLines.append("<div class='task done'>☑ \(t.dropFirst(6))</div>") }
-            else if t.hasPrefix("- [ ] ") { htmlLines.append("<div class='task'>☐ \(t.dropFirst(6))</div>") }
-            else if t.hasPrefix("- ") { htmlLines.append("<li>\(t.dropFirst(2))</li>") }
-            else if t.isEmpty { htmlLines.append("<br>") }
-            else { htmlLines.append("<p>\(line)</p>") }
-        }
-        return """
-        <!doctype html><html><head><meta charset="utf-8"><style>
-        :root { color-scheme: light dark; }
-        body { font-family: -apple-system, BlinkMacSystemFont, sans-serif; font-size: 14.5px; line-height: 1.65; margin: 22px 26px; color: #1d1d1f; background: transparent; }
-        @media (prefers-color-scheme: dark) { body { color: #f5f5f7; } code { background: #2c2c2e; } }
-        h1 { font-size: 24px; margin: 0 0 12px; } h2 { font-size: 18px; margin: 16px 0 8px; }
-        code { background: rgba(128,128,128,0.16); padding: 2px 6px; border-radius: 5px; font-family: ui-monospace, monospace; font-size: 12.5px; }
-        .task { margin: 5px 0; } .task.done { opacity: 0.6; text-decoration: line-through; }
-        .wikilink { color: #d97706; font-weight: 600; } p { margin: 4px 0; }
-        </style></head><body>\(htmlLines.joined(separator: "\n"))</body></html>
-        """
-    }
+// MARK: - SwiftUI Root View (Notion + Google Keep Quality)
+
+enum NotViewStyle: String, CaseIterable {
+    case workspace = "Документ"
+    case cards = "Карточки (Keep)"
 }
 
-// MARK: - Main Notes Window (Unified NSToolbar + NSSplitViewController)
+struct NotRootView: View {
+    @ObservedObject var store = NoteStore.shared
+    @State private var selectedTag: String? = nil
+    @State private var selectedNoteURL: URL? = nil
+    @State private var searchText = ""
+    @State private var viewStyle: NotViewStyle = .cards
+    @State private var showPreview = false
+    @State private var editingText = ""
 
-final class NotWindowController: NSWindowController, NSToolbarDelegate, NSTableViewDataSource, NSTableViewDelegate, NSTextViewDelegate, NSSearchFieldDelegate {
-    private let store = NoteStore.shared
-    private var selectedTag: String? = nil
-    private var visibleNotes: [NoteItem] = []
-    private var currentNote: NoteItem?
-    private var isReloading = false
+    private let accent = Color(red: 0.85, green: 0.47, blue: 0.02)
+    private let emojiChoices = ["📝", "💡", "🚀", "📌", "✅", "🔥", "📚", "🎯", "🧠", "🗓"]
 
-    private let splitVC = NSSplitViewController()
-    private let tagTable = NSTableView()
-    private let searchField = NSSearchField()
-    private let noteTable = NSTableView()
-    private let editorView = NSTextView()
-    private let previewWeb: WKWebView = {
-        let wv = WKWebView(frame: .zero)
-        wv.setValue(false, forKey: "drawsBackground")
-        return wv
-    }()
-
-    private enum TB {
-        static let newNote = NSToolbarItem.Identifier("newNote")
-        static let folder = NSToolbarItem.Identifier("folder")
-        static let openDoc = NSToolbarItem.Identifier("openDoc")
-        static let delete = NSToolbarItem.Identifier("delete")
-    }
-
-    init() {
-        let win = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1220, height: 760),
-                           styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
-                           backing: .buffered, defer: false)
-        win.title = "NOT42"
-        win.subtitle = "Markdown Notes"
-        win.toolbarStyle = .unified
-        win.minSize = NSSize(width: 860, height: 520)
-        win.center()
-        super.init(window: win)
-
-        let tb = NSToolbar(identifier: "NOT42Toolbar")
-        tb.delegate = self; tb.displayMode = .iconOnly
-        win.toolbar = tb
-
-        buildSplitLayout()
-        win.contentViewController = splitVC
-        reloadAll()
-    }
-    required init?(coder: NSCoder) { fatalError("init(coder:) not supported") }
-
-    func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [.toggleSidebar, .sidebarTrackingSeparator, TB.newNote, TB.folder, .flexibleSpace, TB.openDoc, TB.delete]
-    }
-    func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] { toolbarDefaultItemIdentifiers(toolbar) }
-    func toolbar(_ toolbar: NSToolbar, itemForItemIdentifier id: NSToolbarItem.Identifier, willBeInsertedIntoToolbar flag: Bool) -> NSToolbarItem? {
-        let item = NSToolbarItem(itemIdentifier: id)
-        switch id {
-        case TB.newNote: item.label = "New Note"; item.image = NSImage(systemSymbolName: "square.and.pencil", accessibilityDescription: "New"); item.target = self; item.action = #selector(newNoteAction)
-        case TB.folder: item.label = "Reveal Folder"; item.image = NSImage(systemSymbolName: "folder", accessibilityDescription: "Folder"); item.target = self; item.action = #selector(revealFolderAction)
-        case TB.openDoc: item.label = "Open in DOC42"; item.image = NSImage(systemSymbolName: "doc.richtext", accessibilityDescription: "DOC42"); item.target = self; item.action = #selector(openInDOC42Action)
-        case TB.delete: item.label = "Delete"; item.image = NSImage(systemSymbolName: "trash", accessibilityDescription: "Delete"); item.target = self; item.action = #selector(deleteNoteAction)
-        default: return nil
-        }
-        return item
-    }
-
-    private func buildSplitLayout() {
-        // 1. Tags Sidebar VC
-        let sideVC = NSViewController()
-        let sideView = NSView()
-        sideVC.view = sideView
-        let colTag = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("tag")); colTag.width = 165
-        tagTable.addTableColumn(colTag); tagTable.headerView = nil; tagTable.style = .sourceList; tagTable.rowHeight = 30
-        tagTable.dataSource = self; tagTable.delegate = self
-        let tagScroll = NSScrollView(); tagScroll.documentView = tagTable; tagScroll.drawsBackground = false; tagScroll.translatesAutoresizingMaskIntoConstraints = false
-        sideView.addSubview(tagScroll)
-        NSLayoutConstraint.activate([
-            tagScroll.topAnchor.constraint(equalTo: sideView.topAnchor),
-            tagScroll.bottomAnchor.constraint(equalTo: sideView.bottomAnchor),
-            tagScroll.leadingAnchor.constraint(equalTo: sideView.leadingAnchor),
-            tagScroll.trailingAnchor.constraint(equalTo: sideView.trailingAnchor),
-        ])
-
-        // 2. Notes List VC
-        let listVC = NSViewController()
-        let listView = NSView()
-        listVC.view = listView
-        searchField.placeholderString = "Search notes…"; searchField.delegate = self; searchField.translatesAutoresizingMaskIntoConstraints = false
-        let colNote = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("note")); colNote.width = 250
-        noteTable.addTableColumn(colNote); noteTable.headerView = nil; noteTable.rowHeight = 64
-        noteTable.gridStyleMask = .solidHorizontalGridLineMask; noteTable.gridColor = NSColor.separatorColor.withAlphaComponent(0.35)
-        noteTable.dataSource = self; noteTable.delegate = self
-        let noteScroll = NSScrollView(); noteScroll.documentView = noteTable; noteScroll.hasVerticalScroller = true; noteScroll.translatesAutoresizingMaskIntoConstraints = false
-        listView.addSubview(searchField); listView.addSubview(noteScroll)
-        NSLayoutConstraint.activate([
-            searchField.topAnchor.constraint(equalTo: listView.safeAreaLayoutGuide.topAnchor, constant: 10),
-            searchField.leadingAnchor.constraint(equalTo: listView.leadingAnchor, constant: 10),
-            searchField.trailingAnchor.constraint(equalTo: listView.trailingAnchor, constant: -10),
-            noteScroll.topAnchor.constraint(equalTo: searchField.bottomAnchor, constant: 10),
-            noteScroll.leadingAnchor.constraint(equalTo: listView.leadingAnchor),
-            noteScroll.trailingAnchor.constraint(equalTo: listView.trailingAnchor),
-            noteScroll.bottomAnchor.constraint(equalTo: listView.bottomAnchor),
-        ])
-
-        // 3. Editor + Live Preview VC
-        let workVC = NSViewController()
-        let workView = NSView()
-        workVC.view = workView
-
-        let innerSplit = NSSplitView(); innerSplit.isVertical = true; innerSplit.dividerStyle = .thin; innerSplit.translatesAutoresizingMaskIntoConstraints = false
-        editorView.isRichText = false; editorView.font = .monospacedSystemFont(ofSize: 13.5, weight: .regular)
-        editorView.textContainerInset = NSSize(width: 22, height: 20)
-        editorView.delegate = self; editorView.autoresizingMask = [.width]
-        let edScroll = NSScrollView(); edScroll.documentView = editorView; edScroll.hasVerticalScroller = true
-
-        innerSplit.addArrangedSubview(edScroll)
-        innerSplit.addArrangedSubview(previewWeb)
-        workView.addSubview(innerSplit)
-        NSLayoutConstraint.activate([
-            innerSplit.topAnchor.constraint(equalTo: workView.safeAreaLayoutGuide.topAnchor),
-            innerSplit.leadingAnchor.constraint(equalTo: workView.leadingAnchor),
-            innerSplit.trailingAnchor.constraint(equalTo: workView.trailingAnchor),
-            innerSplit.bottomAnchor.constraint(equalTo: workView.bottomAnchor),
-        ])
-
-        let sideItem = NSSplitViewItem(sidebarWithViewController: sideVC); sideItem.minimumThickness = 175; sideItem.maximumThickness = 230
-        let listItem = NSSplitViewItem(contentListWithViewController: listVC); listItem.minimumThickness = 240; listItem.maximumThickness = 320
-        let workItem = NSSplitViewItem(viewController: workVC); workItem.minimumThickness = 460
-        splitVC.addSplitViewItem(sideItem); splitVC.addSplitViewItem(listItem); splitVC.addSplitViewItem(workItem)
-    }
-
-    func reloadAll() {
-        guard !isReloading else { return }
-        isReloading = true
-        defer { isReloading = false }
-
-        let q = searchField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        visibleNotes = store.notes.filter { n in
+    var filteredNotes: [NoteItem] {
+        let q = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return store.notes.filter { n in
             if let t = selectedTag, !n.tags.contains(t) { return false }
             return q.isEmpty || n.title.lowercased().contains(q) || n.body.lowercased().contains(q)
         }
-        tagTable.reloadData()
-        noteTable.reloadData()
-        if let cur = currentNote, let idx = visibleNotes.firstIndex(where: { $0.url == cur.url }) {
-            if noteTable.selectedRow != idx { noteTable.selectRowIndexes(IndexSet(integer: idx), byExtendingSelection: false) }
-            loadNoteIntoEditor(visibleNotes[idx])
-        } else if let first = visibleNotes.first {
-            if noteTable.selectedRow != 0 { noteTable.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false) }
-            loadNoteIntoEditor(first)
-        } else {
-            currentNote = nil; editorView.string = ""; previewWeb.loadHTMLString("", baseURL: nil)
+    }
+
+    var currentNote: NoteItem? {
+        store.notes.first(where: { $0.url == selectedNoteURL }) ?? filteredNotes.first
+    }
+
+    var body: some View {
+        NavigationSplitView {
+            List(selection: $selectedTag) {
+                Section("ЗАМЕТКИ") {
+                    Label("Все заметки (\(store.notes.count))", systemImage: "note.text")
+                        .tag(String?.none)
+                }
+                if !store.allTags().isEmpty {
+                    Section("ТЕГИ") {
+                        ForEach(store.allTags(), id: \.self) { tag in
+                            Label("#\(tag)", systemImage: "number")
+                                .foregroundStyle(accent)
+                                .tag(Optional(tag))
+                        }
+                    }
+                }
+            }
+            .listStyle(.sidebar)
+            .searchable(text: $searchText, placement: .sidebar, prompt: "Поиск заметок…")
+            .safeAreaInset(edge: .bottom) {
+                VStack(spacing: 0) {
+                    Divider()
+                    Button {
+                        NSWorkspace.shared.activateFileViewerSelecting([store.folderURL])
+                    } label: {
+                        HStack {
+                            Image(systemName: "folder")
+                            Text("~/Documents/NOT42").font(.caption)
+                            Spacer()
+                        }
+                        .padding(12)
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.secondary)
+                }
+                .background(.ultraThinMaterial)
+            }
+            .navigationSplitViewColumnWidth(min: 190, ideal: 220, max: 260)
+        } detail: {
+            if viewStyle == .cards {
+                cardsGridView
+            } else {
+                notionWorkspaceView
+            }
+        }
+        .toolbar {
+            ToolbarItem(placement: .principal) {
+                Picker("Режим", selection: $viewStyle) {
+                    ForEach(NotViewStyle.allCases, id: \.self) { s in Text(s.rawValue).tag(s) }
+                }
+                .pickerStyle(.segmented)
+                .frame(width: 240)
+            }
+            ToolbarItemGroup(placement: .primaryAction) {
+                Button {
+                    let n = store.createNote()
+                    selectedNoteURL = n.url
+                    editingText = n.body
+                    viewStyle = .workspace
+                } label: {
+                    Label("Новая заметка", systemImage: "square.and.pencil")
+                }
+                .keyboardShortcut("n", modifiers: .command)
+            }
+        }
+        .onAppear {
+            if selectedNoteURL == nil, let first = store.notes.first {
+                selectedNoteURL = first.url
+                editingText = first.body
+            }
         }
     }
 
-    private func loadNoteIntoEditor(_ note: NoteItem) {
-        currentNote = note
-        if editorView.string != note.body { editorView.string = note.body }
-        previewWeb.loadHTMLString(MarkdownHTML.render(note.body), baseURL: nil)
-    }
+    // MARK: - Google Keep-style Interactive Card Grid
 
-    func textDidChange(_ notification: Notification) {
-        guard let cur = currentNote else { return }
-        let text = editorView.string
-        previewWeb.loadHTMLString(MarkdownHTML.render(text), baseURL: nil)
-        store.save(note: cur, newText: text)
-        if let updated = store.notes.first(where: { $0.url == cur.url }) { currentNote = updated }
-    }
-    func controlTextDidChange(_ obj: Notification) { if (obj.object as? NSSearchField) === searchField { reloadAll() } }
-
-    @objc func newNoteAction() { selectedTag = nil; currentNote = store.createNote(title: "New Note"); reloadAll() }
-    @objc private func revealFolderAction() { NSWorkspace.shared.activateFileViewerSelecting([store.folderURL]) }
-    @objc private func deleteNoteAction() { guard let c = currentNote else { return }; store.delete(note: c); currentNote = nil; reloadAll() }
-    @objc private func openInDOC42Action() {
-        guard let c = currentNote else { return }
-        let d = URL(fileURLWithPath: "/Applications/DOC42.app")
-        if FileManager.default.fileExists(atPath: d.path) { NSWorkspace.shared.open([c.url], withApplicationAt: d, configuration: NSWorkspace.OpenConfiguration()) }
-        else { NSWorkspace.shared.open(c.url) }
-    }
-
-    func numberOfRows(in tableView: NSTableView) -> Int { tableView === tagTable ? (1 + store.allTags().count) : visibleNotes.count }
-    func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
-        if tableView === tagTable {
-            let cell = NSTableCellView()
-            let sym = row == 0 ? "note.text" : "number"
-            let icon = NSImageView(image: NSImage(systemSymbolName: sym, accessibilityDescription: "Tag") ?? NSImage())
-            icon.contentTintColor = .notAccent
-            let title = NSTextField(labelWithString: row == 0 ? "All Notes (\(store.notes.count))" : store.allTags()[row - 1])
-            title.font = .systemFont(ofSize: 13, weight: row == 0 ? .semibold : .regular)
-            let st = NSStackView(views: [icon, title]); st.orientation = .horizontal; st.spacing = 8; st.translatesAutoresizingMaskIntoConstraints = false
-            cell.addSubview(st)
-            NSLayoutConstraint.activate([st.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 6), st.centerYAnchor.constraint(equalTo: cell.centerYAnchor)])
-            return cell
+    private var cardsGridView: some View {
+        ScrollView {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 260, maximum: 340), spacing: 16)], spacing: 16) {
+                ForEach(filteredNotes) { note in
+                    noteCard(note)
+                }
+            }
+            .padding(24)
         }
-        let n = visibleNotes[row]
-        let cell = NSTableCellView()
-        let t = NSTextField(labelWithString: n.title); t.font = .systemFont(ofSize: 13.5, weight: .semibold); t.lineBreakMode = .byTruncatingTail
-        let tags = n.tags.map { "#\($0)" }.joined(separator: " ")
-        let tasks = (n.openTasks + n.doneTasks) > 0 ? "  ☑ \(n.doneTasks)/\(n.openTasks + n.doneTasks)" : ""
-        let sub = NSTextField(labelWithString: (tags.isEmpty ? n.url.lastPathComponent : tags) + tasks); sub.font = .systemFont(ofSize: 11.5); sub.textColor = .secondaryLabelColor
-        let st = NSStackView(views: [t, sub]); st.orientation = .vertical; st.alignment = .leading; st.spacing = 3; st.translatesAutoresizingMaskIntoConstraints = false
-        cell.addSubview(st)
-        NSLayoutConstraint.activate([st.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 10), st.trailingAnchor.constraint(equalTo: cell.trailingAnchor, constant: -10), st.centerYAnchor.constraint(equalTo: cell.centerYAnchor)])
-        return cell
     }
-    func tableViewSelectionDidChange(_ notification: Notification) {
-        guard !isReloading, let tv = notification.object as? NSTableView else { return }
-        let r = tv.selectedRow
-        if tv === tagTable { selectedTag = (r <= 0) ? nil : store.allTags()[r - 1]; reloadAll() }
-        else if tv === noteTable, visibleNotes.indices.contains(r) { loadNoteIntoEditor(visibleNotes[r]) }
+
+    @ViewBuilder
+    private func noteCard(_ note: NoteItem) -> some View {
+        let lines = note.body.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .top) {
+                Text(note.icon).font(.system(size: 22))
+                Text(note.title)
+                    .font(.system(size: 16, weight: .bold))
+                    .lineLimit(2)
+                Spacer()
+                Button { store.togglePin(note) } label: {
+                    Image(systemName: note.isPinned ? "pin.fill" : "pin")
+                        .foregroundStyle(note.isPinned ? accent : .secondary)
+                }
+                .buttonStyle(.plain)
+            }
+
+            VStack(alignment: .leading, spacing: 5) {
+                ForEach(Array(lines.enumerated().dropFirst().prefix(7)), id: \.offset) { idx, raw in
+                    let t = raw.trimmingCharacters(in: .whitespaces)
+                    if t.hasPrefix("- [ ] ") || t.hasPrefix("- [x] ") || t.hasPrefix("- [X] ") {
+                        let checked = !t.hasPrefix("- [ ] ")
+                        Button {
+                            store.toggleTaskLine(in: note, lineIndex: idx)
+                        } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: checked ? "checkmark.circle.fill" : "circle")
+                                    .foregroundStyle(checked ? Color.green : .secondary)
+                                Text(String(t.dropFirst(6)))
+                                    .strikethrough(checked)
+                                    .foregroundStyle(checked ? .secondary : .primary)
+                                    .lineLimit(1)
+                            }
+                            .font(.system(size: 13))
+                        }
+                        .buttonStyle(.plain)
+                    } else if !t.isEmpty && !t.hasPrefix("#") {
+                        Text(t)
+                            .font(.system(size: 13))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(2)
+                    }
+                }
+            }
+
+            Spacer(minLength: 4)
+
+            HStack(spacing: 6) {
+                ForEach(note.tags.prefix(3), id: \.self) { tag in
+                    Text("#\(tag)")
+                        .font(.system(size: 11, weight: .medium))
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 3)
+                        .background(Color.primary.opacity(0.07), in: Capsule())
+                }
+                Spacer()
+                ForEach(NoteTint.allCases, id: \.self) { t in
+                    Circle()
+                        .fill(t.dot)
+                        .frame(width: 10, height: 10)
+                        .overlay(Circle().stroke(Color.primary.opacity(note.tint == t ? 0.7 : 0), lineWidth: 1.5))
+                        .onTapGesture { store.setTint(note, tint: t) }
+                }
+            }
+        }
+        .padding(16)
+        .frame(minHeight: 190, alignment: .topLeading)
+        .background(note.tint.color, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Color.primary.opacity(0.09), lineWidth: 1))
+        .shadow(color: .black.opacity(0.06), radius: 8, y: 3)
+        .onTapGesture(count: 2) {
+            selectedNoteURL = note.url
+            editingText = note.body
+            viewStyle = .workspace
+        }
+        .contextMenu {
+            Button("Открыть в редакторе") {
+                selectedNoteURL = note.url; editingText = note.body; viewStyle = .workspace
+            }
+            Button(note.isPinned ? "Открепить" : "Закрепить") { store.togglePin(note) }
+            Divider()
+            Button("Удалить", role: .destructive) { store.delete(note) }
+        }
+    }
+
+    // MARK: - Notion-style Document Workspace
+
+    private var notionWorkspaceView: some View {
+        HSplitView {
+            List(selection: $selectedNoteURL) {
+                ForEach(filteredNotes) { n in
+                    HStack(spacing: 10) {
+                        Text(n.icon).font(.system(size: 18))
+                        VStack(alignment: .leading, spacing: 2) {
+                            HStack(spacing: 4) {
+                                if n.isPinned { Image(systemName: "pin.fill").font(.caption2).foregroundStyle(accent) }
+                                Text(n.title).font(.system(size: 13.5, weight: .semibold)).lineLimit(1)
+                            }
+                            if (n.openTasks + n.doneTasks) > 0 {
+                                Text("☑ \(n.doneTasks)/\(n.openTasks + n.doneTasks) задач")
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                    .padding(.vertical, 4)
+                    .tag(n.url)
+                }
+            }
+            .frame(minWidth: 210, idealWidth: 240, maxWidth: 300)
+            .onChange(of: selectedNoteURL) { _, newURL in
+                if let u = newURL, let n = store.notes.first(where: { $0.url == u }) { editingText = n.body }
+            }
+
+            if let note = currentNote {
+                VStack(spacing: 0) {
+                    // Notion-style Block Formatting Toolbar
+                    HStack(spacing: 8) {
+                        Menu(note.icon) {
+                            ForEach(emojiChoices, id: \.self) { em in
+                                Button(em) { store.setIcon(note, icon: em) }
+                            }
+                        }
+                        .menuStyle(.borderlessButton)
+                        .frame(width: 34)
+
+                        Button("H1") { insertBlock("\n# Заголовок\n") }
+                        Button("H2") { insertBlock("\n## Подзаголовок\n") }
+                        Button("☑ Задача") { insertBlock("\n- [ ] Новая задача") }
+                        Button("• Список") { insertBlock("\n- Пункт") }
+                        Button("«Цитата»") { insertBlock("\n> Важная мысль") }
+                        Button("</> Код") { insertBlock("\n```\nкод\n```\n") }
+
+                        Spacer()
+
+                        Toggle("Просмотр", isOn: $showPreview).toggleStyle(.switch).controlSize(.small)
+
+                        Button {
+                            let d = URL(fileURLWithPath: "/Applications/DOC42.app")
+                            if FileManager.default.fileExists(atPath: d.path) {
+                                NSWorkspace.shared.open([note.url], withApplicationAt: d, configuration: NSWorkspace.OpenConfiguration())
+                            }
+                        } label: { Label("В DOC42", systemImage: "doc.richtext") }
+
+                        Button(role: .destructive) {
+                            store.delete(note)
+                            selectedNoteURL = store.notes.first?.url
+                        } label: { Image(systemName: "trash") }
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .padding(.horizontal, 18)
+                    .padding(.vertical, 10)
+                    .background(.bar)
+
+                    Divider()
+
+                    if showPreview {
+                        ScrollView {
+                            VStack(alignment: .leading, spacing: 10) {
+                                let lines = editingText.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+                                ForEach(Array(lines.enumerated()), id: \.offset) { idx, raw in
+                                    let t = raw.trimmingCharacters(in: .whitespaces)
+                                    if t.hasPrefix("# ") {
+                                        Text(String(t.dropFirst(2))).font(.system(size: 28, weight: .bold)).padding(.bottom, 4)
+                                    } else if t.hasPrefix("## ") {
+                                        Text(String(t.dropFirst(3))).font(.system(size: 20, weight: .semibold)).padding(.top, 8)
+                                    } else if t.hasPrefix("- [ ] ") || t.hasPrefix("- [x] ") || t.hasPrefix("- [X] ") {
+                                        let checked = !t.hasPrefix("- [ ] ")
+                                        Button {
+                                            store.toggleTaskLine(in: note, lineIndex: idx)
+                                            if let updated = store.notes.first(where: { $0.url == note.url }) { editingText = updated.body }
+                                        } label: {
+                                            HStack(spacing: 8) {
+                                                Image(systemName: checked ? "checkmark.square.fill" : "square")
+                                                    .foregroundStyle(checked ? Color.green : accent)
+                                                Text(String(t.dropFirst(6))).strikethrough(checked)
+                                            }
+                                            .font(.system(size: 15))
+                                        }
+                                        .buttonStyle(.plain)
+                                    } else if t.hasPrefix("> ") {
+                                        Text(String(t.dropFirst(2)))
+                                            .italic()
+                                            .padding(.leading, 12)
+                                            .overlay(Rectangle().fill(accent).frame(width: 3), alignment: .leading)
+                                    } else if !t.isEmpty {
+                                        Text(t).font(.system(size: 15))
+                                    }
+                                }
+                            }
+                            .frame(maxWidth: 740, alignment: .leading)
+                            .padding(32)
+                            .frame(maxWidth: .infinity)
+                        }
+                    } else {
+                        TextEditor(text: $editingText)
+                            .font(.system(size: 15, design: .default))
+                            .lineSpacing(5)
+                            .padding(24)
+                            .onChange(of: editingText) { _, newVal in
+                                store.save(url: note.url, newText: newVal)
+                            }
+                    }
+                }
+            } else {
+                ContentUnavailableView("Нет заметок", systemImage: "note.text", description: Text("Нажмите ⌘N чтобы создать заметку."))
+            }
+        }
+    }
+
+    private func insertBlock(_ snippet: String) {
+        editingText += snippet
+        if let n = currentNote { store.save(url: n.url, newText: editingText) }
     }
 }
+
+// MARK: - Self-Test & App Entry
 
 enum NotSelfTest {
     static func run() -> Int32 {
@@ -341,22 +540,21 @@ enum NotSelfTest {
 }
 
 final class NotAppDelegate: NSObject, NSApplicationDelegate {
-    private var mainController: NotWindowController?
-    func applicationWillFinishLaunching(_ notification: Notification) {
-        let main = NSMenu()
-        let appItem = NSMenuItem(); let appMenu = NSMenu(title: "NOT42")
-        appMenu.addItem(withTitle: "Quit NOT42", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
-        appItem.submenu = appMenu; main.addItem(appItem)
-        let fileItem = NSMenuItem(); let fileMenu = NSMenu(title: "File")
-        fileMenu.addItem(withTitle: "New Note", action: #selector(newN), keyEquivalent: "n")
-        fileItem.submenu = fileMenu; main.addItem(fileItem)
-        NSApp.mainMenu = main
-    }
+    private var window: NSWindow?
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.activate(ignoringOtherApps: true)
-        let vc = NotWindowController(); mainController = vc; vc.showWindow(nil)
+        let win = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1220, height: 760),
+                           styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+                           backing: .buffered, defer: false)
+        win.title = "NOT42"
+        win.toolbarStyle = .unified
+        win.minSize = NSSize(width: 860, height: 540)
+        win.contentViewController = NSHostingController(rootView: NotRootView())
+        win.center()
+        win.makeKeyAndOrderFront(nil)
+        self.window = win
     }
-    @objc private func newN() { mainController?.newNoteAction() }
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 }
 
 if CommandLine.arguments.contains("--selftest") { exit(NotSelfTest.run()) }
