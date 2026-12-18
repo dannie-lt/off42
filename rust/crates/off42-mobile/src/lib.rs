@@ -24,6 +24,8 @@ mod office;
 pub use office::*;
 mod provenance;
 pub use provenance::*;
+mod suite_apps;
+pub use suite_apps::*;
 
 // MARK: - Errors
 

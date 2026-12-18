@@ -37,6 +37,10 @@ off42-wasm = { path = "../off42-wasm" }
 ppt42-core = { path = "../ppt42-core" }
 # Label templates, data import, printer files and per-row rendering (src/office.rs); fonts as suite42-app has them.
 label42 = { path = "../label42", default-features = false }
+eml42-core = { path = "../eml42-core" }
+com42-core = { path = "../com42-core" }
+cal42-core = { path = "../cal42-core" }
+not42-core = { path = "../not42-core" }
 # Text files read and written in encodings doc42-core does not detect (KOI8-R, Windows-1252) (src/office.rs).
 encoding_rs = "0.8"
 serde = { version = "1", features = ["derive"] }

@@ -600,4 +600,8 @@
     <string name="prov_act_published">Published</string>
     <string name="prov_act_removed">Removed</string>
     <string name="prov_act_orientation">Rotated</string>
+    <string name="section_mail">Mail</string>
+    <string name="section_com">Calls</string>
+    <string name="section_calendar">Calendar</string>
+    <string name="section_notes">Notes</string>
 </resources>

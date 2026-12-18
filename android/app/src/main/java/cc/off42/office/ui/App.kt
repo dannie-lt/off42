@@ -125,6 +125,10 @@ internal fun ProductIcon(section: Section, modifier: Modifier = Modifier.size(32
         Section.IMAGES -> R.drawable.img42_128
         Section.LABELS -> R.drawable.lbl42_128
         Section.SCANS -> R.drawable.scn42_128
+        Section.MAIL -> R.drawable.eml42_128
+        Section.COM -> R.drawable.com42_128
+        Section.CALENDAR -> R.drawable.cal42_128
+        Section.NOTES -> R.drawable.not42_128
     }
     Image(painterResource(resource), contentDescription = null, modifier = modifier)
 }
@@ -146,6 +150,10 @@ val Section.title: Int
         Section.PDF -> R.string.section_pdf
         Section.LABELS -> R.string.section_labels
         Section.SCANS -> R.string.scan_title
+        Section.MAIL -> R.string.section_mail
+        Section.COM -> R.string.section_com
+        Section.CALENDAR -> R.string.section_calendar
+        Section.NOTES -> R.string.section_notes
     }
 
 /** Short labels for the phone navigation bar. */
@@ -158,6 +166,10 @@ val Section.shortTitle: Int
         Section.PDF -> R.string.section_pdf
         Section.LABELS -> R.string.nav_labels
         Section.SCANS -> R.string.scan_title
+        Section.MAIL -> R.string.section_mail
+        Section.COM -> R.string.section_com
+        Section.CALENDAR -> R.string.section_calendar
+        Section.NOTES -> R.string.section_notes
     }
 
 /** MIME types offered in the system picker for each kind (octet-stream: files that providers do not type). */
@@ -291,7 +303,7 @@ fun Off42App(viewModel: Off42ViewModel, windowSize: WindowSizeClass) {
     ) { padding ->
         Row(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
             // On a wide home the permanent drawer lists the apps (mobile v3 TabHome); the rail is for screens without it.
-            val homeDrawer = section != Section.SCANS && section != Section.LABELS
+            val homeDrawer = section.fileKind() != null && section != Section.SCANS
             if (wide && navigation && !homeDrawer) {
                 NavigationRail(Modifier.verticalScroll(rememberScrollState()), windowInsets = WindowInsets(0)) {
                     Spacer(Modifier.padding(top = 8.dp))
@@ -310,6 +322,10 @@ fun Off42App(viewModel: Off42ViewModel, windowSize: WindowSizeClass) {
                 when (section) {
                     Section.LABELS -> toolState.SaveableStateProvider("labels") { LabelsScreen(viewModel, state, wide = wide) }
                     Section.SCANS -> ScanScreen(viewModel, state, state.filesOf(FileKind.IMAGE), state.busy)
+                    Section.MAIL -> MailScreen()
+                    Section.COM -> ComScreen()
+                    Section.CALENDAR -> CalendarScreen()
+                    Section.NOTES -> NotesScreen()
                     else -> {
                         val kind = checkNotNull(section.fileKind())
                         if (openFile != null) {
@@ -432,6 +448,7 @@ fun kitApp(section: Section): cc.off42.office.ui.theme.KitApp = when (section) {
     Section.IMAGES -> cc.off42.office.ui.theme.KitApp.IMG
     Section.SCANS -> cc.off42.office.ui.theme.KitApp.SCN
     Section.LABELS -> cc.off42.office.ui.theme.KitApp.LBL
+    Section.MAIL, Section.COM, Section.CALENDAR, Section.NOTES -> cc.off42.office.ui.theme.KitApp.DOC
 }
 
 /** The document the last Save As wrote (its folder is where the next save starts). */

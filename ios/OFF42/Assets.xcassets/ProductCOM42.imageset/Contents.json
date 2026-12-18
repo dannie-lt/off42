@@ -1,0 +1,7 @@
+{
+  "images" : [
+    { "filename" : "com42@2x.png", "idiom" : "universal", "scale" : "2x" },
+    { "filename" : "com42@3x.png", "idiom" : "universal", "scale" : "3x" }
+  ],
+  "info" : { "author" : "xcode", "version" : 1 }
+}

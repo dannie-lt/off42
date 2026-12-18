@@ -597,4 +597,8 @@
     <string name="prov_act_published">Опубликовано</string>
     <string name="prov_act_removed">Удалено</string>
     <string name="prov_act_orientation">Повёрнуто</string>
+    <string name="section_mail">Почта</string>
+    <string name="section_com">Звонки</string>
+    <string name="section_calendar">Календарь</string>
+    <string name="section_notes">Заметки</string>
 </resources>

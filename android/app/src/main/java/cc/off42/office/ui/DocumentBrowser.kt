@@ -153,6 +153,10 @@ val Section.code: String
         Section.IMAGES -> "IMG42"
         Section.SCANS -> "SCN42"
         Section.LABELS -> "LBL42"
+        Section.MAIL -> "EML42"
+        Section.COM -> "COM42"
+        Section.CALENDAR -> "CAL42"
+        Section.NOTES -> "NOT42"
     }
 
 /** The caption under the code (the same captions as the Mac start window). */
@@ -226,7 +230,6 @@ fun DocumentBrowser(
     onTemplate: (Template) -> Unit = {},
 ) {
     val context = LocalContext.current
-    val unreadable = stringResource(R.string.file_unreadable)
     val kit = LocalKit.current
     val kinds = section.recentKinds()
     val types = section.fileKind()?.let(::pickerTypes) ?: pickerTypes(if (section == Section.LABELS) FileKind.PDF else FileKind.IMAGE)
@@ -407,7 +410,7 @@ fun DocumentBrowser(
                                 val click = {
                                     if (selected.isNotEmpty()) toggle(entry)
                                     else if (entry.kind == ARCHIVE_KIND) viewElsewhere(context, shareableUri(context, entry.uri)) {
-                                        viewModel.notify(unreadable, true)
+                                        viewModel.notify(context.getString(R.string.file_unreadable), true)
                                     }
                                     else onOpenRecent(entry)
                                 }

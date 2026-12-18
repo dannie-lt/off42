@@ -105,10 +105,17 @@ struct RootView: View {
 
     @ViewBuilder
     private func sectionRoot(_ section: AppSection) -> some View {
-        if section.fileKind != nil {
-            // TabHome: the same files screen at both widths; at regular width its places are a docked sidebar.
-            KitScope(app: KitApp.of(product: model.productName, section: section)) { PhoneHome(section: section) }
-        } else { ToolListView(section: section) }
+        switch section {
+        case .mail: MailMobileView()
+        case .com: ComMobileView()
+        case .calendar: CalendarMobileView()
+        case .notes: NotesMobileView()
+        default:
+            if section.fileKind != nil {
+                // TabHome: the same files screen at both widths; at regular width its places are a docked sidebar.
+                KitScope(app: KitApp.of(product: model.productName, section: section)) { PhoneHome(section: section) }
+            } else { ToolListView(section: section) }
+        }
     }
 }
 
