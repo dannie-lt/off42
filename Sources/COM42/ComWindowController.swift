@@ -587,6 +587,7 @@ final class ComWindowController: NSWindowController {
         )
         win.title = "COM42"
         win.titlebarAppearsTransparent = true
+        win.titleVisibility = .hidden
         win.toolbarStyle = .unified
         win.minSize = NSSize(width: 860, height: 560)
         win.contentViewController = NSHostingController(rootView: ComRootView())

@@ -182,6 +182,7 @@
     transition: opacity .26s var(--ease), transform .26s var(--ease);
   }
   .stage.hud-idle .topbar { opacity: 0; transform: translateY(-10px); }
+  .stage.native-mac .topbar { padding-left: 72px; }
   .top-pill {
     pointer-events: auto;
     height: 34px; padding: 0 12px; border-radius: 10px;
@@ -706,7 +707,6 @@ const stageRoot = document.getElementById('stageRoot');
 // === Cinema-First Auto-Hide HUD Logic ===
 function canAutoHideHud() {
   if (!joined || isWaiting) return false;
-  if (peers.size === 0) return false; // Stay visible while alone so Copy Link is accessible
   if (drawMode || hudHovering) return false;
   if (!document.getElementById('chatPanel').classList.contains('hidden')) return false;
   for (const id of ['lobby', 'waitingModal', 'leaveModal', 'endedModal', 'shareModal']) {
@@ -1063,11 +1063,7 @@ function updateGridMode() {
   grid.classList.toggle('has-remote', peers.size > 0);
   grid.classList.toggle('multi', peers.size >= 2);
   document.getElementById('pipRestoreBtn').classList.toggle('show', selfPipHidden && peers.size === 1);
-  if (peers.size === 0) {
-    stageRoot.classList.remove('hud-idle');
-  } else {
-    wakeHud();
-  }
+  wakeHud();
 }
 
 function createPeerEntry(remoteId, remoteName) {
@@ -1562,7 +1558,10 @@ window.addEventListener('beforeunload', () => {
 });
 function escapeHtml(s) { return String(s).replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c])); }
 
-if (params.get('autojoin') === '1') joinCall();
+if (params.get('autojoin') === '1') {
+  stageRoot.classList.add('native-mac');
+  joinCall();
+}
 </script>
 </body>
 </html>
