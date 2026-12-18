@@ -1,0 +1,16 @@
+[package]
+authors.workspace = true
+name = "not42"
+version = "0.1.0"
+edition = "2021"
+description = "NOT42 cross-platform desktop Markdown notes app (Linux egui42 + Windows win42)"
+
+[dependencies]
+suite42-app = { path = "../../crates/suite42-app" }
+not42-core = { path = "../../crates/not42-core" }
+
+[target.'cfg(windows)'.dependencies]
+win42 = { path = "../../crates/win42" }
+
+[target.'cfg(not(windows))'.dependencies]
+egui42 = { path = "../../crates/egui42" }

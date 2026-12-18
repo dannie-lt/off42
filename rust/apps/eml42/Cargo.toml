@@ -1,0 +1,17 @@
+[package]
+authors.workspace = true
+name = "eml42"
+version = "0.1.0"
+edition = "2021"
+description = "EML42 cross-platform desktop mail app (Linux egui42 + Windows win42)"
+
+[dependencies]
+suite42-app = { path = "../../crates/suite42-app" }
+eml42-core = { path = "../../crates/eml42-core" }
+serde_json = "1"
+
+[target.'cfg(windows)'.dependencies]
+win42 = { path = "../../crates/win42" }
+
+[target.'cfg(not(windows))'.dependencies]
+egui42 = { path = "../../crates/egui42" }

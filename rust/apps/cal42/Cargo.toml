@@ -1,0 +1,16 @@
+[package]
+authors.workspace = true
+name = "cal42"
+version = "0.1.0"
+edition = "2021"
+description = "CAL42 cross-platform desktop calendar app (Linux egui42 + Windows win42)"
+
+[dependencies]
+suite42-app = { path = "../../crates/suite42-app" }
+cal42-core = { path = "../../crates/cal42-core" }
+
+[target.'cfg(windows)'.dependencies]
+win42 = { path = "../../crates/win42" }
+
+[target.'cfg(not(windows))'.dependencies]
+egui42 = { path = "../../crates/egui42" }

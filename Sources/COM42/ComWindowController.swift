@@ -21,6 +21,7 @@ final class ComAppState: ObservableObject {
     @Published var messages: [ComChatMessage] = []
     @Published var activeCounts: [String: Int] = [:]
     @Published var inCallRoomSlug: String? = nil
+    @Published var activeCallRoom: ComRoom? = nil
     @Published var inCallAudioOnly: Bool = false
     @Published var inCallCallingName: String? = nil
     @Published var isCallCollapsed: Bool = false
@@ -29,7 +30,7 @@ final class ComAppState: ObservableObject {
     @Published var callPeerCount: Int = 1
     @Published var incomingCall: ComIncomingCall? = nil
     @Published var onlineUserIds: Set<String> = []
-    @Published var guestMode: Bool = false
+    @Published var guestMode: Bool = true
     @Published var showNewRoomSheet = false
     @Published var showJoinLinkSheet = false
     @Published var showProfileSheet = false
@@ -151,7 +152,9 @@ final class ComAppState: ObservableObject {
     }
 
     func startCall(in room: ComRoom, audioOnly: Bool) {
+        syncFromStore()
         selectedRoomId = room.id
+        activeCallRoom = room
         inCallAudioOnly = audioOnly
         inCallCallingName = (room.kind == .direct) ? room.title : nil
         isCallCollapsed = false
@@ -197,7 +200,9 @@ final class ComAppState: ObservableObject {
         incomingCall = nil
         ComRelayClient.shared.respondToCall(callId: call.id, toUserId: call.fromUserId, roomSlug: call.roomSlug, action: "accept")
         let room = ComStore.shared.ensureRoom(slug: call.roomSlug, title: call.fromName, kind: .direct, asHost: false)
+        syncFromStore()
         selectedRoomId = room.id
+        activeCallRoom = room
         inCallAudioOnly = !withVideo
         inCallCallingName = nil
         isCallCollapsed = false
@@ -227,6 +232,7 @@ final class ComAppState: ObservableObject {
         activeOutgoingCallId = nil
         activeOutgoingTargetId = nil
         inCallRoomSlug = nil
+        activeCallRoom = nil
         inCallCallingName = nil
         isCallCollapsed = false
         activeCallWebView = nil
@@ -591,7 +597,7 @@ struct ComRootView: View {
 
                     // Keep CallWebView alive when collapsed so WebRTC audio NEVER drops!
                     if let slug = state.inCallRoomSlug,
-                       let room = state.rooms.first(where: { $0.slug == slug }),
+                       let room = state.activeCallRoom ?? state.rooms.first(where: { $0.slug == slug }) ?? ComStore.shared.rooms.first(where: { $0.slug == slug }),
                        let url = ComStore.shared.embedCallURL(for: room, audioOnly: state.inCallAudioOnly, callingName: state.inCallCallingName) {
                         CallWebView(
                             url: url,
@@ -625,6 +631,7 @@ struct ComRootView: View {
                             .zIndex(30)
                     }
                 }
+                .frame(minWidth: 680, maxWidth: .infinity, minHeight: 460, maxHeight: .infinity)
             }
         }
         .sheet(isPresented: $state.showNewRoomSheet) { NewRoomSheet() }
