@@ -576,6 +576,10 @@
         <span id="shareBannerText">Участник показывает экран</span>
         <button id="takeoverBtn" class="act-btn primary" onclick="takeoverActiveSharer()">Перехватить экран</button>
       </div>
+      <div id="audioUnlockBanner" class="stage-pill hidden">
+        <span>Звук звонка приглушён браузером</span>
+        <button class="act-btn primary" onclick="unlockAllAudio()">Включить звук</button>
+      </div>
     </div>
 
     <div class="stage-canvas" id="stageCanvas">
@@ -1205,15 +1209,6 @@ function createPeerEntry(remoteId, remoteName) {
   badgeEl.className = 'conn-badge';
   badgeEl.textContent = 'Подключение видео…';
 
-  const unmuteBtn = document.createElement('button');
-  unmuteBtn.className = 'unmute-btn hidden';
-  unmuteBtn.textContent = 'Включить звук';
-  unmuteBtn.onclick = (e) => {
-    e.stopPropagation();
-    videoEl.muted = false;
-    videoEl.play().then(() => unmuteBtn.classList.add('hidden')).catch(() => {});
-  };
-
   const expandBtn = document.createElement('button');
   expandBtn.className = 'tile-expand';
   expandBtn.title = 'На весь экран';
@@ -1221,13 +1216,13 @@ function createPeerEntry(remoteId, remoteName) {
   expandBtn.onclick = (e) => { e.stopPropagation(); toggleTileExpand(tileId); };
 
   tileEl.appendChild(videoEl); tileEl.appendChild(ph); tileEl.appendChild(badgeEl);
-  tileEl.appendChild(labelEl); tileEl.appendChild(unmuteBtn); tileEl.appendChild(expandBtn);
+  tileEl.appendChild(labelEl); tileEl.appendChild(expandBtn);
   document.getElementById('videoGrid').appendChild(tileEl);
 
   const remoteStream = new MediaStream();
   videoEl.srcObject = remoteStream;
 
-  const entry = { pc, name: remoteName, tileEl, videoEl, badgeEl, unmuteBtn, remoteStream, pendingIce: [], makingOffer: false, iceRestarted: false };
+  const entry = { pc, name: remoteName, tileEl, videoEl, badgeEl, remoteStream, pendingIce: [], makingOffer: false, iceRestarted: false };
   peers.set(remoteId, entry);
   updateGridMode();
 
@@ -1244,9 +1239,13 @@ function createPeerEntry(remoteId, remoteName) {
     videoEl.srcObject = stream;
     badgeEl.classList.add('hidden');
     if (ev.track && ev.track.kind === 'audio') attachRemoteAnalyser(entry, stream);
-    videoEl.play().catch(() => {
-      videoEl.muted = true; videoEl.play().catch(() => {});
-      unmuteBtn.classList.remove('hidden');
+    videoEl.muted = false;
+    videoEl.play().catch((err) => {
+      videoEl.muted = true;
+      videoEl.play().catch(() => {});
+      if (err && err.name === 'NotAllowedError') {
+        document.getElementById('audioUnlockBanner')?.classList.remove('hidden');
+      }
     });
   };
   videoEl.onplaying = () => badgeEl.classList.add('hidden');
@@ -1367,8 +1366,22 @@ async function syncPeers(remoteList, waitingList, serverHostId, wrEnabled) {
     : (isAcousticMode() ? `В голосе: ${total}${modeSuffix}` : `В звонке: ${total}${modeSuffix}`);
   renderParticipants();
   updateAcousticStageVisibility();
+  syncAnnotationTarget();
   postNativeCallState();
 }
+
+function unlockAllAudio() {
+  if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+  for (const entry of peers.values()) {
+    entry.videoEl.muted = false;
+    entry.videoEl.play().catch(() => {});
+  }
+  document.getElementById('audioUnlockBanner')?.classList.add('hidden');
+}
+window.addEventListener('pointerdown', () => {
+  const b = document.getElementById('audioUnlockBanner');
+  if (b && !b.classList.contains('hidden')) unlockAllAudio();
+}, { passive: true });
 
 function toggleMic() { micMuted = !micMuted; pttActive = false; applyLocalMediaState(); syncMyStatus({ micMuted }); }
 
@@ -1453,6 +1466,7 @@ function toggleTileExpand(tileId) {
   grid.querySelectorAll('.tile').forEach(t => t.classList.remove('is-focused'));
   if (already) grid.classList.remove('focused');
   else { tile.classList.add('is-focused'); grid.classList.add('focused'); }
+  setTimeout(resizeCanvas, 60);
 }
 
 function toggleFullscreen() {
@@ -1482,6 +1496,7 @@ function stopScreenShare() {
   }
   document.getElementById('scrBtn').classList.remove('active');
   document.getElementById('selfSharePill').classList.add('hidden');
+  document.getElementById('localTile').classList.remove('is-screen');
   syncMyStatus({ sharingScreen: false });
   const lv = document.getElementById('localVideo');
   if (localStream) {
@@ -1493,6 +1508,7 @@ function stopScreenShare() {
     }
   } else lv.srcObject = null;
   applyLocalMediaState();
+  syncAnnotationTarget();
 }
 
 async function startScreenShare(surface) {
@@ -1507,6 +1523,7 @@ async function startScreenShare(surface) {
     const lv = document.getElementById('localVideo');
     lv.srcObject = scr; lv.classList.remove('mirrored');
     document.getElementById('localTile').classList.remove('cam-off');
+    document.getElementById('localTile').classList.add('is-screen');
     document.getElementById('scrBtn').classList.add('active');
     document.getElementById('selfSharePill').classList.remove('hidden');
     syncMyStatus({ sharingScreen: true });
@@ -1514,6 +1531,7 @@ async function startScreenShare(surface) {
       const s = entry.pc.getSenders().find(x => x.track && x.track.kind === 'video');
       if (s) s.replaceTrack(track);
     }
+    syncAnnotationTarget();
     track.onended = () => stopScreenShare();
   } catch (_) {}
 }
@@ -1521,16 +1539,63 @@ async function startScreenShare(surface) {
 const canvas = document.getElementById('annotateCanvas');
 const ctx = canvas.getContext('2d');
 let drawMode = false, isDrawing = false, drawColor = '#ef4444', lastPt = null, renderedStrokeCount = 0;
+let latestStrokes = [];
+
+function getSharedScreenTile() {
+  if (screenStream) return document.getElementById('localTile');
+  for (const p of latestPeers) {
+    if (p.peerId !== myPeerId && p.sharingScreen) {
+      const entry = peers.get(p.peerId);
+      if (entry && entry.tileEl) return entry.tileEl;
+    }
+  }
+  return null;
+}
+
+function redrawAllStrokes() {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  for (const s of latestStrokes) drawSegment(s);
+}
+
+function syncAnnotationTarget() {
+  const target = getSharedScreenTile();
+  const drawBtn = document.getElementById('drawBtn');
+  if (drawBtn) drawBtn.style.opacity = target ? '' : '0.38';
+  if (!target) {
+    if (drawMode) {
+      drawMode = false;
+      canvas.classList.remove('drawing');
+      document.getElementById('drawBar').classList.add('hidden');
+      if (drawBtn) drawBtn.classList.remove('active');
+    }
+    canvas.style.display = 'none';
+    return;
+  }
+  canvas.style.display = 'block';
+  if (canvas.parentElement !== target) {
+    target.appendChild(canvas);
+  }
+  resizeCanvas();
+  redrawAllStrokes();
+}
 
 function resizeCanvas() {
   const rect = canvas.getBoundingClientRect();
-  canvas.width = Math.max(1, rect.width); canvas.height = Math.max(1, rect.height);
+  if (rect.width < 2 || rect.height < 2) return;
+  canvas.width = Math.max(1, Math.round(rect.width));
+  canvas.height = Math.max(1, Math.round(rect.height));
+  redrawAllStrokes();
 }
 window.addEventListener('resize', resizeCanvas);
-setTimeout(resizeCanvas, 200);
+setTimeout(syncAnnotationTarget, 200);
 
 function toggleDraw() {
-  drawMode = !drawMode; resizeCanvas();
+  if (!getSharedScreenTile()) {
+    showToast('Рисовать можно только поверх расшаренного экрана');
+    return;
+  }
+  drawMode = !drawMode;
+  syncAnnotationTarget();
   canvas.classList.toggle('drawing', drawMode);
   document.getElementById('drawBar').classList.toggle('hidden', !drawMode);
   document.getElementById('drawBtn').classList.toggle('active', drawMode);
@@ -1703,10 +1768,13 @@ async function pollLoop() {
           }
         }
         const strokes = data.strokes || [];
+        latestStrokes = strokes;
         if (strokes.length === 0 && renderedStrokeCount > 0) { ctx.clearRect(0, 0, canvas.width, canvas.height); renderedStrokeCount = 0; }
         else if (strokes.length > renderedStrokeCount) {
-          if (canvas.width < 10) resizeCanvas();
-          for (let i = renderedStrokeCount; i < strokes.length; i++) drawSegment(strokes[i]);
+          syncAnnotationTarget();
+          if (getSharedScreenTile()) {
+            for (let i = renderedStrokeCount; i < strokes.length; i++) drawSegment(strokes[i]);
+          }
           renderedStrokeCount = strokes.length;
         }
       }
@@ -1757,17 +1825,7 @@ function attachRemoteAnalyser(entry, stream) {
     analyser.fftSize = 256;
     entry.analyser = analyser;
     entry.audioData = new Uint8Array(analyser.frequencyBinCount);
-    if (typeof ac.createStereoPanner === 'function') {
-      const panner = ac.createStereoPanner();
-      panner.pan.value = 0;
-      src.connect(analyser);
-      analyser.connect(panner);
-      panner.connect(ac.destination);
-      entry.panNode = panner;
-      entry.videoEl.muted = true;
-    } else {
-      src.connect(analyser);
-    }
+    src.connect(analyser);
   } catch (_) {}
 }
 
