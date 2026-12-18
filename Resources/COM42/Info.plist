@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>en</string>
+	<key>CFBundleDisplayName</key>
+	<string>COM42</string>
+	<key>CFBundleExecutable</key>
+	<string>COM42</string>
+	<key>CFBundleIconFile</key>
+	<string>AppIcon</string>
+	<key>CFBundleIdentifier</key>
+	<string>com.sfzorin.com42</string>
+	<key>CFBundleName</key>
+	<string>COM42</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>1.0</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>COM42 Invite Link</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>com42</string>
+			</array>
+		</dict>
+	</array>
+	<key>CFBundleVersion</key>
+	<string>2</string>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.social-networking</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>14.0</string>
+	<key>NSCameraUsageDescription</key>
+	<string>COM42 uses the camera for video calls.</string>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<key>NSHumanReadableCopyright</key>
+	<string>© 2026 UAB DANNIE LT</string>
+	<key>NSContactsUsageDescription</key>
+	<string>COM42 использует контакты для быстрого старта звонков и чатов.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>COM42 uses the microphone for audio and video calls.</string>
+</dict>
+</plist>
