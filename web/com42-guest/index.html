@@ -495,6 +495,7 @@ let iceConfig = {
 };
 let myName = 'Гость';
 let localStream = null;
+let screenStream = null;
 let facingMode = 'user';
 let joined = false;
 let pollTimer = null;
@@ -815,7 +816,32 @@ function toggleFullscreen() {
   }
 }
 
-function openSharePicker() { document.getElementById('shareModal').classList.remove('hidden'); }
+function openSharePicker() {
+  if (screenStream) { stopScreenShare(); return; }
+  document.getElementById('shareModal').classList.remove('hidden');
+}
+
+function stopScreenShare() {
+  if (screenStream) {
+    screenStream.getTracks().forEach(t => { t.onended = null; t.stop(); });
+    screenStream = null;
+  }
+  const btn = document.getElementById('scrBtn');
+  btn.classList.remove('active');
+  btn.querySelector('span').textContent = 'Экран';
+  const lv = document.getElementById('localVideo');
+  if (localStream) {
+    const cam = localStream.getVideoTracks()[0];
+    lv.srcObject = localStream;
+    lv.classList.toggle('mirrored', facingMode === 'user');
+    for (const entry of peers.values()) {
+      const s = entry.pc.getSenders().find(x => x.track && x.track.kind === 'video');
+      if (s && cam) s.replaceTrack(cam);
+    }
+  } else {
+    lv.srcObject = null;
+  }
+}
 
 async function startScreenShare(surface) {
   document.getElementById('shareModal').classList.add('hidden');
@@ -825,26 +851,19 @@ async function startScreenShare(surface) {
   }
   try {
     const scr = await navigator.mediaDevices.getDisplayMedia({ video: { displaySurface: surface }, audio: surface === 'browser' });
+    screenStream = scr;
     const track = scr.getVideoTracks()[0];
     const lv = document.getElementById('localVideo');
     lv.srcObject = scr;
     lv.classList.remove('mirrored');
-    document.getElementById('scrBtn').classList.add('active');
+    const btn = document.getElementById('scrBtn');
+    btn.classList.add('active');
+    btn.querySelector('span').textContent = 'Стоп экран';
     for (const entry of peers.values()) {
       const s = entry.pc.getSenders().find(x => x.track && x.track.kind === 'video');
       if (s) s.replaceTrack(track);
     }
-    track.onended = () => {
-      document.getElementById('scrBtn').classList.remove('active');
-      if (!localStream) return;
-      const cam = localStream.getVideoTracks()[0];
-      lv.srcObject = localStream;
-      lv.classList.toggle('mirrored', facingMode === 'user');
-      for (const entry of peers.values()) {
-        const s = entry.pc.getSenders().find(x => x.track && x.track.kind === 'video');
-        if (s && cam) s.replaceTrack(cam);
-      }
-    };
+    track.onended = () => stopScreenShare();
   } catch (_) {}
 }
 
@@ -952,6 +971,7 @@ function finishCleanup(showEnded) {
   for (const entry of peers.values()) { entry.pc.close(); entry.tileEl.remove(); }
   peers.clear();
   updateGridMode();
+  if (screenStream) { screenStream.getTracks().forEach(t => { t.onended = null; t.stop(); }); screenStream = null; }
   if (localStream) { localStream.getTracks().forEach(t => t.stop()); localStream = null; }
   if (showEnded) document.getElementById('endedModal').classList.remove('hidden');
   else document.getElementById('lobby').classList.remove('hidden');
