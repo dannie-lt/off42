@@ -37,6 +37,10 @@ let palette: [String: (top: NSColor, bottom: NSColor)] = [
     "PPT42": (rgb(0xFFB547), rgb(0xE5671A)),
     "SCN42": (rgb(0x3FD8E0), rgb(0x0B8FA6)),
     "LBL42": (rgb(0xFF9470), rgb(0xF2603A)),
+    "EML42": (rgb(0x38BDF8), rgb(0x1D4ED8)),
+    "COM42": (rgb(0x818CF8), rgb(0x4338CA)),
+    "CAL42": (rgb(0xFB7185), rgb(0xE11D48)),
+    "NOT42": (rgb(0xFCD34D), rgb(0xD97706)),
 ]
 
 /// The OFF42 group mark: six lever-arch files, four and two, on a shelf board running off both edges, on ivory
@@ -348,6 +352,89 @@ func drawGlyph(small: Bool) {
                 // The peeled corner: the label's back curls up showing the liner colour.
                 fill(path("M80 61 L80 68 C80 71.3 77.3 74 74 74 L67 74 C71 70 75 66 80 61 Z"), rgb(0xFFD2C2))
                 stroke(path("M80 61 C75 66 71 70 67 74"), coral.withAlphaComponent(0.6), 1)
+            }
+        }
+
+    case "EML42":
+        // A crisp tilted envelope with a folded flap and a subtle blue wax/accent badge.
+        rotated(-5, 50, 52) {
+            let env = rr(15, 24, 70, 52, 7)
+            lifted(env, white)
+            if !small {
+                clipped(env) {
+                    fill(path("M15 24 L50 53 L85 24 Z"), rgb(0xEBF3FF))
+                    stroke(path("M15 24 L50 53 L85 24"), rgb(0x2563EB).withAlphaComponent(0.35), 2.4)
+                    stroke(path("M17 74 L40 50"), rgb(0xCBD5E1), 1.6)
+                    stroke(path("M83 74 L60 50"), rgb(0xCBD5E1), 1.6)
+                }
+            } else {
+                stroke(path("M18 28 L50 54 L82 28"), rgb(0x1D4ED8), 5)
+            }
+        }
+        if !small {
+            withShadow(NSColor.black.withAlphaComponent(0.22), blur: 14, dy: -6) {
+                fill(circle(74, 28, 10), rgb(0x38BDF8))
+            }
+            fill(circle(74, 28, 4.5), white)
+        }
+
+    case "COM42":
+        // Overlapping chat speech bubble and crisp video camera badge.
+        let bubble = rr(14, 18, 56, 44, 12)
+        lifted(bubble, white)
+        fill(path("M24 58 L18 72 L38 61 Z"), white)
+        if !small {
+            for (y, w) in [(31.0, 34.0), (41, 24)] {
+                fill(rr(24, CGFloat(y), CGFloat(w), 4.2, 2.1), rgb(0xC7D2FE))
+            }
+        }
+        let cam = rr(44, 48, 34, 26, 7)
+        withShadow(NSColor.black.withAlphaComponent(0.28), blur: 18, dy: -7) { fill(cam, rgb(0xEEF2FF)) }
+        fill(path("M77 56 L89 49 L89 73 L77 66 Z"), rgb(0xEEF2FF))
+        if !small {
+            fill(circle(55, 61, 5), rgb(0x4F46E5))
+        }
+
+    case "CAL42":
+        // Crisp desk calendar with crimson header band, binding rings, and date grid.
+        rotated(-4, 50, 52) {
+            let page = rr(17, 20, 66, 64, 9)
+            lifted(page, white)
+            clipped(page) {
+                fill(rr(17, 20, 66, 20, 0), rgb(0xE11D48))
+            }
+            if !small {
+                fill(rr(29, 13, 6.5, 14, 3.2), rgb(0xFFE4E6))
+                fill(rr(64.5, 13, 6.5, 14, 3.2), rgb(0xFFE4E6))
+                for row in 0..<3 {
+                    for col in 0..<4 {
+                        let isToday = (row == 1 && col == 2)
+                        fill(rr(25 + CGFloat(col) * 13, 47 + CGFloat(row) * 11, 8.5, 6.5, 2),
+                             isToday ? rgb(0xE11D48) : rgb(0xE2E8F0))
+                    }
+                }
+            } else {
+                fill(rr(28, 48, 44, 22, 4), rgb(0xE11D48))
+            }
+        }
+
+    case "NOT42":
+        // Warm ruled notepad sheet with amber header and bookmark ribbon.
+        rotated(-5, 50, 50) {
+            let pad = rr(20, 14, 60, 72, 7)
+            lifted(pad, white)
+            clipped(pad) {
+                fill(rr(20, 14, 60, 15, 0), rgb(0xFEF3C7))
+            }
+            if !small {
+                fill(path("M63 14 L73 14 L73 36 L68 31 L63 36 Z"), rgb(0xF59E0B))
+                for (y, w) in [(39.0, 40.0), (49, 36), (59, 42), (69, 28)] {
+                    fill(rr(29, CGFloat(y), CGFloat(w), 3.6, 1.8), rgb(0xE5E7EB))
+                }
+                fill(rr(29, 38, 6, 6, 1.8), rgb(0xF59E0B))
+            } else {
+                fill(rr(29, 38, 42, 6, 3), rgb(0xD97706))
+                fill(rr(29, 52, 32, 6, 3), rgb(0xD97706).withAlphaComponent(0.6))
             }
         }
 

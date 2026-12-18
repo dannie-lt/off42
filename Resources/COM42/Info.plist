@@ -8,6 +8,8 @@
 	<string>COM42</string>
 	<key>CFBundleExecutable</key>
 	<string>COM42</string>
+	<key>CFBundleIconFile</key>
+	<string>AppIcon</string>
 	<key>CFBundleIdentifier</key>
 	<string>com.sfzorin.com42</string>
 	<key>CFBundleName</key>
@@ -16,20 +18,6 @@
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
 	<string>1.0</string>
-	<key>CFBundleVersion</key>
-	<string>1</string>
-	<key>LSApplicationCategoryType</key>
-	<string>public.app-category.social-networking</string>
-	<key>LSMinimumSystemVersion</key>
-	<string>14.0</string>
-	<key>NSHighResolutionCapable</key>
-	<true/>
-	<key>NSCameraUsageDescription</key>
-	<string>COM42 uses the camera for video calls.</string>
-	<key>NSMicrophoneUsageDescription</key>
-	<string>COM42 uses the microphone for audio and video calls.</string>
-	<key>NSHumanReadableCopyright</key>
-	<string>© 2026 UAB DANNIE LT</string>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>
@@ -41,5 +29,19 @@
 			</array>
 		</dict>
 	</array>
+	<key>CFBundleVersion</key>
+	<string>1</string>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.social-networking</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>14.0</string>
+	<key>NSCameraUsageDescription</key>
+	<string>COM42 uses the camera for video calls.</string>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<key>NSHumanReadableCopyright</key>
+	<string>© 2026 UAB DANNIE LT</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>COM42 uses the microphone for audio and video calls.</string>
 </dict>
 </plist>
