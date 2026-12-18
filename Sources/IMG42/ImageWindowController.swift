@@ -46,7 +46,7 @@ final class ImageWindowController: NSWindowController, NSWindowDelegate, NSMenuI
     var page = 0
     private var loadToken = 0
     private var cacheGeneration = UUID()
-    var imageSession = UUID()
+    var imageSession = UUID() { didSet { pendingOCR = nil } }
     var searchGeneration = UUID()
     var editGeneration = UUID()
     private var cache: [URL: LoadedImage] = [:]
@@ -63,7 +63,7 @@ final class ImageWindowController: NSWindowController, NSWindowDelegate, NSMenuI
     var base: CGImage? {
         didSet {
             if base !== oldValue {
-                textLines = nil; textLinesFor = nil
+                textLines = nil; textLinesFor = nil; pendingOCR = nil
                 if animationTimer == nil { canvas.liveText.analyze(base) }
             }
         }
@@ -87,8 +87,11 @@ final class ImageWindowController: NSWindowController, NSWindowDelegate, NSMenuI
 
     // Markup strip (see Markup bar in Editing.swift)
     lazy var markupBar = MarkupBar(owner: self)
+    // Cinema-First Seret-style floating frosted glass HUD (PhotoHUD.swift)
+    lazy var photoHUD = PhotoHUDController(owner: self)
 
     // Live Text
+    var pendingOCR: PendingOCR?
     var textLines: [PixelOps.TextLine]?
     var textLinesFor: CGImage?
     var searchIndex = -1
@@ -101,7 +104,7 @@ final class ImageWindowController: NSWindowController, NSWindowDelegate, NSMenuI
 
     init(urls: [URL], start: URL?) {
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 760),
-                              styleMask: [.titled, .closable, .miniaturizable, .resizable],
+                              styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                               backing: .buffered, defer: false)
         window.minSize = NSSize(width: 640, height: 420)
         window.toolbarStyle = .unified
@@ -187,7 +190,7 @@ final class ImageWindowController: NSWindowController, NSWindowDelegate, NSMenuI
             self.updateSubtitle()
         }
         statusBar.zoom.onFit = { [weak self] in self?.zoomToFitAction(nil) }
-        statusBar.isHidden = UserDefaults.standard.object(forKey: "img.statusBar") as? Bool == false
+        statusBar.isHidden = UserDefaults.standard.object(forKey: "img.statusBar") as? Bool != true
         straightenRuler.isHidden = true
         straightenRuler.onCommit = { [weak self] a in self?.straighten(by: a) }
         let stack = NSStackView(views: [banner, canvas, straightenRuler, filmstrip, statusBar])
@@ -212,6 +215,7 @@ final class ImageWindowController: NSWindowController, NSWindowDelegate, NSMenuI
             messageLabel.widthAnchor.constraint(lessThanOrEqualToConstant: 460),
             root.widthAnchor.constraint(greaterThanOrEqualToConstant: 400), root.heightAnchor.constraint(greaterThanOrEqualToConstant: 300),
         ])
+        photoHUD.install(in: root)
         main.view = root
 
         adjustPanel.onBeginChange = { [weak self] in self?.beginAdjusting() }
@@ -544,6 +548,7 @@ final class ImageWindowController: NSWindowController, NSWindowDelegate, NSMenuI
         stateValue.isHidden = state.isEmpty
         statusBar.zoom.isHidden = l.error != nil
         statusBar.zoom.setZoom(canvas.magnification)
+        photoHUD.syncState()
         window?.subtitle = ""
         window?.isDocumentEdited = isDirty
         _ = url
@@ -800,7 +805,7 @@ final class ImageWindowController: NSWindowController, NSWindowDelegate, NSMenuI
     }
 
     static var savedPanels: Panels {
-        Panels(rawValue: defaults.object(forKey: "panels") as? Int ?? Panels.toolbar.rawValue)
+        Panels(rawValue: defaults.object(forKey: "panels") as? Int ?? 0)
     }
 
     func rememberPanels() {
@@ -814,9 +819,16 @@ final class ImageWindowController: NSWindowController, NSWindowDelegate, NSMenuI
         if p.contains(.info) { toggleInspector(infoPanel, forceShow: true, remember: false) }
         else if p.contains(.adjust) { toggleInspector(adjustPanel, forceShow: true, remember: false) }
         else if !inspectorItem.isCollapsed { inspectorItem.isCollapsed = true }
-        if window?.styleMask.contains(.fullScreen) != true { window?.toolbar?.isVisible = p.contains(.toolbar) }
+        if window?.styleMask.contains(.fullScreen) != true {
+            let showToolbar = p.contains(.toolbar)
+            window?.toolbar?.isVisible = showToolbar
+            let pureCinema = p.isEmpty
+            window?.titlebarAppearsTransparent = pureCinema
+            window?.titleVisibility = pureCinema ? .hidden : .visible
+        }
         if !filmstrip.isHidden { DispatchQueue.main.async { self.filmstrip.current = self.index } }
         if remember { rememberPanels() }
+        photoHUD.syncState()
     }
 
     /// Hides every bar and panel so only the image is left; again brings them back.
