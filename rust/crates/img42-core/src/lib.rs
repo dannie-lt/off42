@@ -8,6 +8,7 @@ mod photo_tools;
 pub use photo_tools::{photo_metadata, strip_location, PhotoMetadata};
 pub mod provenance;
 pub use provenance::{carry_provenance, provenance, remove_metadata, MetadataRemoval, Provenance, ProvenanceAction, ProvenanceField, SignatureStatus, Verdict, VerdictSource};
+pub mod media;
 use image::{ImageFormat, ImageReader, Limits};
 use std::{
     fmt,
