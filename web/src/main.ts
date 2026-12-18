@@ -13,6 +13,7 @@ import { setupSlideThemes, viewPresentation } from './apps/presentations';
 import { docTemplates, setupTemplates, sheetTemplates } from './apps/templates';
 import { viewSpreadsheet } from './apps/spreadsheets';
 import { buildScans } from './apps/scans';
+import { buildCalendar, buildCom, buildMail, buildNotes } from './apps/suite-web-apps';
 import { type Progress, startEngine } from './engine';
 import { chooseLanguage, loadLanguage, t, translatePage } from './i18n';
 import { placeIcons } from './icons';
@@ -198,6 +199,10 @@ async function start() {
   setupDrawer();
   ['about', 'stats', 'confirm'].forEach((id) => setupDialog($<HTMLDialogElement>(id)));
   setupDrop(buildScans());
+  buildMail();
+  buildCom();
+  buildCalendar();
+  buildNotes();
   setupKeys();
   window.addEventListener('popstate', route);
   route();

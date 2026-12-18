@@ -1226,5 +1226,13 @@
   "prov.r.assertionModified": "Asercję {label} zmieniono po podpisaniu",
   "prov.r.sigAlg": "Nieobsługiwany algorytm podpisu {alg}",
   "prov.r.hashAlg": "Nieobsługiwany algorytm skrótu {alg}",
-  "prov.r.binding": "Ten czytnik nie sprawdza powiązania zawartości {name}"
+  "prov.r.binding": "Ten czytnik nie sprawdza powiązania zawartości {name}",
+  "nav.mail": "Mail",
+  "nav.com": "Messenger & Calls",
+  "nav.calendar": "Calendar",
+  "nav.notes": "Notes",
+  "landing.mail": "Open, read, search and compose RFC 5322 .eml emails locally in your browser.",
+  "landing.com": "Instant browser voice and video calls with acoustic stage, screen sharing and rooms on com.off42.cc.",
+  "landing.calendar": "Manage schedules, import and export .ics calendars, and attach 1-click COM42 call links.",
+  "landing.notes": "Local-first Markdown notes with #tags, [[wiki-links]], checklists and instant search."
 }

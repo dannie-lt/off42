@@ -1226,5 +1226,13 @@
   "prov.r.assertionModified": "The assertion {label} was modified after signing",
   "prov.r.sigAlg": "Unsupported signature algorithm {alg}",
   "prov.r.hashAlg": "Unsupported hash algorithm {alg}",
-  "prov.r.binding": "Content binding {name} is not checked by this reader"
+  "prov.r.binding": "Content binding {name} is not checked by this reader",
+  "nav.mail": "Mail",
+  "nav.com": "Messenger & Calls",
+  "nav.calendar": "Calendar",
+  "nav.notes": "Notes",
+  "landing.mail": "Open, read, search and compose RFC 5322 .eml emails locally in your browser.",
+  "landing.com": "Instant browser voice and video calls with acoustic stage, screen sharing and rooms on com.off42.cc.",
+  "landing.calendar": "Manage schedules, import and export .ics calendars, and attach 1-click COM42 call links.",
+  "landing.notes": "Local-first Markdown notes with #tags, [[wiki-links]], checklists and instant search."
 }

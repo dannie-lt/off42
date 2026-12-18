@@ -1226,5 +1226,13 @@
   "prov.r.assertionModified": "การยืนยัน {label} ถูกแก้ไขหลังลงนาม",
   "prov.r.sigAlg": "ไม่รองรับอัลกอริทึมลายเซ็น {alg}",
   "prov.r.hashAlg": "ไม่รองรับอัลกอริทึมแฮช {alg}",
-  "prov.r.binding": "ตัวอ่านนี้ไม่ตรวจการผูกเนื้อหา {name}"
+  "prov.r.binding": "ตัวอ่านนี้ไม่ตรวจการผูกเนื้อหา {name}",
+  "nav.mail": "Mail",
+  "nav.com": "Messenger & Calls",
+  "nav.calendar": "Calendar",
+  "nav.notes": "Notes",
+  "landing.mail": "Open, read, search and compose RFC 5322 .eml emails locally in your browser.",
+  "landing.com": "Instant browser voice and video calls with acoustic stage, screen sharing and rooms on com.off42.cc.",
+  "landing.calendar": "Manage schedules, import and export .ics calendars, and attach 1-click COM42 call links.",
+  "landing.notes": "Local-first Markdown notes with #tags, [[wiki-links]], checklists and instant search."
 }

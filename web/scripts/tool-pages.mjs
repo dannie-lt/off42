@@ -6,7 +6,8 @@ import { createHash } from 'node:crypto';
 import products from '../src/products.json' with { type: 'json' };
 
 export const toolNames = { documents: 'nav.documents', spreadsheets: 'nav.spreadsheets', presentations: 'nav.presentations',
-  pdf: null, images: 'nav.images', scans: 'nav.scans', lbl42: 'nav.labels' };
+  pdf: null, images: 'nav.images', scans: 'nav.scans', lbl42: 'nav.labels',
+  mail: 'nav.mail', com: 'nav.com', calendar: 'nav.calendar', notes: 'nav.notes' };
 /** Former tool paths: the same page under the old name, with the new page as canonical URL (old links keep working). */
 export const toolAliases = { labels: 'lbl42', signatures: 'pdf' };
 export const toolPath = (lang, tool) => '/app/' + lang + '/' + tool + '/';

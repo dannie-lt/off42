@@ -1226,5 +1226,13 @@
   "prov.r.assertionModified": "断言 {label} 在签名后被修改",
   "prov.r.sigAlg": "不支持的签名算法 {alg}",
   "prov.r.hashAlg": "不支持的哈希算法 {alg}",
-  "prov.r.binding": "此读取器不检查内容绑定 {name}"
+  "prov.r.binding": "此读取器不检查内容绑定 {name}",
+  "nav.mail": "Mail",
+  "nav.com": "Messenger & Calls",
+  "nav.calendar": "Calendar",
+  "nav.notes": "Notes",
+  "landing.mail": "Open, read, search and compose RFC 5322 .eml emails locally in your browser.",
+  "landing.com": "Instant browser voice and video calls with acoustic stage, screen sharing and rooms on com.off42.cc.",
+  "landing.calendar": "Manage schedules, import and export .ics calendars, and attach 1-click COM42 call links.",
+  "landing.notes": "Local-first Markdown notes with #tags, [[wiki-links]], checklists and instant search."
 }

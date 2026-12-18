@@ -1226,5 +1226,13 @@
   "prov.r.assertionModified": "어설션 {label}이(가) 서명 후 수정되었습니다",
   "prov.r.sigAlg": "지원하지 않는 서명 알고리즘 {alg}",
   "prov.r.hashAlg": "지원하지 않는 해시 알고리즘 {alg}",
-  "prov.r.binding": "이 판독기는 콘텐츠 바인딩 {name}을(를) 확인하지 않습니다"
+  "prov.r.binding": "이 판독기는 콘텐츠 바인딩 {name}을(를) 확인하지 않습니다",
+  "nav.mail": "Mail",
+  "nav.com": "Messenger & Calls",
+  "nav.calendar": "Calendar",
+  "nav.notes": "Notes",
+  "landing.mail": "Open, read, search and compose RFC 5322 .eml emails locally in your browser.",
+  "landing.com": "Instant browser voice and video calls with acoustic stage, screen sharing and rooms on com.off42.cc.",
+  "landing.calendar": "Manage schedules, import and export .ics calendars, and attach 1-click COM42 call links.",
+  "landing.notes": "Local-first Markdown notes with #tags, [[wiki-links]], checklists and instant search."
 }

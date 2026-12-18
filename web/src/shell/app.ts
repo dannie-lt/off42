@@ -27,6 +27,10 @@ export const APPS: { id: AppId; logo: string; name: () => string }[] = [
   { id: 'pdf', logo: 'pdf', name: () => 'PDF' },
   { id: 'scans', logo: 'scan', name: () => t('nav.scans') },
   { id: 'lbl42', logo: 'labels', name: () => t('nav.labels') },
+  { id: 'mail', logo: 'mail', name: () => t('nav.mail') },
+  { id: 'com', logo: 'com', name: () => t('nav.com') },
+  { id: 'calendar', logo: 'calendar', name: () => t('nav.calendar') },
+  { id: 'notes', logo: 'notes', name: () => t('nav.notes') },
 ];
 export const appInfo = (id: AppId) => APPS.find((a) => a.id === id)!;
 export const toolSetup: Partial<Record<AppId, () => void>> = {

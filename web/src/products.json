@@ -5,5 +5,9 @@
   "pdf": "PDF42",
   "images": "IMG42",
   "scans": "SCN42",
-  "lbl42": "LBL42"
+  "lbl42": "LBL42",
+  "mail": "EML42",
+  "com": "COM42",
+  "calendar": "CAL42",
+  "notes": "NOT42"
 }

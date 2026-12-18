@@ -20,6 +20,10 @@ pdf42-core = { path = "../../crates/pdf42-core" }
 img42-core = { path = "../../crates/img42-core" }
 label42 = { path = "../../crates/label42" }
 marks42 = { path = "../../crates/marks42" }
+eml42-core = { path = "../../crates/eml42-core" }
+com42-core = { path = "../../crates/com42-core" }
+cal42-core = { path = "../../crates/cal42-core" }
+not42-core = { path = "../../crates/not42-core" }
 suite42-pdf-text = { path = "../../crates/suite42-pdf-text" }
 suite42-app = { path = "../../crates/suite42-app", features = ["slide-pdf", "image-pdf"] }
 image = { version = "0.25", default-features = false, features = ["png"] }

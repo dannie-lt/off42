@@ -26,6 +26,7 @@ macro_rules! out {
 
 mod editor;
 mod ocr;
+mod suite_apps;
 
 const USAGE: &str = "off42 — documents, spreadsheets, presentations, PDF, images, labels and marks
 
@@ -74,6 +75,10 @@ Usage:
   off42 signature NAME OUT [--count N] [--form F] [--pen P] [--ink I] [--seed S]
   off42 stamp list
   off42 stamp TEMPLATE OUT [--ink I] [--set KEY=VALUE]... [--count N] [--seed S]
+  off42 eml read IN.eml [--json] | compose OUT.eml ... | search DIR QUERY
+  off42 com new [--slug NAME] [--audio] [--json] | link SLUG [--audio] | parse URL
+  off42 cal list IN.ics [--json] | new OUT.ics ... | add IN.ics OUT.ics ...
+  off42 not info IN.md [--json] | index DIR [--json] | tasks DIR [--open] | new OUT.md ...
   off42 formats | --help | --version
 
 Families: documents doc42 docx rtf odt html md txt; sheets xls42 xlsx xls ods csv (xls and xls42 read-only);
@@ -111,6 +116,10 @@ fn run(args: &[String]) -> Result<()> {
             Ok(())
         }
         ["new" | "field" | "edit", ..] => editor::run(&a),
+        ["eml", rest @ ..] => suite_apps::run_eml(rest),
+        ["com", rest @ ..] => suite_apps::run_com(rest),
+        ["cal", rest @ ..] => suite_apps::run_cal(rest),
+        ["not", rest @ ..] => suite_apps::run_not(rest),
         ["convert", input, output] => convert(Path::new(input), Path::new(output)),
         ["markup", "edit", input, output] => markup_edit(Path::new(input), Path::new(output)),
         ["markup", input] => markup_blocks(Path::new(input)),

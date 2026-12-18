@@ -1226,5 +1226,13 @@
   "prov.r.assertionModified": "Xác nhận {label} đã bị sửa sau khi ký",
   "prov.r.sigAlg": "Thuật toán chữ ký không được hỗ trợ: {alg}",
   "prov.r.hashAlg": "Thuật toán băm không được hỗ trợ: {alg}",
-  "prov.r.binding": "Trình đọc này không kiểm tra liên kết nội dung {name}"
+  "prov.r.binding": "Trình đọc này không kiểm tra liên kết nội dung {name}",
+  "nav.mail": "Mail",
+  "nav.com": "Messenger & Calls",
+  "nav.calendar": "Calendar",
+  "nav.notes": "Notes",
+  "landing.mail": "Open, read, search and compose RFC 5322 .eml emails locally in your browser.",
+  "landing.com": "Instant browser voice and video calls with acoustic stage, screen sharing and rooms on com.off42.cc.",
+  "landing.calendar": "Manage schedules, import and export .ics calendars, and attach 1-click COM42 call links.",
+  "landing.notes": "Local-first Markdown notes with #tags, [[wiki-links]], checklists and instant search."
 }

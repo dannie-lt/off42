@@ -1226,5 +1226,13 @@
   "prov.r.assertionModified": "La aserción {label} se modificó después de la firma",
   "prov.r.sigAlg": "Algoritmo de firma no admitido: {alg}",
   "prov.r.hashAlg": "Algoritmo de hash no admitido: {alg}",
-  "prov.r.binding": "Este lector no comprueba el vínculo de contenido {name}"
+  "prov.r.binding": "Este lector no comprueba el vínculo de contenido {name}",
+  "nav.mail": "Mail",
+  "nav.com": "Messenger & Calls",
+  "nav.calendar": "Calendar",
+  "nav.notes": "Notes",
+  "landing.mail": "Open, read, search and compose RFC 5322 .eml emails locally in your browser.",
+  "landing.com": "Instant browser voice and video calls with acoustic stage, screen sharing and rooms on com.off42.cc.",
+  "landing.calendar": "Manage schedules, import and export .ics calendars, and attach 1-click COM42 call links.",
+  "landing.notes": "Local-first Markdown notes with #tags, [[wiki-links]], checklists and instant search."
 }

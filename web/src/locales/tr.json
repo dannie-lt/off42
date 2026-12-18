@@ -1226,5 +1226,13 @@
   "prov.r.assertionModified": "{label} iddiası imzadan sonra değiştirilmiş",
   "prov.r.sigAlg": "Desteklenmeyen imza algoritması {alg}",
   "prov.r.hashAlg": "Desteklenmeyen karma algoritması {alg}",
-  "prov.r.binding": "{name} içerik bağlaması bu okuyucu tarafından denetlenmiyor"
+  "prov.r.binding": "{name} içerik bağlaması bu okuyucu tarafından denetlenmiyor",
+  "nav.mail": "Mail",
+  "nav.com": "Messenger & Calls",
+  "nav.calendar": "Calendar",
+  "nav.notes": "Notes",
+  "landing.mail": "Open, read, search and compose RFC 5322 .eml emails locally in your browser.",
+  "landing.com": "Instant browser voice and video calls with acoustic stage, screen sharing and rooms on com.off42.cc.",
+  "landing.calendar": "Manage schedules, import and export .ics calendars, and attach 1-click COM42 call links.",
+  "landing.notes": "Local-first Markdown notes with #tags, [[wiki-links]], checklists and instant search."
 }

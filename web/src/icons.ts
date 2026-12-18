@@ -39,6 +39,10 @@ const LOGOS: Record<string, string> = {
   pdf: 'pdf42',
   scan: 'scn42',
   labels: 'lbl42',
+  mail: 'eml42',
+  com: 'com42',
+  calendar: 'cal42',
+  notes: 'not42',
 };
 
 export function appLogo(app: string, size = 28): HTMLImageElement {
