@@ -229,6 +229,11 @@ final class ComAppState: ObservableObject {
         if sendCancel, let cid = activeOutgoingCallId, let tid = activeOutgoingTargetId, let slug = inCallRoomSlug {
             ComRelayClient.shared.respondToCall(callId: cid, toUserId: tid, roomSlug: slug, action: "cancel")
         }
+        if let wv = activeCallWebView {
+            wv.evaluateJavaScript("window.com42Leave && window.com42Leave()")
+            wv.stopLoading()
+            wv.loadHTMLString("", baseURL: nil)
+        }
         activeOutgoingCallId = nil
         activeOutgoingTargetId = nil
         inCallRoomSlug = nil
@@ -313,7 +318,7 @@ final class ComAppState: ObservableObject {
     }
 
     func deleteRoom(_ room: ComRoom) {
-        if inCallRoomSlug == room.slug { inCallRoomSlug = nil }
+        if inCallRoomSlug == room.slug { endActiveCall(sendCancel: true) }
         ComStore.shared.rooms.removeAll { $0.id == room.id }
         ComStore.shared.messages.removeAll { $0.roomId == room.id }
         ComStore.shared.save()
@@ -382,6 +387,7 @@ struct CallWebView: NSViewRepresentable {
     func makeNSView(context: Context) -> WKWebView {
         let cfg = WKWebViewConfiguration()
         cfg.mediaTypesRequiringUserActionForPlayback = []
+        cfg.preferences.isElementFullscreenEnabled = true
         cfg.userContentController.add(context.coordinator, name: "com42")
         let wv = WKWebView(frame: .zero, configuration: cfg)
         wv.uiDelegate = context.coordinator
@@ -399,6 +405,16 @@ struct CallWebView: NSViewRepresentable {
         if context.coordinator.loadedURL != url {
             context.coordinator.loadedURL = url
             nsView.load(URLRequest(url: url))
+        }
+    }
+
+    static func dismantleNSView(_ nsView: WKWebView, coordinator: Coordinator) {
+        nsView.stopLoading()
+        nsView.loadHTMLString("", baseURL: nil)
+        nsView.configuration.userContentController.removeScriptMessageHandler(forName: "com42")
+        nsView.uiDelegate = nil
+        if ComAppState.shared.activeCallWebView === nsView {
+            ComAppState.shared.activeCallWebView = nil
         }
     }
 }
@@ -788,8 +804,7 @@ struct ComRootView: View {
             Section {
                 Button {
                     let r = ComStore.shared.createQuickMeeting()
-                    state.selectedRoomId = r.id
-                    state.inCallRoomSlug = r.slug
+                    state.startCall(in: r, audioOnly: false)
                     state.copyInvite(for: r)
                 } label: {
                     Label("Создать звонок по ссылке", systemImage: "video.fill")
@@ -1114,8 +1129,7 @@ struct ComRootView: View {
                 HStack(spacing: 10) {
                     Button {
                         let r = ComStore.shared.createQuickMeeting()
-                        state.selectedRoomId = r.id
-                        state.inCallRoomSlug = r.slug
+                        state.startCall(in: r, audioOnly: false)
                         state.copyInvite(for: r)
                     } label: {
                         Label("Встреча по ссылке", systemImage: "video.fill").fontWeight(.semibold)
@@ -1218,7 +1232,7 @@ struct ComRootView: View {
                     Text("В этом чате идёт видеозвонок (\(livePeers) участн.)")
                         .font(.system(size: 12.5, weight: .medium))
                     Spacer()
-                    Button("Присоединиться") { state.inCallRoomSlug = room.slug }
+                    Button("Присоединиться") { state.startCall(in: room, audioOnly: false) }
                         .buttonStyle(.borderedProminent)
                         .tint(.green)
                         .controlSize(.small)
@@ -1787,8 +1801,7 @@ private struct NewRoomSheet: View {
                     let clean = title.trimmingCharacters(in: .whitespacesAndNewlines)
                     let slug = ComStore.shared.sanitizeSlug(clean.isEmpty ? "meet-\(Int.random(in: 100...999))" : clean)
                     let r = ComStore.shared.ensureRoom(slug: slug, title: clean.isEmpty ? slug : clean, kind: .meeting, asHost: true)
-                    ComAppState.shared.selectedRoomId = r.id
-                    ComAppState.shared.inCallRoomSlug = r.slug
+                    ComAppState.shared.startCall(in: r, audioOnly: false)
                     ComAppState.shared.copyInvite(for: r)
                     dismiss()
                 }
@@ -1813,8 +1826,8 @@ private struct JoinLinkSheet: View {
                 Button("Подключиться") {
                     if let slug = ComStore.parseInviteSlug(link) {
                         let r = ComStore.shared.ensureRoom(slug: slug, asHost: false)
-                        ComAppState.shared.selectedRoomId = r.id
-                        ComAppState.shared.inCallRoomSlug = r.slug
+                        let audioOnly = link.contains("audioOnly=1")
+                        ComAppState.shared.startCall(in: r, audioOnly: audioOnly)
                     }
                     dismiss()
                 }
@@ -1861,7 +1874,7 @@ private struct ServerSettingsSheet: View {
 
 // MARK: - Window Controller Wrapper
 
-final class ComWindowController: NSWindowController {
+final class ComWindowController: NSWindowController, NSWindowDelegate {
     init() {
         let win = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 1160, height: 760),
@@ -1877,13 +1890,27 @@ final class ComWindowController: NSWindowController {
         win.contentViewController = NSHostingController(rootView: ComRootView())
         win.center()
         super.init(window: win)
+        win.delegate = self
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) not supported") }
 
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        if ComAppState.shared.inCallRoomSlug != nil {
+            ComAppState.shared.endActiveCall(sendCancel: true)
+        }
+        return true
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        if ComAppState.shared.inCallRoomSlug != nil {
+            ComAppState.shared.endActiveCall(sendCancel: true)
+        }
+    }
+
     func joinRoom(slug: String, autoStartCall: Bool = true) {
         let r = ComStore.shared.ensureRoom(slug: slug, asHost: false)
-        ComAppState.shared.selectedRoomId = r.id
-        if autoStartCall { ComAppState.shared.inCallRoomSlug = r.slug }
+        if autoStartCall { ComAppState.shared.startCall(in: r, audioOnly: false) }
+        else { ComAppState.shared.selectedRoomId = r.id }
     }
     @objc func newRoomAction() { ComAppState.shared.showNewRoomSheet = true }
     @objc func joinByLinkAction() { ComAppState.shared.showJoinLinkSheet = true }

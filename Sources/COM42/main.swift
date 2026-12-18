@@ -59,7 +59,23 @@ final class ComAppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if !flag {
+            if mainController == nil { mainController = ComWindowController() }
+            mainController?.showWindow(nil)
+            mainController?.window?.makeKeyAndOrderFront(nil)
+        }
+        return true
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        return true
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
+        if ComAppState.shared.inCallRoomSlug != nil {
+            ComAppState.shared.endActiveCall(sendCancel: true)
+        }
         LocalCallServer.shared.stop()
     }
 
