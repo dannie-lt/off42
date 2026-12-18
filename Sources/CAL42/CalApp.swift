@@ -100,6 +100,7 @@ final class CalStore: ObservableObject {
 
     @Published var events: [CalEvent] = []
     @Published var enabledCalendars: Set<String> = ["Работа", "Встречи", "Личное", "Семья"]
+    @Published var subscribedURLs: [String] = []
     @Published var syncStatus: String = ""
     private let ekStore = EKEventStore()
 
@@ -110,7 +111,30 @@ final class CalStore: ObservableObject {
         return dir.appendingPathComponent("calendar.json")
     }()
 
-    init() { load(); if events.isEmpty { seedWelcome() } }
+    private let subsURL: URL = {
+        let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
+            .appendingPathComponent("CAL42", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir.appendingPathComponent("subscriptions.json")
+    }()
+
+    init() {
+        load()
+        if let sd = try? Data(contentsOf: subsURL),
+           let urls = try? JSONDecoder().decode([String].self, from: sd) {
+            subscribedURLs = urls
+        }
+        if events.isEmpty { seedWelcome() }
+        if !subscribedURLs.isEmpty { refreshSubscriptions() }
+    }
+
+    func saveSubscriptions() {
+        if let d = try? JSONEncoder().encode(subscribedURLs) { try? d.write(to: subsURL, options: .atomic) }
+    }
+
+    func refreshSubscriptions() {
+        for u in subscribedURLs { subscribeICSURL(u, persist: false) }
+    }
     func load() {
         guard let d = try? Data(contentsOf: url), let arr = try? JSONDecoder().decode([CalEvent].self, from: d) else { return }
         events = arr.sorted { $0.startDate < $1.startDate }
@@ -173,10 +197,14 @@ final class CalStore: ObservableObject {
     }
 
     /// Subscribe to a remote public/team `.ics` URL (Google/iCloud/Outlook/Holidays).
-    func subscribeICSURL(_ rawURL: String) {
+    func subscribeICSURL(_ rawURL: String, persist: Bool = true) {
         let normalized = rawURL.trimmingCharacters(in: .whitespacesAndNewlines)
             .replacingOccurrences(of: "webcal://", with: "https://")
         guard let url = URL(string: normalized) else { syncStatus = "Некорректный URL"; return }
+        if persist && !subscribedURLs.contains(normalized) {
+            subscribedURLs.append(normalized)
+            saveSubscriptions()
+        }
         syncStatus = "Загрузка .ics…"
         Task {
             do {
@@ -392,11 +420,20 @@ struct CalRootView: View {
                 .frame(width: 180)
             }
             ToolbarItemGroup(placement: .primaryAction) {
-                Button { createNewEvent(on: selectedDay, hour: 10) } label: { Label("Новое событие", systemImage: "plus") }
-                    .keyboardShortcut("n", modifiers: .command)
-                Button { importICS() } label: { Label("Импорт .ics", systemImage: "square.and.arrow.down") }
-                Button { exportICS() } label: { Label("Экспорт .ics", systemImage: "square.and.arrow.up") }
-                Button { showInspector.toggle() } label: { Label("Инспектор", systemImage: "sidebar.right") }
+                OFF42ToolbarIconButton(glyph: .plus, helpText: "Новое событие (⌘N)") {
+                    createNewEvent(on: selectedDay, hour: 10)
+                }
+                .keyboardShortcut("n", modifiers: .command)
+                OFF42ToolbarIconButton(glyph: .globe, helpText: "Подписаться на внешний календарь (.ics / webcal)") {
+                    showSubscribeSheet = true
+                }
+                OFF42ToolbarIconButton(glyph: .refresh, helpText: "Синхронизировать внешние календари") {
+                    store.refreshSubscriptions()
+                    store.syncMacOSCalendars()
+                }
+                OFF42ToolbarIconButton(glyph: .importDoc, helpText: "Импорт .ics") { importICS() }
+                OFF42ToolbarIconButton(glyph: .exportDoc, helpText: "Экспорт .ics") { exportICS() }
+                OFF42ToolbarIconButton(glyph: .sidebarRight, helpText: "Инспектор") { showInspector.toggle() }
             }
         }
         .sheet(isPresented: $showSubscribeSheet) {

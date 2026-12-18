@@ -282,13 +282,11 @@ struct NotRootView: View {
                 .frame(width: 240)
             }
             ToolbarItemGroup(placement: .primaryAction) {
-                Button {
+                OFF42ToolbarIconButton(glyph: .compose, helpText: "Новая заметка (⌘N)") {
                     let n = store.createNote()
                     selectedNoteURL = n.url
                     editingText = n.body
                     viewStyle = .workspace
-                } label: {
-                    Label("Новая заметка", systemImage: "square.and.pencil")
                 }
                 .keyboardShortcut("n", modifiers: .command)
             }

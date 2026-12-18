@@ -183,7 +183,7 @@ final class OFF42AccountStore: ObservableObject {
                 switch st {
                 case .ready:
                     if let port = listener.port?.rawValue {
-                        let redirectURI = "http://127.0.0.1:\(port)/callback"
+                        let redirectURI = "http://localhost:\(port)/callback"
                         self.pendingRedirectURI = redirectURI
                         var comps = URLComponents(string: "\(self.oidcIssuer)/protocol/openid-connect/auth")!
                         var items = [
@@ -228,9 +228,24 @@ final class OFF42AccountStore: ObservableObject {
                     let code = comps?.queryItems?.first(where: { $0.name == "code" })?.value
                     let retState = comps?.queryItems?.first(where: { $0.name == "state" })?.value
 
-                    let html = "<html><body style='font-family:-apple-system;text-align:center;padding:48px;background:#141416;color:#f2f2f5'><h2>Вход выполнен</h2><p>Можете вернуться в приложение OFF42.</p></body></html>"
-                    let resp = "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nConnection: close\r\n\r\n\(html)"
+                    let html = """
+                    <!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+                    <title>Вход выполнен · OFF42</title>
+                    <style>
+                    *{box-sizing:border-box}body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#f3f5f7;color:#18212e;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Inter,sans-serif;padding:24px}
+                    .card{background:#fff;border:1px solid #e1e6ec;border-radius:16px;padding:36px 32px;max-width:400px;width:100%;text-align:center;box-shadow:0 8px 28px rgba(16,24,40,.06)}
+                    .icon{width:48px;height:48px;border-radius:999px;background:#e6f6ec;color:#166534;display:inline-flex;align-items:center;justify-content:center;margin-bottom:16px}
+                    h1{margin:0 0 8px;font-size:21px;font-weight:700;letter-spacing:-.02em}
+                    p{margin:0;font-size:14px;line-height:1.5;color:#526071}
+                    </style></head><body><main class="card">
+                    <div class="icon" aria-hidden="true"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></div>
+                    <h1>Вход выполнен</h1>
+                    <p>Вы вошли в OFF42. Можете закрыть эту вкладку и вернуться в приложение.</p>
+                    </main><script>try{history.replaceState(null,'','/callback')}catch(e){}</script></body></html>
+                    """
+                    let resp = "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n\(html)"
                     conn.send(content: resp.data(using: .utf8), completion: .contentProcessed { _ in })
+                    DispatchQueue.main.async { NSApp.activate(ignoringOtherApps: true) }
 
                     self.loginTimeoutWork?.cancel()
                     self.loginTimeoutWork = nil
@@ -717,5 +732,108 @@ struct OFF42AccountSidebarFooter: View {
         }
         .buttonStyle(.plain)
         .sheet(isPresented: $showSheet) { OFF42AccountSheet() }
+    }
+}
+
+// MARK: - Unified OFF42 Thin Vector Toolbar Icons (24×24 grid, 1.6pt round stroke)
+
+enum OFF42Glyph {
+    case compose, refresh, reply, forward, archive, trash, plus, importDoc, exportDoc, sidebarRight, globe
+}
+
+struct OFF42ThinIcon: View {
+    let glyph: OFF42Glyph
+    var size: CGFloat = 16.5
+
+    var body: some View {
+        Canvas { ctx, sz in
+            let s = min(sz.width, sz.height) / 24.0
+            var t = CGAffineTransform(scaleX: s, y: s)
+            let p = CGMutablePath()
+            switch glyph {
+            case .compose:
+                p.move(to: CGPoint(x: 11, y: 4.5)); p.addLine(to: CGPoint(x: 5.5, y: 4.5))
+                p.addQuadCurve(to: CGPoint(x: 4, y: 6), control: CGPoint(x: 4, y: 4.5))
+                p.addLine(to: CGPoint(x: 4, y: 18.5))
+                p.addQuadCurve(to: CGPoint(x: 5.5, y: 20), control: CGPoint(x: 4, y: 20))
+                p.addLine(to: CGPoint(x: 18, y: 20))
+                p.addQuadCurve(to: CGPoint(x: 19.5, y: 18.5), control: CGPoint(x: 19.5, y: 20))
+                p.addLine(to: CGPoint(x: 19.5, y: 13))
+                p.move(to: CGPoint(x: 16.5, y: 3.8)); p.addLine(to: CGPoint(x: 20.2, y: 7.5))
+                p.addLine(to: CGPoint(x: 11.5, y: 16.2)); p.addLine(to: CGPoint(x: 8, y: 16.5))
+                p.addLine(to: CGPoint(x: 8.3, y: 13)); p.closeSubpath()
+            case .refresh:
+                p.addArc(center: CGPoint(x: 12, y: 12), radius: 7.2, startAngle: -.pi * 0.2, endAngle: .pi * 1.45, clockwise: false)
+                p.move(to: CGPoint(x: 19.2, y: 5.5)); p.addLine(to: CGPoint(x: 19.2, y: 10)); p.addLine(to: CGPoint(x: 14.8, y: 10))
+            case .reply:
+                p.move(to: CGPoint(x: 9, y: 7)); p.addLine(to: CGPoint(x: 4, y: 11.5)); p.addLine(to: CGPoint(x: 9, y: 16))
+                p.move(to: CGPoint(x: 4.5, y: 11.5)); p.addLine(to: CGPoint(x: 14.5, y: 11.5))
+                p.addQuadCurve(to: CGPoint(x: 20, y: 17.5), control: CGPoint(x: 20, y: 11.5))
+            case .forward:
+                p.move(to: CGPoint(x: 15, y: 7)); p.addLine(to: CGPoint(x: 20, y: 11.5)); p.addLine(to: CGPoint(x: 15, y: 16))
+                p.move(to: CGPoint(x: 19.5, y: 11.5)); p.addLine(to: CGPoint(x: 9.5, y: 11.5))
+                p.addQuadCurve(to: CGPoint(x: 4, y: 17.5), control: CGPoint(x: 4, y: 11.5))
+            case .archive:
+                p.addRoundedRect(in: CGRect(x: 3.5, y: 4.5, width: 17, height: 4), cornerWidth: 1.2, cornerHeight: 1.2)
+                p.move(to: CGPoint(x: 5, y: 8.5)); p.addLine(to: CGPoint(x: 5, y: 18.5))
+                p.addQuadCurve(to: CGPoint(x: 6.5, y: 20), control: CGPoint(x: 5, y: 20))
+                p.addLine(to: CGPoint(x: 17.5, y: 20))
+                p.addQuadCurve(to: CGPoint(x: 19, y: 18.5), control: CGPoint(x: 19, y: 20))
+                p.addLine(to: CGPoint(x: 19, y: 8.5))
+                p.move(to: CGPoint(x: 9.5, y: 13)); p.addLine(to: CGPoint(x: 14.5, y: 13))
+            case .trash:
+                p.move(to: CGPoint(x: 4.5, y: 6.5)); p.addLine(to: CGPoint(x: 19.5, y: 6.5))
+                p.move(to: CGPoint(x: 9.5, y: 6.5)); p.addLine(to: CGPoint(x: 9.5, y: 4.2)); p.addLine(to: CGPoint(x: 14.5, y: 4.2)); p.addLine(to: CGPoint(x: 14.5, y: 6.5))
+                p.move(to: CGPoint(x: 6.5, y: 6.5)); p.addLine(to: CGPoint(x: 7.4, y: 19.5)); p.addLine(to: CGPoint(x: 16.6, y: 19.5)); p.addLine(to: CGPoint(x: 17.5, y: 6.5))
+                p.move(to: CGPoint(x: 10.2, y: 10.5)); p.addLine(to: CGPoint(x: 10.2, y: 16))
+                p.move(to: CGPoint(x: 13.8, y: 10.5)); p.addLine(to: CGPoint(x: 13.8, y: 16))
+            case .plus:
+                p.move(to: CGPoint(x: 12, y: 5)); p.addLine(to: CGPoint(x: 12, y: 19))
+                p.move(to: CGPoint(x: 5, y: 12)); p.addLine(to: CGPoint(x: 19, y: 12))
+            case .importDoc:
+                p.move(to: CGPoint(x: 12, y: 4)); p.addLine(to: CGPoint(x: 12, y: 15))
+                p.move(to: CGPoint(x: 8.2, y: 11.2)); p.addLine(to: CGPoint(x: 12, y: 15)); p.addLine(to: CGPoint(x: 15.8, y: 11.2))
+                p.move(to: CGPoint(x: 4.5, y: 16)); p.addLine(to: CGPoint(x: 4.5, y: 19.5)); p.addLine(to: CGPoint(x: 19.5, y: 19.5)); p.addLine(to: CGPoint(x: 19.5, y: 16))
+            case .exportDoc:
+                p.move(to: CGPoint(x: 12, y: 15)); p.addLine(to: CGPoint(x: 12, y: 4))
+                p.move(to: CGPoint(x: 8.2, y: 7.8)); p.addLine(to: CGPoint(x: 12, y: 4)); p.addLine(to: CGPoint(x: 15.8, y: 7.8))
+                p.move(to: CGPoint(x: 4.5, y: 16)); p.addLine(to: CGPoint(x: 4.5, y: 19.5)); p.addLine(to: CGPoint(x: 19.5, y: 19.5)); p.addLine(to: CGPoint(x: 19.5, y: 16))
+            case .sidebarRight:
+                p.addRoundedRect(in: CGRect(x: 3.5, y: 4.5, width: 17, height: 15), cornerWidth: 2.2, cornerHeight: 2.2)
+                p.move(to: CGPoint(x: 15, y: 4.5)); p.addLine(to: CGPoint(x: 15, y: 19.5))
+            case .globe:
+                p.addEllipse(in: CGRect(x: 4, y: 4, width: 16, height: 16))
+                p.move(to: CGPoint(x: 4, y: 12)); p.addLine(to: CGPoint(x: 20, y: 12))
+                p.addEllipse(in: CGRect(x: 8.2, y: 4, width: 7.6, height: 16))
+            }
+            if let scaled = p.copy(using: &t) {
+                ctx.stroke(Path(scaled), with: .foreground, style: StrokeStyle(lineWidth: max(1.35, 1.65 * s), lineCap: .round, lineJoin: .round))
+            }
+        }
+        .frame(width: size, height: size)
+    }
+}
+
+struct OFF42ToolbarIconButton: View {
+    let glyph: OFF42Glyph
+    let helpText: String
+    var tint: Color = .primary
+    var action: () -> Void
+    @State private var hovered = false
+
+    var body: some View {
+        Button(action: action) {
+            OFF42ThinIcon(glyph: glyph)
+                .foregroundStyle(hovered ? tint : tint.opacity(0.82))
+                .frame(width: 30, height: 28)
+                .background(
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .fill(hovered ? Color.primary.opacity(0.08) : Color.clear)
+                )
+                .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .onHover { hovered = $0 }
+        .help(helpText)
     }
 }

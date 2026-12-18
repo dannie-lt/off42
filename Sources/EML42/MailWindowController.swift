@@ -233,19 +233,27 @@ struct MailRootView: View {
         }
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
-                Button { state.composeContext = .init(replyTo: nil, forward: false) } label: {
-                    Label("Написать", systemImage: "square.and.pencil")
+                OFF42ToolbarIconButton(glyph: .compose, helpText: "Написать письмо (⌘N)") {
+                    state.composeContext = .init(replyTo: nil, forward: false)
                 }
                 .keyboardShortcut("n", modifiers: .command)
-                Button { state.syncAll() } label: {
-                    Label("Обновить", systemImage: "arrow.triangle.2.circlepath")
+                OFF42ToolbarIconButton(glyph: .refresh, helpText: "Обновить почту (⌘R)") {
+                    state.syncAll()
                 }
                 .keyboardShortcut("r", modifiers: .command)
                 if let msg = state.selectedMessage {
-                    Button { state.composeContext = .init(replyTo: msg, forward: false) } label: { Label("Ответить", systemImage: "arrowshape.turn.up.left") }
-                    Button { state.composeContext = .init(replyTo: msg, forward: true) } label: { Label("Переслать", systemImage: "arrowshape.turn.up.right") }
-                    Button { state.move(msg, to: .archive) } label: { Label("Архив", systemImage: "archivebox") }
-                    Button { state.move(msg, to: .trash) } label: { Label("Удалить", systemImage: "trash") }
+                    OFF42ToolbarIconButton(glyph: .reply, helpText: "Ответить") {
+                        state.composeContext = .init(replyTo: msg, forward: false)
+                    }
+                    OFF42ToolbarIconButton(glyph: .forward, helpText: "Переслать") {
+                        state.composeContext = .init(replyTo: msg, forward: true)
+                    }
+                    OFF42ToolbarIconButton(glyph: .archive, helpText: "В архив") {
+                        state.move(msg, to: .archive)
+                    }
+                    OFF42ToolbarIconButton(glyph: .trash, helpText: "Удалить", tint: .red) {
+                        state.move(msg, to: .trash)
+                    }
                 }
             }
         }

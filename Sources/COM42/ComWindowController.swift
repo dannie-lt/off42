@@ -2,7 +2,27 @@ import AppKit
 import Combine
 import SwiftUI
 import UniformTypeIdentifiers
+import UserNotifications
 import WebKit
+
+private enum ComNotifications {
+    static var hasBundle: Bool { Bundle.main.bundleIdentifier != nil }
+
+    static func requestPermission() {
+        guard hasBundle else { return }
+        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in }
+    }
+
+    static func post(title: String, body: String) {
+        guard hasBundle, !NSApp.isActive else { return }
+        let content = UNMutableNotificationContent()
+        content.title = title
+        content.body = body
+        content.sound = .default
+        let req = UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)
+        UNUserNotificationCenter.current().add(req)
+    }
+}
 
 // MARK: - Observable State for SwiftUI
 
@@ -86,6 +106,7 @@ final class ComAppState: ObservableObject {
         ComRelayClient.shared.sendHeartbeat()
         ComRelayClient.shared.matchContacts()
         refreshOnlinePresence()
+        ComNotifications.requestPermission()
     }
 
     private var presenceTick = 0
@@ -128,6 +149,10 @@ final class ComAppState: ObservableObject {
                     self.incomingCall = ring
                     NSSound(named: "Glass")?.play()
                     NSApp.requestUserAttention(.informationalRequest)
+                    ComNotifications.post(
+                        title: ring.fromName,
+                        body: ring.audioOnly ? "Входящий голосовой звонок COM42" : "Входящий видеозвонок COM42"
+                    )
                 }
             } else if self.incomingCall != nil {
                 if Date().timeIntervalSince(self.incomingCall!.receivedAt) > 38 {
