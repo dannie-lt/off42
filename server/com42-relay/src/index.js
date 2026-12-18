@@ -176,6 +176,39 @@ export default {
       return new Response(null, { status: 204, headers: CORS_HEADERS });
     }
 
+    if (request.method === "GET" && path === "/api/ice") {
+      const fallback = {
+        iceServers: [
+          { urls: "stun:stun.cloudflare.com:3478" },
+          { urls: "stun:stun.l.google.com:19302" },
+          { urls: "stun:stun1.l.google.com:19302" },
+        ],
+        turnEnabled: false,
+      };
+      if (env.CF_TURN_KEY_ID && env.CF_TURN_API_TOKEN) {
+        try {
+          const r = await fetch(
+            `https://rtc.live.cloudflare.com/v1/turn/keys/${env.CF_TURN_KEY_ID}/credentials/generate-ice-servers`,
+            {
+              method: "POST",
+              headers: {
+                Authorization: `Bearer ${env.CF_TURN_API_TOKEN}`,
+                "Content-Type": "application/json",
+              },
+              body: JSON.stringify({ ttl: 86400 }),
+            }
+          );
+          if (r.ok) {
+            const data = await r.json();
+            if (data.iceServers) {
+              return jsonResponse({ iceServers: data.iceServers, turnEnabled: true });
+            }
+          }
+        } catch (_) {}
+      }
+      return jsonResponse(fallback);
+    }
+
     if (request.method === "GET" && (path === "/" || path.startsWith("/join/"))) {
       return new Response(guestHtml, {
         status: 200,
