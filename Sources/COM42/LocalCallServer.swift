@@ -1,14 +1,31 @@
 import Foundation
 import Network
 
-/// Embedded local HTTP server (port 4280) that serves the zero-install browser guest call page
-/// and live room chat/join endpoints so invites work immediately on localhost/LAN as well as via your relay server.
+/// Embedded local HTTP + WebRTC signaling server (port 4280) that serves the zero-install
+/// browser guest call page and exchanges WebRTC offers/answers/ICE candidates + room chat
+/// for 2, 3, 4+ participants in real time.
 final class LocalCallServer {
     static let shared = LocalCallServer()
     let port: UInt16 = 4280
     private var listener: NWListener?
     private let queue = DispatchQueue(label: "com.sfzorin.com42.server")
     private(set) var isRunning = false
+
+    struct PeerInfo: Codable {
+        let peerId: String
+        let name: String
+        var lastSeen: TimeInterval
+    }
+
+    struct SignalMessage: Codable {
+        let from: String
+        let to: String
+        let type: String      // "offer" | "answer" | "ice"
+        let payload: String   // JSON-encoded SDP or ICE candidate
+    }
+
+    private var roomPeers: [String: [PeerInfo]] = [:]
+    private var signalQueues: [String: [SignalMessage]] = [:]
 
     func start() {
         guard listener == nil else { return }
@@ -32,16 +49,38 @@ final class LocalCallServer {
 
     private func handleConnection(_ conn: NWConnection) {
         conn.start(queue: queue)
-        conn.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self] data, _, _, _ in
-            guard let self, let data, let req = String(data: data, encoding: .utf8) else {
-                conn.cancel()
-                return
+        var buffer = Data()
+        func readMore() {
+            conn.receive(minimumIncompleteLength: 1, maximumLength: 131072) { [weak self] data, _, isComplete, _ in
+                guard let self else { conn.cancel(); return }
+                if let data { buffer.append(data) }
+                if self.isHTTPRequestComplete(buffer) || isComplete {
+                    let req = String(data: buffer, encoding: .utf8) ?? ""
+                    let resp = self.route(request: req)
+                    conn.send(content: resp, completion: .contentProcessed { _ in conn.cancel() })
+                } else {
+                    readMore()
+                }
             }
-            let response = self.route(request: req)
-            conn.send(content: response, completion: .contentProcessed { _ in
-                conn.cancel()
-            })
         }
+        readMore()
+    }
+
+    private func isHTTPRequestComplete(_ data: Data) -> Bool {
+        guard let sep = data.range(of: Data("\r\n\r\n".utf8)) else { return false }
+        let headStr = String(data: data[..<sep.lowerBound], encoding: .utf8) ?? ""
+        var contentLength = 0
+        for line in headStr.split(separator: "\r\n") {
+            if line.lowercased().hasPrefix("content-length:") {
+                contentLength = Int(line.dropFirst("content-length:".count).trimmingCharacters(in: .whitespaces)) ?? 0
+            }
+        }
+        return data.count >= sep.upperBound + contentLength
+    }
+
+    private func pruneStalePeers(slug: String) {
+        let now = Date().timeIntervalSince1970
+        roomPeers[slug]?.removeAll { now - $0.lastSeen > 12.0 }
     }
 
     private func route(request: String) -> Data {
@@ -49,7 +88,13 @@ final class LocalCallServer {
         let parts = firstLine.split(separator: " ")
         guard parts.count >= 2 else { return httpResponse(status: "400 Bad Request", contentType: "text/plain", body: Data("Bad Request".utf8)) }
         let method = String(parts[0])
-        let path = String(parts[1]).split(separator: "?", maxSplits: 1).first.map(String.init) ?? "/"
+        if method == "OPTIONS" {
+            return httpResponse(status: "204 No Content", contentType: "text/plain", body: Data())
+        }
+        let rawTarget = String(parts[1])
+        let targetParts = rawTarget.split(separator: "?", maxSplits: 1)
+        let path = String(targetParts[0])
+        let query = targetParts.count > 1 ? String(targetParts[1]) : ""
         let bodyStr = request.components(separatedBy: "\r\n\r\n").dropFirst().joined(separator: "\r\n\r\n")
 
         if method == "GET" && (path == "/" || path.hasPrefix("/join/")) {
@@ -62,13 +107,57 @@ final class LocalCallServer {
             let action = comps[1]
             let store = ComStore.shared
             let room = store.ensureRoom(slug: slug)
+            let now = Date().timeIntervalSince1970
 
-            if method == "GET" && action == "state" {
-                struct Payload: Codable { let room: ComRoom; let messages: [ComChatMessage] }
-                let payload = Payload(room: room, messages: store.messages(for: room.id))
+            if method == "POST" && action == "join" {
+                struct Req: Codable { let peerId: String; let sender: String }
+                if let r = try? JSONDecoder().decode(Req.self, from: Data(bodyStr.utf8)) {
+                    pruneStalePeers(slug: slug)
+                    var list = roomPeers[slug] ?? []
+                    list.removeAll { $0.peerId == r.peerId }
+                    list.append(PeerInfo(peerId: r.peerId, name: r.sender, lastSeen: now))
+                    roomPeers[slug] = list
+                    store.addMessage(roomSlug: slug, sender: "COM42", body: "\(r.sender) joined the call", isSystem: true)
+                    struct Resp: Codable { let peers: [PeerInfo] }
+                    let json = (try? JSONEncoder().encode(Resp(peers: list))) ?? Data("{\"peers\":[]}".utf8)
+                    return httpResponse(status: "200 OK", contentType: "application/json", body: json)
+                }
+            }
+
+            if method == "POST" && action == "leave" {
+                struct Req: Codable { let peerId: String }
+                if let r = try? JSONDecoder().decode(Req.self, from: Data(bodyStr.utf8)) {
+                    roomPeers[slug]?.removeAll { $0.peerId == r.peerId }
+                    signalQueues.removeValue(forKey: r.peerId)
+                }
+                return httpResponse(status: "200 OK", contentType: "application/json", body: Data("{\"ok\":true}".utf8))
+            }
+
+            if method == "POST" && action == "signal" {
+                if let sig = try? JSONDecoder().decode(SignalMessage.self, from: Data(bodyStr.utf8)) {
+                    signalQueues[sig.to, default: []].append(sig)
+                }
+                return httpResponse(status: "200 OK", contentType: "application/json", body: Data("{\"ok\":true}".utf8))
+            }
+
+            if method == "GET" && (action == "poll" || action == "state") {
+                let peerId = queryParam(query, name: "peerId") ?? ""
+                if !peerId.isEmpty, let idx = roomPeers[slug]?.firstIndex(where: { $0.peerId == peerId }) {
+                    roomPeers[slug]?[idx].lastSeen = now
+                }
+                pruneStalePeers(slug: slug)
+                let peers = roomPeers[slug] ?? []
+                let sigs = peerId.isEmpty ? [] : (signalQueues.removeValue(forKey: peerId) ?? [])
+                struct PollResp: Codable {
+                    let peers: [PeerInfo]
+                    let signals: [SignalMessage]
+                    let messages: [ComChatMessage]
+                }
+                let payload = PollResp(peers: peers, signals: sigs, messages: store.messages(for: room.id))
                 let json = (try? JSONEncoder().encode(payload)) ?? Data("{}".utf8)
                 return httpResponse(status: "200 OK", contentType: "application/json", body: json)
             }
+
             if method == "POST" && action == "send" {
                 struct Req: Codable { let sender: String; let body: String }
                 if let r = try? JSONDecoder().decode(Req.self, from: Data(bodyStr.utf8)) {
@@ -76,15 +165,18 @@ final class LocalCallServer {
                 }
                 return httpResponse(status: "200 OK", contentType: "application/json", body: Data("{\"ok\":true}".utf8))
             }
-            if method == "POST" && action == "join" {
-                struct Req: Codable { let sender: String }
-                if let r = try? JSONDecoder().decode(Req.self, from: Data(bodyStr.utf8)) {
-                    store.addMessage(roomSlug: slug, sender: "COM42", body: "\(r.sender) joined from browser", isSystem: true)
-                }
-                return httpResponse(status: "200 OK", contentType: "application/json", body: Data("{\"ok\":true}".utf8))
-            }
         }
         return httpResponse(status: "404 Not Found", contentType: "text/plain", body: Data("Not Found".utf8))
+    }
+
+    private func queryParam(_ query: String, name: String) -> String? {
+        for pair in query.split(separator: "&") {
+            let kv = pair.split(separator: "=", maxSplits: 1)
+            if kv.count == 2 && kv[0] == name {
+                return String(kv[1]).removingPercentEncoding
+            }
+        }
+        return nil
     }
 
     private func httpResponse(status: String, contentType: String, body: Data) -> Data {
@@ -92,6 +184,8 @@ final class LocalCallServer {
         header += "Content-Type: \(contentType)\r\n"
         header += "Content-Length: \(body.count)\r\n"
         header += "Access-Control-Allow-Origin: *\r\n"
+        header += "Access-Control-Allow-Methods: GET, POST, OPTIONS\r\n"
+        header += "Access-Control-Allow-Headers: Content-Type\r\n"
         header += "Connection: close\r\n\r\n"
         var out = Data(header.utf8)
         out.append(body)
