@@ -1,108 +1,174 @@
 <!doctype html>
-<html lang="en">
+<html lang="ru">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
-<title>COM42 — Live Call</title>
+<title>COM42 — Видеоконференция</title>
 <style>
-  :root { color-scheme: dark; --bg: #0f1117; --card: #181c26; --accent: #4f46e5; --danger: #ef4444; --text: #f3f4f6; --muted: #9ca3af; }
+  :root {
+    color-scheme: dark;
+    --bg: #0b0d14;
+    --surface: #131722;
+    --glass: rgba(24, 28, 42, 0.78);
+    --border: rgba(255, 255, 255, 0.09);
+    --accent: #6366f1;
+    --accent-hover: #4f46e5;
+    --danger: #ef4444;
+    --green: #22c55e;
+    --text: #f8fafc;
+    --muted: #94a3b8;
+  }
   * { box-sizing: border-box; }
-  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background: var(--bg); color: var(--text); height: 100vh; display: flex; flex-direction: column; }
-  header { padding: 10px 18px; background: var(--card); display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid #262b38; }
-  header h1 { margin: 0; font-size: 15px; font-weight: 700; display: flex; align-items: center; gap: 10px; }
-  .pill { font-size: 12px; background: #262b38; padding: 3px 10px; border-radius: 999px; color: #a5b4fc; }
-  .main { flex: 1; display: flex; min-height: 0; }
-  .stage { flex: 1; padding: 14px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
-  .grid { flex: 1; display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; align-content: center; overflow-y: auto; }
-  .tile { position: relative; background: #141822; border-radius: 14px; overflow: hidden; border: 1px solid #262b38; aspect-ratio: 16/9; display: flex; align-items: center; justify-content: center; }
-  .tile.remote { border-color: #4f46e5; }
-  .tile video { width: 100%; height: 100%; object-fit: cover; background: #0b0d12; }
-  .tile .label { position: absolute; left: 10px; bottom: 10px; background: rgba(0,0,0,0.68); padding: 4px 10px; border-radius: 8px; font-size: 12px; font-weight: 600; }
-  .controls { display: flex; justify-content: center; gap: 10px; padding: 6px; }
-  button { background: #262b38; color: var(--text); border: none; padding: 9px 15px; border-radius: 10px; font-size: 13px; font-weight: 600; cursor: pointer; }
-  button:hover { background: #333a4c; }
-  button.primary { background: var(--accent); }
-  button.danger { background: var(--danger); }
-  .chat { width: 300px; background: var(--card); border-left: 1px solid #262b38; display: flex; flex-direction: column; }
-  .chat-head { padding: 11px 14px; font-weight: 600; font-size: 13px; border-bottom: 1px solid #262b38; }
-  .messages { flex: 1; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
-  .msg { background: #222736; padding: 8px 10px; border-radius: 10px; font-size: 13px; line-height: 1.4; }
-  .msg .meta { font-size: 11px; color: var(--muted); margin-bottom: 2px; }
-  .chat-form { padding: 10px; border-top: 1px solid #262b38; display: flex; gap: 6px; }
-  .chat-form input { flex: 1; background: #0f1117; border: 1px solid #2f3545; border-radius: 8px; padding: 8px 10px; color: var(--text); font-size: 13px; }
-  #lobby { position: fixed; inset: 0; background: rgba(15,17,23,0.94); display: flex; align-items: center; justify-content: center; z-index: 10; }
-  .lobby-card { background: var(--card); padding: 26px; border-radius: 16px; width: 350px; border: 1px solid #262b38; text-align: center; }
-  .lobby-card input { width: 100%; padding: 10px 12px; margin: 14px 0; border-radius: 10px; border: 1px solid #2f3545; background: #0f1117; color: var(--text); font-size: 14px; }
+  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", sans-serif; background: var(--bg); color: var(--text); height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
+  .topbar { height: 52px; padding: 0 20px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--border); background: rgba(15, 18, 28, 0.85); backdrop-filter: blur(18px); }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 14px; }
+  .live-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--green); box-shadow: 0 0 8px var(--green); }
+  .pill { font-size: 12px; font-weight: 600; background: rgba(99, 102, 241, 0.16); color: #a5b4fc; padding: 4px 10px; border-radius: 999px; border: 1px solid rgba(99, 102, 241, 0.25); }
+  .meta-right { display: flex; align-items: center; gap: 12px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .main { flex: 1; display: flex; min-height: 0; position: relative; }
+  .stage { flex: 1; padding: 18px 20px 88px; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+  .grid { width: 100%; height: 100%; display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; align-content: center; }
+  .tile { position: relative; background: #141926; border-radius: 18px; overflow: hidden; border: 1.5px solid var(--border); aspect-ratio: 16/9; display: flex; align-items: center; justify-content: center; box-shadow: 0 12px 32px rgba(0,0,0,0.45); transition: border-color .2s; }
+  .tile.remote { border-color: rgba(99, 102, 241, 0.55); }
+  .tile video { width: 100%; height: 100%; object-fit: cover; background: #0e121c; }
+  .tile .label { position: absolute; left: 12px; bottom: 12px; background: rgba(11, 13, 20, 0.72); backdrop-filter: blur(10px); padding: 5px 11px; border-radius: 9px; font-size: 12px; font-weight: 600; border: 1px solid rgba(255,255,255,0.08); }
+  .dock { position: absolute; left: 50%; bottom: 20px; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-radius: 999px; background: var(--glass); backdrop-filter: blur(22px); border: 1px solid rgba(255,255,255,0.12); box-shadow: 0 16px 40px rgba(0,0,0,0.55); z-index: 5; }
+  .dock button { height: 42px; padding: 0 16px; border-radius: 999px; border: none; background: rgba(255,255,255,0.08); color: var(--text); font-size: 13px; font-weight: 600; cursor: pointer; transition: all .15s; display: inline-flex; align-items: center; gap: 7px; }
+  .dock button:hover { background: rgba(255,255,255,0.16); transform: translateY(-1px); }
+  .dock button.off { background: rgba(239, 68, 68, 0.22); color: #fca5a5; }
+  .dock button.active { background: var(--accent); color: white; }
+  .dock button.hangup { background: var(--danger); color: white; padding: 0 20px; }
+  .dock button.hangup:hover { background: #dc2626; }
+  .chat { width: 320px; background: var(--surface); border-left: 1px solid var(--border); display: flex; flex-direction: column; }
+  .chat.hidden { display: none; }
+  .chat-head { padding: 14px 16px; font-weight: 600; font-size: 13px; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; }
+  .messages { flex: 1; overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+  .msg { background: rgba(255,255,255,0.05); padding: 9px 12px; border-radius: 12px; font-size: 13px; line-height: 1.45; }
+  .msg .meta { font-size: 11px; color: var(--muted); margin-bottom: 3px; font-weight: 600; }
+  .chat-form { padding: 12px; border-top: 1px solid var(--border); display: flex; gap: 8px; }
+  .chat-form input { flex: 1; background: #0b0d14; border: 1px solid var(--border); border-radius: 10px; padding: 9px 12px; color: var(--text); font-size: 13px; outline: none; }
+  .chat-form input:focus { border-color: var(--accent); }
+  .chat-form button { background: var(--accent); color: white; border: none; border-radius: 10px; padding: 0 14px; font-weight: 600; cursor: pointer; }
+  .modal-backdrop { position: fixed; inset: 0; background: rgba(6, 8, 14, 0.88); backdrop-filter: blur(14px); display: flex; align-items: center; justify-content: center; z-index: 20; }
+  .modal-backdrop.hidden { display: none; }
+  .card { background: #161b28; padding: 28px; border-radius: 20px; width: 390px; border: 1px solid rgba(255,255,255,0.1); box-shadow: 0 24px 60px rgba(0,0,0,0.65); text-align: center; }
+  .card h2 { margin: 0 0 8px; font-size: 20px; }
+  .card p { color: var(--muted); font-size: 13.5px; line-height: 1.5; margin: 8px 0 18px; }
+  .card input { width: 100%; padding: 11px 14px; margin-bottom: 14px; border-radius: 11px; border: 1px solid rgba(255,255,255,0.14); background: #0b0d14; color: white; font-size: 14px; outline: none; }
+  .card input:focus { border-color: var(--accent); }
+  .btn-row { display: flex; gap: 10px; justify-content: center; }
+  .btn-full { width: 100%; padding: 12px; border-radius: 12px; border: none; font-size: 14px; font-weight: 600; cursor: pointer; }
+  .btn-primary { background: var(--accent); color: white; }
+  .btn-primary:hover { background: var(--accent-hover); }
+  .btn-ghost { background: rgba(255,255,255,0.08); color: var(--text); padding: 10px 16px; border-radius: 11px; border: none; font-weight: 600; cursor: pointer; }
+  .btn-danger { background: var(--danger); color: white; padding: 10px 16px; border-radius: 11px; border: none; font-weight: 600; cursor: pointer; }
 </style>
 </head>
 <body>
-<div id="lobby">
-  <div class="lobby-card">
-    <h2 style="margin:0 0 6px;">COM42 Call</h2>
-    <div id="lobbyRoom" class="pill" style="display:inline-block;">room</div>
-    <p style="color:#9ca3af;font-size:13px;">Enter your name to join the live video &amp; audio call.</p>
-    <input id="nameInput" placeholder="Your name" value="Guest" />
-    <button class="primary" style="width:100%;" onclick="joinCall()">Join Call</button>
+
+<div id="lobby" class="modal-backdrop">
+  <div class="card">
+    <div style="font-size:32px;margin-bottom:8px;">🎥</div>
+    <h2>COM42 Встреча</h2>
+    <div id="lobbyRoom" class="pill" style="display:inline-block;margin-bottom:6px;">room</div>
+    <p>Введите ваше имя — подключение происходит мгновенно в браузере, без установки.</p>
+    <input id="nameInput" placeholder="Ваше имя" value="Гость" />
+    <button class="btn-full btn-primary" onclick="joinCall()">Войти в конференцию</button>
   </div>
 </div>
 
-<header>
-  <h1>COM42 <span id="roomPill" class="pill">room</span></h1>
-  <div id="statusText" style="font-size:12px;color:#9ca3af;">Waiting to join…</div>
-</header>
+<div id="leaveModal" class="modal-backdrop hidden">
+  <div class="card">
+    <div style="font-size:30px;margin-bottom:6px;">⚠️</div>
+    <h2 id="leaveTitle">Выйти из конференции?</h2>
+    <p id="leaveDesc">Вы последний участник — конференция автоматически закроется после вашего выхода.</p>
+    <div class="btn-row" id="leaveButtons"></div>
+  </div>
+</div>
+
+<div id="endedModal" class="modal-backdrop hidden">
+  <div class="card">
+    <div style="font-size:32px;margin-bottom:8px;">✅</div>
+    <h2>Конференция завершена</h2>
+    <p>Все участники вышли — комната автоматически закрыта и больше не висит активной.</p>
+    <button class="btn-full btn-primary" onclick="location.reload()">Открыть заново</button>
+  </div>
+</div>
+
+<div class="topbar">
+  <div class="brand">
+    <span class="live-dot"></span>
+    <span>COM42</span>
+    <span id="roomPill" class="pill">room</span>
+  </div>
+  <div class="meta-right">
+    <span id="statusText">Ожидание…</span>
+    <span id="timerText">00:00</span>
+  </div>
+</div>
+
 <div class="main">
   <div class="stage">
     <div class="grid" id="videoGrid">
       <div class="tile" id="localTile">
         <video id="localVideo" autoplay muted playsinline></video>
-        <div class="label" id="localLabel">You</div>
+        <div class="label" id="localLabel">Вы</div>
       </div>
     </div>
-    <div class="controls">
-      <button id="micBtn" onclick="toggleMic()">Mute Mic</button>
-      <button id="camBtn" onclick="toggleCam()">Hide Camera</button>
-      <button onclick="shareScreen()">Share Screen</button>
-      <button class="danger" onclick="leaveCall()">Leave</button>
+    <div class="dock">
+      <button id="micBtn" onclick="toggleMic()">🎙 Микрофон</button>
+      <button id="camBtn" onclick="toggleCam()">📷 Камера</button>
+      <button id="scrBtn" onclick="shareScreen()">🖥 Экран</button>
+      <button id="copyBtn" onclick="copyLink()">🔗 Ссылка</button>
+      <button onclick="toggleChat()">💬 Чат</button>
+      <button class="hangup" onclick="confirmLeave()">📞 Выйти</button>
     </div>
   </div>
-  <aside class="chat">
-    <div class="chat-head">Room Chat</div>
+  <aside class="chat" id="chatPanel">
+    <div class="chat-head"><span>Чат комнаты</span><span id="peerCount" class="pill">1</span></div>
     <div class="messages" id="messages"></div>
     <form class="chat-form" onsubmit="sendChat(event)">
-      <input id="chatInput" placeholder="Message room…" autocomplete="off" />
-      <button class="primary" type="submit">Send</button>
+      <input id="chatInput" placeholder="Написать в чат…" autocomplete="off" />
+      <button type="submit">→</button>
     </form>
   </aside>
 </div>
 
 <script>
-const room = decodeURIComponent((location.pathname.split('/join/')[1] || 'general').split('/')[0] || 'general');
+const room = decodeURIComponent((location.pathname.split('/join/')[1] || 'daily-standup').split('/')[0] || 'daily-standup');
 document.getElementById('roomPill').textContent = room;
-document.getElementById('lobbyRoom').textContent = 'Room: ' + room;
+document.getElementById('lobbyRoom').textContent = 'Комната: ' + room;
 
 const myPeerId = (crypto.randomUUID ? crypto.randomUUID() : ('p-' + Math.random().toString(36).slice(2) + Date.now()));
 const iceConfig = { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] };
 
-let myName = 'Guest';
+let myName = 'Гость';
 let localStream = null;
 let joined = false;
 let pollTimer = null;
+let secTimer = null;
+let elapsed = 0;
 let lastMsgCount = 0;
-// peerId -> { pc, name, tileEl, videoEl, pendingIce: [] }
 const peers = new Map();
 
 async function joinCall() {
-  myName = (document.getElementById('nameInput').value || 'Guest').trim();
-  document.getElementById('localLabel').textContent = myName + ' (You)';
-  document.getElementById('lobby').style.display = 'none';
+  myName = (document.getElementById('nameInput').value || 'Гость').trim();
+  document.getElementById('localLabel').textContent = myName + ' (Вы)';
+  document.getElementById('lobby').classList.add('hidden');
   try {
     localStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
     document.getElementById('localVideo').srcObject = localStream;
-    document.getElementById('statusText').textContent = 'Connected • Waiting for others…';
   } catch (e) {
-    document.getElementById('statusText').textContent = 'Connected (no camera/mic permission — receiving only)';
+    document.getElementById('statusText').textContent = 'Подключено (без камеры)';
   }
   joined = true;
+  elapsed = 0;
+  secTimer = setInterval(() => {
+    elapsed++;
+    const m = String(Math.floor(elapsed / 60)).padStart(2, '0');
+    const s = String(elapsed % 60).padStart(2, '0');
+    document.getElementById('timerText').textContent = `${m}:${s}`;
+  }, 1000);
   await fetch('/api/room/' + encodeURIComponent(room) + '/join', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ peerId: myPeerId, sender: myName })
@@ -113,48 +179,30 @@ async function joinCall() {
 function createPeerEntry(remoteId, remoteName) {
   if (peers.has(remoteId)) return peers.get(remoteId);
   const pc = new RTCPeerConnection(iceConfig);
-
   const tileEl = document.createElement('div');
   tileEl.className = 'tile remote';
-  tileEl.id = 'tile-' + remoteId;
   const videoEl = document.createElement('video');
-  videoEl.autoplay = true;
-  videoEl.playsInline = true;
+  videoEl.autoplay = true; videoEl.playsInline = true;
   const labelEl = document.createElement('div');
-  labelEl.className = 'label';
-  labelEl.textContent = remoteName || 'Participant';
-  tileEl.appendChild(videoEl);
-  tileEl.appendChild(labelEl);
+  labelEl.className = 'label'; labelEl.textContent = remoteName || 'Участник';
+  tileEl.appendChild(videoEl); tileEl.appendChild(labelEl);
   document.getElementById('videoGrid').appendChild(tileEl);
 
   const entry = { pc, name: remoteName, tileEl, videoEl, pendingIce: [] };
   peers.set(remoteId, entry);
 
   if (localStream) {
-    for (const track of localStream.getTracks()) {
-      pc.addTrack(track, localStream);
-    }
+    for (const track of localStream.getTracks()) pc.addTrack(track, localStream);
   } else {
     pc.addTransceiver('video', { direction: 'recvonly' });
     pc.addTransceiver('audio', { direction: 'recvonly' });
   }
-
   pc.ontrack = (ev) => {
-    if (ev.streams && ev.streams[0]) {
-      videoEl.srcObject = ev.streams[0];
-    } else {
-      if (!videoEl.srcObject) videoEl.srcObject = new MediaStream();
-      videoEl.srcObject.addTrack(ev.track);
-    }
+    if (ev.streams && ev.streams[0]) videoEl.srcObject = ev.streams[0];
+    else { if (!videoEl.srcObject) videoEl.srcObject = new MediaStream(); videoEl.srcObject.addTrack(ev.track); }
     videoEl.play().catch(() => {});
   };
-
-  pc.onicecandidate = (ev) => {
-    if (ev.candidate) {
-      sendSignal(remoteId, 'ice', JSON.stringify(ev.candidate));
-    }
-  };
-
+  pc.onicecandidate = (ev) => { if (ev.candidate) sendSignal(remoteId, 'ice', JSON.stringify(ev.candidate)); };
   return entry;
 }
 
@@ -166,7 +214,11 @@ async function sendSignal(to, type, payload) {
 }
 
 async function handleSignal(sig) {
-  const entry = createPeerEntry(sig.from, 'Participant');
+  if (sig.type === 'room_closed') {
+    finishCleanup(true);
+    return;
+  }
+  const entry = createPeerEntry(sig.from, 'Участник');
   const pc = entry.pc;
   if (sig.type === 'offer') {
     await pc.setRemoteDescription(JSON.parse(sig.payload));
@@ -181,11 +233,8 @@ async function handleSignal(sig) {
     entry.pendingIce = [];
   } else if (sig.type === 'ice') {
     const cand = JSON.parse(sig.payload);
-    if (pc.remoteDescription) {
-      await pc.addIceCandidate(cand).catch(() => {});
-    } else {
-      entry.pendingIce.push(cand);
-    }
+    if (pc.remoteDescription) await pc.addIceCandidate(cand).catch(() => {});
+    else entry.pendingIce.push(cand);
   }
 }
 
@@ -197,7 +246,6 @@ async function syncPeers(remoteList) {
     const existed = peers.has(p.peerId);
     const entry = createPeerEntry(p.peerId, p.name);
     entry.tileEl.querySelector('.label').textContent = p.name;
-    // Glare-free deterministic initiator: lexicographically smaller peerId sends offer
     if (!existed && myPeerId < p.peerId) {
       const offer = await entry.pc.createOffer();
       await entry.pc.setLocalDescription(offer);
@@ -206,72 +254,114 @@ async function syncPeers(remoteList) {
   }
   for (const [id, entry] of peers.entries()) {
     if (!activeIds.has(id)) {
-      entry.pc.close();
-      entry.tileEl.remove();
-      peers.delete(id);
+      entry.pc.close(); entry.tileEl.remove(); peers.delete(id);
     }
   }
   const total = 1 + peers.size;
+  document.getElementById('peerCount').textContent = String(total);
   document.getElementById('statusText').textContent = total === 1
-    ? 'In call alone • Share link to invite others'
-    : `Live call • ${total} participants connected`;
+    ? 'Вы один в комнате • Отправьте ссылку'
+    : `В эфире: ${total} участн.`;
 }
 
 function toggleMic() {
   if (!localStream) return;
-  const t = localStream.getAudioTracks()[0];
-  if (!t) return;
+  const t = localStream.getAudioTracks()[0]; if (!t) return;
   t.enabled = !t.enabled;
-  document.getElementById('micBtn').textContent = t.enabled ? 'Mute Mic' : 'Unmute Mic';
+  const b = document.getElementById('micBtn');
+  b.classList.toggle('off', !t.enabled);
+  b.textContent = t.enabled ? '🎙 Микрофон' : '🔇 Выкл.';
 }
 
 function toggleCam() {
   if (!localStream) return;
-  const t = localStream.getVideoTracks()[0];
-  if (!t) return;
+  const t = localStream.getVideoTracks()[0]; if (!t) return;
   t.enabled = !t.enabled;
-  document.getElementById('camBtn').textContent = t.enabled ? 'Hide Camera' : 'Show Camera';
+  const b = document.getElementById('camBtn');
+  b.classList.toggle('off', !t.enabled);
+  b.textContent = t.enabled ? '📷 Камера' : '🚫 Камера выкл.';
 }
 
 async function shareScreen() {
   try {
     const scr = await navigator.mediaDevices.getDisplayMedia({ video: true });
-    const screenTrack = scr.getVideoTracks()[0];
+    const track = scr.getVideoTracks()[0];
     document.getElementById('localVideo').srcObject = scr;
+    document.getElementById('scrBtn').classList.add('active');
     for (const entry of peers.values()) {
-      const sender = entry.pc.getSenders().find(s => s.track && s.track.kind === 'video');
-      if (sender) sender.replaceTrack(screenTrack);
+      const s = entry.pc.getSenders().find(x => x.track && x.track.kind === 'video');
+      if (s) s.replaceTrack(track);
     }
-    screenTrack.onended = () => {
+    track.onended = () => {
+      document.getElementById('scrBtn').classList.remove('active');
       if (!localStream) return;
-      const camTrack = localStream.getVideoTracks()[0];
+      const cam = localStream.getVideoTracks()[0];
       document.getElementById('localVideo').srcObject = localStream;
       for (const entry of peers.values()) {
-        const sender = entry.pc.getSenders().find(s => s.track && s.track.kind === 'video');
-        if (sender && camTrack) sender.replaceTrack(camTrack);
+        const s = entry.pc.getSenders().find(x => x.track && x.track.kind === 'video');
+        if (s && cam) s.replaceTrack(cam);
       }
     };
   } catch (_) {}
 }
 
-async function leaveCall() {
+function copyLink() {
+  navigator.clipboard.writeText(location.href).catch(() => {});
+  const b = document.getElementById('copyBtn');
+  b.textContent = '✓ Скопировано';
+  setTimeout(() => b.textContent = '🔗 Ссылка', 1500);
+}
+
+function toggleChat() {
+  document.getElementById('chatPanel').classList.toggle('hidden');
+}
+
+function confirmLeave() {
+  const modal = document.getElementById('leaveModal');
+  const title = document.getElementById('leaveTitle');
+  const desc = document.getElementById('leaveDesc');
+  const btns = document.getElementById('leaveButtons');
+  if (peers.size === 0) {
+    title.textContent = 'Закрыть конференцию?';
+    desc.textContent = 'Вы последний участник в этой комнате. После вашего выхода конференция автоматически закроется.';
+    btns.innerHTML = `<button class="btn-ghost" onclick="closeLeaveModal()">Остаться</button>
+      <button class="btn-danger" onclick="executeLeave(true)">Выйти и закрыть</button>`;
+  } else {
+    title.textContent = 'Выйти из конференции?';
+    desc.textContent = `В комнате ещё ${peers.size} участн. Вы можете выйти сами (конференция закроется, когда выйдут все) или завершить для всех.`;
+    btns.innerHTML = `<button class="btn-ghost" onclick="closeLeaveModal()">Отмена</button>
+      <button class="btn-ghost" onclick="executeLeave(false)">Выйти</button>
+      <button class="btn-danger" onclick="executeLeave(true)">Завершить для всех</button>`;
+  }
+  modal.classList.remove('hidden');
+}
+
+function closeLeaveModal() { document.getElementById('leaveModal').classList.add('hidden'); }
+
+async function executeLeave(endForAll) {
+  closeLeaveModal();
+  await fetch('/api/room/' + encodeURIComponent(room) + '/leave', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ peerId: myPeerId, endForAll })
+  }).catch(() => {});
+  finishCleanup(endForAll || peers.size === 0);
+}
+
+function finishCleanup(showEnded) {
   joined = false;
   clearTimeout(pollTimer);
+  clearInterval(secTimer);
   for (const entry of peers.values()) { entry.pc.close(); entry.tileEl.remove(); }
   peers.clear();
   if (localStream) localStream.getTracks().forEach(t => t.stop());
-  await fetch('/api/room/' + encodeURIComponent(room) + '/leave', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ peerId: myPeerId })
-  }).catch(() => {});
-  document.getElementById('lobby').style.display = 'flex';
+  if (showEnded) document.getElementById('endedModal').classList.remove('hidden');
+  else document.getElementById('lobby').classList.remove('hidden');
 }
 
 async function sendChat(ev) {
   ev.preventDefault();
   const inp = document.getElementById('chatInput');
-  const body = inp.value.trim();
-  if (!body) return;
+  const body = inp.value.trim(); if (!body) return;
   inp.value = '';
   await fetch('/api/room/' + encodeURIComponent(room) + '/send', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -286,9 +376,7 @@ async function pollLoop() {
     if (r.ok) {
       const data = await r.json();
       await syncPeers(data.peers || []);
-      for (const sig of (data.signals || [])) {
-        await handleSignal(sig).catch(() => {});
-      }
+      for (const sig of (data.signals || [])) await handleSignal(sig).catch(() => {});
       const msgs = data.messages || [];
       if (msgs.length !== lastMsgCount) {
         lastMsgCount = msgs.length;
@@ -302,7 +390,7 @@ async function pollLoop() {
 }
 
 window.addEventListener('beforeunload', () => {
-  if (joined) navigator.sendBeacon('/api/room/' + encodeURIComponent(room) + '/leave', JSON.stringify({ peerId: myPeerId }));
+  if (joined) navigator.sendBeacon('/api/room/' + encodeURIComponent(room) + '/leave', JSON.stringify({ peerId: myPeerId, endForAll: false }));
 });
 function escapeHtml(s) { return String(s).replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c])); }
 </script>

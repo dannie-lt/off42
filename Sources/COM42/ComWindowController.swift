@@ -1,568 +1,512 @@
 import AppKit
+import Combine
+import SwiftUI
 import WebKit
 
-private extension NSColor {
-    static let comAccent = NSColor(srgbRed: 0x4F / 255.0, green: 0x46 / 255.0, blue: 0xE5 / 255.0, alpha: 1)
-    static let comAccentSoft = NSColor(srgbRed: 0x63 / 255.0, green: 0x66 / 255.0, blue: 0xF1 / 255.0, alpha: 0.14)
-}
+// MARK: - Observable State for SwiftUI
 
-private func makeAvatarBadge(name: String, size: CGFloat = 32) -> NSView {
-    let v = NSView()
-    v.wantsLayer = true
-    let palette: [NSColor] = [
-        NSColor(srgbRed: 0.31, green: 0.27, blue: 0.90, alpha: 1),
-        NSColor(srgbRed: 0.06, green: 0.52, blue: 0.92, alpha: 1),
-        NSColor(srgbRed: 0.05, green: 0.58, blue: 0.42, alpha: 1),
-        NSColor(srgbRed: 0.88, green: 0.24, blue: 0.36, alpha: 1),
-        NSColor(srgbRed: 0.85, green: 0.47, blue: 0.02, alpha: 1),
-    ]
-    let hash = abs(name.unicodeScalars.reduce(0) { $0 &* 31 &+ Int($1.value) })
-    v.layer?.backgroundColor = palette[hash % palette.count].cgColor
-    v.layer?.cornerRadius = size / 2
-    v.translatesAutoresizingMaskIntoConstraints = false
-    v.widthAnchor.constraint(equalToConstant: size).isActive = true
-    v.heightAnchor.constraint(equalToConstant: size).isActive = true
+final class ComAppState: ObservableObject {
+    static let shared = ComAppState()
 
-    let parts = name.split(separator: " ")
-    let initials: String = if parts.count >= 2 {
-        String(parts[0].prefix(1) + parts[1].prefix(1)).uppercased()
-    } else {
-        String(name.prefix(2)).uppercased()
-    }
-    let lbl = NSTextField(labelWithString: initials.isEmpty ? "C" : initials)
-    lbl.font = .systemFont(ofSize: size * 0.38, weight: .bold)
-    lbl.textColor = .white
-    lbl.alignment = .center
-    lbl.translatesAutoresizingMaskIntoConstraints = false
-    v.addSubview(lbl)
-    NSLayoutConstraint.activate([
-        lbl.centerXAnchor.constraint(equalTo: v.centerXAnchor),
-        lbl.centerYAnchor.constraint(equalTo: v.centerYAnchor),
-    ])
-    return v
-}
-
-final class ComWindowController: NSWindowController, NSWindowDelegate, NSToolbarDelegate, NSTableViewDataSource, NSTableViewDelegate, WKUIDelegate {
-    private let store = ComStore.shared
-    private var selectedRoom: ComRoom?
-    private var callActive = false
-    private var isReloading = false
-
-    private let splitVC = NSSplitViewController()
-    private let roomsTable = NSTableView()
-    private let messagesTable = NSTableView()
-    private let roomTitleLabel = NSTextField(labelWithString: "Select a Room")
-    private let inviteURLLabel = NSTextField(labelWithString: "")
-    private let serverStatusPill = NSTextField(labelWithString: "● Ready")
-    private let callBtn = NSButton(title: "Start Call", target: nil, action: nil)
-    private let chatInput = NSTextField()
-
-    private let callStageContainer = NSView()
-    private var callStageHeightConstraint: NSLayoutConstraint!
-    private var callWebView: WKWebView?
-
-    private enum TB {
-        static let newRoom = NSToolbarItem.Identifier("newRoom")
-        static let joinLink = NSToolbarItem.Identifier("joinLink")
-        static let copyLink = NSToolbarItem.Identifier("copyLink")
-        static let browser = NSToolbarItem.Identifier("browser")
-        static let settings = NSToolbarItem.Identifier("settings")
-    }
+    @Published var rooms: [ComRoom] = []
+    @Published var selectedRoomId: String?
+    @Published var messages: [ComChatMessage] = []
+    @Published var activeCounts: [String: Int] = [:]
+    @Published var inCallRoomSlug: String? = nil
+    @Published var showLeaveWarning = false
+    @Published var showNewRoomSheet = false
+    @Published var showJoinLinkSheet = false
+    @Published var showSettingsSheet = false
+    @Published var copiedToast: String? = nil
 
     init() {
+        syncFromStore()
+        ComStore.shared.onChange = { [weak self] in
+            DispatchQueue.main.async { self?.syncFromStore() }
+        }
+        LocalCallServer.shared.onActiveCallsChanged = { [weak self] counts in
+            DispatchQueue.main.async {
+                self?.activeCounts = counts
+                // If the call we were in just auto-closed (0 peers left), close local stage too
+                if let slug = self?.inCallRoomSlug, (counts[slug] ?? 0) == 0 {
+                    // Keep stage open only while user is in lobby; actual auto-close happens on leave
+                }
+            }
+        }
+    }
+
+    func syncFromStore() {
+        rooms = ComStore.shared.rooms
+        messages = ComStore.shared.messages
+        if selectedRoomId == nil { selectedRoomId = rooms.first?.id }
+    }
+
+    var selectedRoom: ComRoom? {
+        rooms.first(where: { $0.id == selectedRoomId }) ?? rooms.first
+    }
+
+    func messagesForSelected() -> [ComChatMessage] {
+        guard let id = selectedRoom?.id else { return [] }
+        return messages.filter { $0.roomId == id }
+    }
+
+    func copyInvite(for room: ComRoom) {
+        let link = ComStore.shared.inviteLink(for: room)
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(link, forType: .string)
+        copiedToast = "Ссылка скопирована: \(link)"
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.2) { [weak self] in
+            if self?.copiedToast?.contains(link) == true { self?.copiedToast = nil }
+        }
+    }
+
+    func deleteRoom(_ room: ComRoom) {
+        if inCallRoomSlug == room.slug { inCallRoomSlug = nil }
+        ComStore.shared.rooms.removeAll { $0.id == room.id }
+        ComStore.shared.messages.removeAll { $0.roomId == room.id }
+        ComStore.shared.save()
+        if selectedRoomId == room.id { selectedRoomId = ComStore.shared.rooms.first?.id }
+        syncFromStore()
+    }
+}
+
+// MARK: - Embedded Call Stage WebView
+
+struct CallWebView: NSViewRepresentable {
+    let url: URL
+
+    final class Coordinator: NSObject, WKUIDelegate {
+        func webView(_ webView: WKWebView, requestMediaCapturePermissionFor origin: WKSecurityOrigin, initiatedByFrame frame: WKFrameInfo, type: WKMediaCaptureType, decisionHandler: @escaping (WKPermissionDecision) -> Void) {
+            decisionHandler(.grant)
+        }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeNSView(context: Context) -> WKWebView {
+        let cfg = WKWebViewConfiguration()
+        cfg.mediaTypesRequiringUserActionForPlayback = []
+        let wv = WKWebView(frame: .zero, configuration: cfg)
+        wv.uiDelegate = context.coordinator
+        wv.load(URLRequest(url: url))
+        return wv
+    }
+
+    func updateNSView(_ nsView: WKWebView, context: Context) {
+        if nsView.url != url {
+            nsView.load(URLRequest(url: url))
+        }
+    }
+}
+
+// MARK: - Main SwiftUI View (Teams / Meet / Linear Quality)
+
+struct ComRootView: View {
+    @ObservedObject var state = ComAppState.shared
+    @State private var draftText = ""
+    @State private var searchText = ""
+    @State private var hoveredRoomId: String? = nil
+
+    private let accent = Color(red: 0.31, green: 0.27, blue: 0.90)
+
+    var filteredRooms: [ComRoom] {
+        let q = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if q.isEmpty { return state.rooms }
+        return state.rooms.filter { $0.title.lowercased().contains(q) || $0.slug.lowercased().contains(q) }
+    }
+
+    var activeRooms: [ComRoom] {
+        filteredRooms.filter { (state.activeCounts[$0.slug] ?? 0) > 0 || state.inCallRoomSlug == $0.slug }
+    }
+
+    var body: some View {
+        NavigationSplitView {
+            List(selection: $state.selectedRoomId) {
+                if !activeRooms.isEmpty {
+                    Section("ИДУТ СЕЙЧАС") {
+                        ForEach(activeRooms, id: \.id) { room in
+                            roomRow(room, isLive: true)
+                                .tag(room.id)
+                        }
+                    }
+                }
+                Section("КОМНАТЫ И ЧАТЫ") {
+                    ForEach(filteredRooms, id: \.id) { room in
+                        roomRow(room, isLive: (state.activeCounts[room.slug] ?? 0) > 0)
+                            .tag(room.id)
+                    }
+                }
+            }
+            .listStyle(.sidebar)
+            .searchable(text: $searchText, placement: .sidebar, prompt: "Поиск комнат")
+            .safeAreaInset(edge: .bottom) {
+                VStack(spacing: 8) {
+                    Divider()
+                    HStack {
+                        Circle()
+                            .fill(LocalCallServer.shared.isRunning ? Color.green : Color.orange)
+                            .frame(width: 8, height: 8)
+                        Text(LocalCallServer.shared.isRunning ? "Сервер :4280 активен" : "Офлайн")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Button { state.showSettingsSheet = true } label: {
+                            Image(systemName: "gearshape")
+                        }
+                        .buttonStyle(.borderless)
+                        .help("Настройки сервера (LiveKit / Relay)")
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.bottom, 10)
+                }
+                .background(.ultraThinMaterial)
+            }
+            .navigationSplitViewColumnWidth(min: 220, ideal: 250, max: 300)
+        } detail: {
+            if let room = state.selectedRoom {
+                roomDetail(room)
+            } else {
+                ContentUnavailableView("Выберите комнату", systemImage: "video.bubble.left", description: Text("Создайте встречу или войдите по ссылке-приглашению."))
+            }
+        }
+        .toolbar {
+            ToolbarItemGroup(placement: .primaryAction) {
+                Button { state.showNewRoomSheet = true } label: {
+                    Label("Новая встреча", systemImage: "plus.circle.fill")
+                }
+                Button { state.showJoinLinkSheet = true } label: {
+                    Label("Войти по ссылке", systemImage: "link.badge.plus")
+                }
+            }
+        }
+        .sheet(isPresented: $state.showNewRoomSheet) { NewRoomSheet() }
+        .sheet(isPresented: $state.showJoinLinkSheet) { JoinLinkSheet() }
+        .sheet(isPresented: $state.showSettingsSheet) { ServerSettingsSheet() }
+        .alert("Завершить участие в конференции?", isPresented: $state.showLeaveWarning) {
+            Button("Остаться", role: .cancel) {}
+            Button("Выйти и закрыть", role: .destructive) {
+                if let slug = state.inCallRoomSlug {
+                    state.inCallRoomSlug = nil
+                    ComStore.shared.addMessage(roomSlug: slug, sender: "COM42", body: "Вы вышли из звонка. Если участников больше нет, конференция закрывается автоматически.", isSystem: true)
+                }
+            }
+        } message: {
+            let cnt = state.inCallRoomSlug.flatMap { state.activeCounts[$0] } ?? 0
+            Text(cnt <= 1
+                 ? "Вы последний участник этой конференции. После выхода она закроется автоматически."
+                 : "Вы выйдете из видеозвонка. Конференция закроется автоматически, когда выйдут все остальные участники.")
+        }
+    }
+
+    @ViewBuilder
+    private func roomRow(_ room: ComRoom, isLive: Bool) -> some View {
+        HStack(spacing: 10) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 8)
+                    .fill(isLive ? Color.green.opacity(0.18) : accent.opacity(0.14))
+                    .frame(width: 30, height: 30)
+                Image(systemName: room.kind == .meeting ? "video.fill" : "number")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(isLive ? Color.green : accent)
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(room.title)
+                    .font(.system(size: 13, weight: .semibold))
+                    .lineLimit(1)
+                if isLive {
+                    let c = max(1, state.activeCounts[room.slug] ?? 1)
+                    Text("● В эфире: \(c) участн.")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(.green)
+                } else {
+                    Text("/join/\(room.slug)")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+            }
+            Spacer()
+            if hoveredRoomId == room.id {
+                Button { state.copyInvite(for: room) } label: {
+                    Image(systemName: "link")
+                        .font(.system(size: 11))
+                }
+                .buttonStyle(.borderless)
+                .help("Скопировать ссылку")
+
+                Button(role: .destructive) { state.deleteRoom(room) } label: {
+                    Image(systemName: "trash")
+                        .font(.system(size: 11))
+                }
+                .buttonStyle(.borderless)
+                .help("Удалить комнату")
+            }
+        }
+        .padding(.vertical, 3)
+        .onHover { inside in hoveredRoomId = inside ? room.id : nil }
+    }
+
+    @ViewBuilder
+    private func roomDetail(_ room: ComRoom) -> some View {
+        let isThisCallOpen = (state.inCallRoomSlug == room.slug)
+        VStack(spacing: 0) {
+            // Modern Header Bar
+            HStack(spacing: 14) {
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 8) {
+                        Text(room.title)
+                            .font(.system(size: 18, weight: .bold))
+                        if (state.activeCounts[room.slug] ?? 0) > 0 {
+                            Text("● LIVE \(state.activeCounts[room.slug] ?? 1)")
+                                .font(.system(size: 11, weight: .bold))
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 3)
+                                .background(Color.green.opacity(0.18))
+                                .foregroundStyle(.green)
+                                .clipShape(Capsule())
+                        }
+                    }
+                    Text(state.copiedToast ?? ComStore.shared.inviteLink(for: room))
+                        .font(.system(size: 11.5, design: .monospaced))
+                        .foregroundStyle(state.copiedToast != nil ? Color.green : .secondary)
+                        .lineLimit(1)
+                }
+                Spacer()
+                Button { state.copyInvite(for: room) } label: {
+                    Label("Ссылка", systemImage: "doc.on.doc")
+                }
+                .buttonStyle(.bordered)
+
+                Button {
+                    if let u = URL(string: ComStore.shared.inviteLink(for: room)) { NSWorkspace.shared.open(u) }
+                } label: {
+                    Label("В браузере", systemImage: "safari")
+                }
+                .buttonStyle(.bordered)
+
+                Button {
+                    if isThisCallOpen {
+                        state.showLeaveWarning = true
+                    } else {
+                        state.inCallRoomSlug = room.slug
+                    }
+                } label: {
+                    Label(isThisCallOpen ? "Выйти" : "Начать звонок", systemImage: isThisCallOpen ? "phone.down.fill" : "video.fill")
+                        .fontWeight(.semibold)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(isThisCallOpen ? .red : accent)
+            }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 14)
+            .background(.bar)
+
+            Divider()
+
+            // Live Video Stage (Full Teams/Meet Cinema View when in call)
+            if isThisCallOpen, let url = URL(string: ComStore.shared.inviteLink(for: room)) {
+                CallWebView(url: url)
+                    .frame(minHeight: 380, maxHeight: .infinity)
+            } else {
+                // Clean Chat Feed when not in full-stage call
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        LazyVStack(alignment: .leading, spacing: 12) {
+                            ForEach(state.messagesForSelected(), id: \.id) { msg in
+                                messageRow(msg).id(msg.id)
+                            }
+                        }
+                        .padding(20)
+                    }
+                    .onChange(of: state.messages.count) { _, _ in
+                        if let last = state.messagesForSelected().last {
+                            withAnimation { proxy.scrollTo(last.id, anchor: .bottom) }
+                        }
+                    }
+                }
+
+                // Floating Rounded Message Composer
+                HStack(spacing: 10) {
+                    TextField("Написать сообщение в \(room.title)…", text: $draftText)
+                        .textFieldStyle(.plain)
+                        .font(.system(size: 14))
+                        .onSubmit { sendDraft(room: room) }
+                    Button { sendDraft(room: room) } label: {
+                        Image(systemName: "arrow.up.circle.fill")
+                            .font(.system(size: 24))
+                            .foregroundStyle(draftText.trimmingCharacters(in: .whitespaces).isEmpty ? Color.secondary.opacity(0.4) : accent)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(draftText.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 11)
+                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Color.primary.opacity(0.08), lineWidth: 1))
+                .padding(.horizontal, 18)
+                .padding(.bottom, 16)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func messageRow(_ msg: ComChatMessage) -> some View {
+        if msg.isSystem {
+            HStack {
+                Spacer()
+                Text("\(msg.body)  •  \(msg.timestampISO)")
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 5)
+                    .background(Color.primary.opacity(0.05), in: Capsule())
+                Spacer()
+            }
+        } else {
+            HStack(alignment: .top, spacing: 12) {
+                Circle()
+                    .fill(LinearGradient(colors: [accent, Color.blue], startPoint: .topLeading, endPoint: .bottomTrailing))
+                    .frame(width: 34, height: 34)
+                    .overlay(Text(String(msg.sender.prefix(2)).uppercased()).font(.system(size: 12, weight: .bold)).foregroundStyle(.white))
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(msg.sender).font(.system(size: 13.5, weight: .semibold))
+                        Text(msg.timestampISO).font(.system(size: 11)).foregroundStyle(.tertiary)
+                    }
+                    Text(msg.body)
+                        .font(.system(size: 14))
+                        .textSelection(.enabled)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                }
+                Spacer(minLength: 40)
+            }
+        }
+    }
+
+    private func sendDraft(room: ComRoom) {
+        let t = draftText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty else { return }
+        draftText = ""
+        ComStore.shared.addMessage(roomSlug: room.slug, sender: ComStore.shared.config.displayName, body: t)
+    }
+}
+
+// MARK: - Clean Sheets
+
+private struct NewRoomSheet: View {
+    @Environment(\.dismiss) var dismiss
+    @State private var title = ""
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Новая встреча или комната").font(.title3.bold())
+            Text("Сразу создастся ссылка-приглашение для браузера без установки.").font(.caption).foregroundStyle(.secondary)
+            TextField("Название (например: Планерка)", text: $title).textFieldStyle(.roundedBorder)
+            HStack {
+                Spacer()
+                Button("Отмена") { dismiss() }
+                Button("Создать и открыть") {
+                    let clean = title.trimmingCharacters(in: .whitespacesAndNewlines)
+                    let slug = ComStore.shared.sanitizeSlug(clean.isEmpty ? "meet-\(Int.random(in: 100...999))" : clean.replacingOccurrences(of: " ", with: "-"))
+                    let r = ComStore.shared.ensureRoom(slug: slug, title: clean.isEmpty ? slug : clean, kind: .meeting)
+                    ComAppState.shared.selectedRoomId = r.id
+                    ComAppState.shared.inCallRoomSlug = r.slug
+                    dismiss()
+                }
+                .buttonStyle(.borderedProminent)
+            }
+        }
+        .padding(22)
+        .frame(width: 380)
+    }
+}
+
+private struct JoinLinkSheet: View {
+    @Environment(\.dismiss) var dismiss
+    @State private var link = ""
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Войти по приглашению").font(.title3.bold())
+            TextField("https://meet.off42.app/join/… или com42://join/…", text: $link).textFieldStyle(.roundedBorder)
+            HStack {
+                Spacer()
+                Button("Отмена") { dismiss() }
+                Button("Подключиться") {
+                    if let slug = ComStore.parseInviteSlug(link) {
+                        let r = ComStore.shared.ensureRoom(slug: slug)
+                        ComAppState.shared.selectedRoomId = r.id
+                        ComAppState.shared.inCallRoomSlug = r.slug
+                    }
+                    dismiss()
+                }
+                .buttonStyle(.borderedProminent)
+            }
+        }
+        .padding(22)
+        .frame(width: 400)
+    }
+}
+
+private struct ServerSettingsSheet: View {
+    @Environment(\.dismiss) var dismiss
+    @State private var name = ComStore.shared.config.displayName
+    @State private var baseURL = ComStore.shared.config.publicBaseURL
+    @State private var sfuURL = ComStore.shared.config.sfuWSURL
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Настройки сервера COM42").font(.title3.bold())
+            Text("Для интернета (3+ участников) укажите ваш домен проброса и LiveKit SFU.").font(.caption).foregroundStyle(.secondary)
+            Form {
+                TextField("Ваше имя", text: $name)
+                TextField("Адрес приглашений", text: $baseURL)
+                TextField("LiveKit SFU (wss://…)", text: $sfuURL)
+            }
+            .formStyle(.grouped)
+            HStack {
+                Spacer()
+                Button("Отмена") { dismiss() }
+                Button("Сохранить") {
+                    ComStore.shared.config.displayName = name
+                    ComStore.shared.config.publicBaseURL = baseURL
+                    ComStore.shared.config.sfuWSURL = sfuURL
+                    ComStore.shared.save()
+                    ComAppState.shared.syncFromStore()
+                    dismiss()
+                }
+                .buttonStyle(.borderedProminent)
+            }
+        }
+        .padding(22)
+        .frame(width: 440)
+    }
+}
+
+// MARK: - Window Controller Wrapper
+
+final class ComWindowController: NSWindowController {
+    init() {
         let win = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 1120, height: 740),
+            contentRect: NSRect(x: 0, y: 0, width: 1180, height: 760),
             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
             backing: .buffered,
             defer: false
         )
         win.title = "COM42"
-        win.subtitle = "Chat & Instant Browser Calls"
         win.toolbarStyle = .unified
-        win.minSize = NSSize(width: 820, height: 540)
+        win.minSize = NSSize(width: 860, height: 560)
+        win.contentViewController = NSHostingController(rootView: ComRootView())
         win.center()
         super.init(window: win)
-        win.delegate = self
-
-        let tb = NSToolbar(identifier: "COM42Toolbar")
-        tb.delegate = self
-        tb.displayMode = .iconOnly
-        win.toolbar = tb
-
-        buildSplitLayout()
-        win.contentViewController = splitVC
-
-        store.onChange = { [weak self] in self?.reloadAll() }
-        selectedRoom = store.rooms.first
-        reloadAll()
     }
-
     required init?(coder: NSCoder) { fatalError("init(coder:) not supported") }
 
-    // MARK: - NSToolbar
-
-    func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [.toggleSidebar, .sidebarTrackingSeparator, TB.newRoom, TB.joinLink, .flexibleSpace, TB.copyLink, TB.browser, TB.settings]
-    }
-
-    func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        toolbarDefaultItemIdentifiers(toolbar)
-    }
-
-    func toolbar(_ toolbar: NSToolbar, itemForItemIdentifier itemIdentifier: NSToolbarItem.Identifier, willBeInsertedIntoToolbar flag: Bool) -> NSToolbarItem? {
-        let item = NSToolbarItem(itemIdentifier: itemIdentifier)
-        switch itemIdentifier {
-        case TB.newRoom:
-            item.label = "New Room"
-            item.toolTip = "Create a new meeting or chat room (⌘N)"
-            item.image = NSImage(systemSymbolName: "square.and.pencil", accessibilityDescription: "New Room")
-            item.target = self; item.action = #selector(newRoomAction)
-        case TB.joinLink:
-            item.label = "Join Link"
-            item.toolTip = "Join a meeting by invite link (⌘J)"
-            item.image = NSImage(systemSymbolName: "link.badge.plus", accessibilityDescription: "Join Link")
-            item.target = self; item.action = #selector(joinByLinkAction)
-        case TB.copyLink:
-            item.label = "Copy Invite"
-            item.toolTip = "Copy browser guest invite link"
-            item.image = NSImage(systemSymbolName: "doc.on.doc", accessibilityDescription: "Copy Invite")
-            item.target = self; item.action = #selector(copyInviteAction)
-        case TB.browser:
-            item.label = "Open Browser"
-            item.toolTip = "Open guest call link in browser"
-            item.image = NSImage(systemSymbolName: "safari", accessibilityDescription: "Open in Browser")
-            item.target = self; item.action = #selector(openInBrowserAction)
-        case TB.settings:
-            item.label = "Server"
-            item.toolTip = "Configure relay / LiveKit SFU server (⌘,)"
-            item.image = NSImage(systemSymbolName: "gearshape", accessibilityDescription: "Server Settings")
-            item.target = self; item.action = #selector(serverSettingsAction)
-        default: return nil
-        }
-        return item
-    }
-
-    // MARK: - Split Layout
-
-    private func buildSplitLayout() {
-        // Sidebar VC
-        let sideVC = NSViewController()
-        let sideView = NSView()
-        sideVC.view = sideView
-
-        let colRoom = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("room"))
-        colRoom.width = 210
-        roomsTable.addTableColumn(colRoom)
-        roomsTable.headerView = nil
-        roomsTable.style = .sourceList
-        roomsTable.rowHeight = 36
-        roomsTable.dataSource = self
-        roomsTable.delegate = self
-
-        let sideScroll = NSScrollView()
-        sideScroll.documentView = roomsTable
-        sideScroll.drawsBackground = false
-        sideScroll.hasVerticalScroller = true
-        sideScroll.translatesAutoresizingMaskIntoConstraints = false
-
-        serverStatusPill.font = .systemFont(ofSize: 11, weight: .medium)
-        serverStatusPill.textColor = .systemGreen
-        serverStatusPill.translatesAutoresizingMaskIntoConstraints = false
-
-        sideView.addSubview(sideScroll)
-        sideView.addSubview(serverStatusPill)
-        NSLayoutConstraint.activate([
-            sideScroll.topAnchor.constraint(equalTo: sideView.topAnchor),
-            sideScroll.leadingAnchor.constraint(equalTo: sideView.leadingAnchor),
-            sideScroll.trailingAnchor.constraint(equalTo: sideView.trailingAnchor),
-            sideScroll.bottomAnchor.constraint(equalTo: serverStatusPill.topAnchor, constant: -8),
-            serverStatusPill.leadingAnchor.constraint(equalTo: sideView.leadingAnchor, constant: 16),
-            serverStatusPill.trailingAnchor.constraint(equalTo: sideView.trailingAnchor, constant: -12),
-            serverStatusPill.bottomAnchor.constraint(equalTo: sideView.bottomAnchor, constant: -12),
-        ])
-
-        // Main Workspace VC
-        let mainVC = NSViewController()
-        let mainView = NSView()
-        mainView.wantsLayer = true
-        mainVC.view = mainView
-
-        // Clean Room Header Card
-        let headerCard = NSView()
-        headerCard.wantsLayer = true
-        headerCard.layer?.backgroundColor = NSColor.controlBackgroundColor.cgColor
-        headerCard.translatesAutoresizingMaskIntoConstraints = false
-
-        roomTitleLabel.font = .systemFont(ofSize: 17, weight: .bold)
-        inviteURLLabel.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
-        inviteURLLabel.textColor = .secondaryLabelColor
-        inviteURLLabel.lineBreakMode = .byTruncatingMiddle
-
-        let titleCol = NSStackView(views: [roomTitleLabel, inviteURLLabel])
-        titleCol.orientation = .vertical
-        titleCol.alignment = .leading
-        titleCol.spacing = 2
-
-        callBtn.bezelStyle = .rounded
-        callBtn.contentTintColor = .white
-        callBtn.bezelColor = .comAccent
-        callBtn.image = NSImage(systemSymbolName: "video.fill", accessibilityDescription: "Call")
-        callBtn.imagePosition = .imageLeading
-        callBtn.target = self
-        callBtn.action = #selector(toggleCallAction)
-
-        let copyPill = NSButton(title: "Copy Invite Link", image: NSImage(systemSymbolName: "link", accessibilityDescription: "Copy") ?? NSImage(), target: self, action: #selector(copyInviteAction))
-        copyPill.bezelStyle = .rounded
-        copyPill.imagePosition = .imageLeading
-
-        let headerRow = NSStackView(views: [titleCol, NSView(), copyPill, callBtn])
-        headerRow.orientation = .horizontal
-        headerRow.spacing = 10
-        headerRow.alignment = .centerY
-        headerRow.translatesAutoresizingMaskIntoConstraints = false
-        headerCard.addSubview(headerRow)
-
-        let headerSep = NSBox()
-        headerSep.boxType = .separator
-        headerSep.translatesAutoresizingMaskIntoConstraints = false
-
-        // Collapsible Call Stage
-        callStageContainer.wantsLayer = true
-        callStageContainer.layer?.backgroundColor = NSColor(white: 0.08, alpha: 1).cgColor
-        callStageContainer.translatesAutoresizingMaskIntoConstraints = false
-        callStageHeightConstraint = callStageContainer.heightAnchor.constraint(equalToConstant: 0)
-
-        // Messages Stream
-        let colMsg = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("msg"))
-        colMsg.width = 720
-        messagesTable.addTableColumn(colMsg)
-        messagesTable.headerView = nil
-        messagesTable.usesAutomaticRowHeights = true
-        messagesTable.selectionHighlightStyle = .none
-        messagesTable.intercellSpacing = NSSize(width: 0, height: 8)
-        messagesTable.backgroundColor = .clear
-        messagesTable.dataSource = self
-        messagesTable.delegate = self
-
-        let msgScroll = NSScrollView()
-        msgScroll.documentView = messagesTable
-        msgScroll.hasVerticalScroller = true
-        msgScroll.drawsBackground = false
-        msgScroll.contentInsets = NSEdgeInsets(top: 12, left: 0, bottom: 12, right: 0)
-        msgScroll.translatesAutoresizingMaskIntoConstraints = false
-
-        // Rounded Composer Bar
-        let composerBar = NSView()
-        composerBar.wantsLayer = true
-        composerBar.layer?.backgroundColor = NSColor.controlBackgroundColor.cgColor
-        composerBar.layer?.cornerRadius = 12
-        composerBar.layer?.borderWidth = 1
-        composerBar.layer?.borderColor = NSColor.separatorColor.cgColor
-        composerBar.translatesAutoresizingMaskIntoConstraints = false
-
-        chatInput.isBordered = false
-        chatInput.drawsBackground = false
-        chatInput.focusRingType = .none
-        chatInput.font = .systemFont(ofSize: 13.5)
-        chatInput.placeholderString = "Write a message to room… (Enter to send)"
-        chatInput.target = self
-        chatInput.action = #selector(sendMessageAction)
-        chatInput.translatesAutoresizingMaskIntoConstraints = false
-
-        let sendBtn = NSButton(image: NSImage(systemSymbolName: "arrow.up.circle.fill", accessibilityDescription: "Send") ?? NSImage(), target: self, action: #selector(sendMessageAction))
-        sendBtn.isBordered = false
-        sendBtn.contentTintColor = .comAccent
-        sendBtn.symbolConfiguration = .init(pointSize: 22, weight: .semibold)
-        sendBtn.translatesAutoresizingMaskIntoConstraints = false
-
-        composerBar.addSubview(chatInput)
-        composerBar.addSubview(sendBtn)
-        NSLayoutConstraint.activate([
-            chatInput.leadingAnchor.constraint(equalTo: composerBar.leadingAnchor, constant: 14),
-            chatInput.trailingAnchor.constraint(equalTo: sendBtn.leadingAnchor, constant: -8),
-            chatInput.centerYAnchor.constraint(equalTo: composerBar.centerYAnchor),
-            sendBtn.trailingAnchor.constraint(equalTo: composerBar.trailingAnchor, constant: -8),
-            sendBtn.centerYAnchor.constraint(equalTo: composerBar.centerYAnchor),
-            composerBar.heightAnchor.constraint(equalToConstant: 44),
-        ])
-
-        mainView.addSubview(headerCard)
-        mainView.addSubview(headerSep)
-        mainView.addSubview(callStageContainer)
-        mainView.addSubview(msgScroll)
-        mainView.addSubview(composerBar)
-
-        NSLayoutConstraint.activate([
-            headerCard.topAnchor.constraint(equalTo: mainView.safeAreaLayoutGuide.topAnchor),
-            headerCard.leadingAnchor.constraint(equalTo: mainView.leadingAnchor),
-            headerCard.trailingAnchor.constraint(equalTo: mainView.trailingAnchor),
-            headerCard.heightAnchor.constraint(equalToConstant: 62),
-            headerRow.leadingAnchor.constraint(equalTo: headerCard.leadingAnchor, constant: 20),
-            headerRow.trailingAnchor.constraint(equalTo: headerCard.trailingAnchor, constant: -20),
-            headerRow.centerYAnchor.constraint(equalTo: headerCard.centerYAnchor),
-
-            headerSep.topAnchor.constraint(equalTo: headerCard.bottomAnchor),
-            headerSep.leadingAnchor.constraint(equalTo: mainView.leadingAnchor),
-            headerSep.trailingAnchor.constraint(equalTo: mainView.trailingAnchor),
-
-            callStageContainer.topAnchor.constraint(equalTo: headerSep.bottomAnchor),
-            callStageContainer.leadingAnchor.constraint(equalTo: mainView.leadingAnchor),
-            callStageContainer.trailingAnchor.constraint(equalTo: mainView.trailingAnchor),
-            callStageHeightConstraint,
-
-            msgScroll.topAnchor.constraint(equalTo: callStageContainer.bottomAnchor),
-            msgScroll.leadingAnchor.constraint(equalTo: mainView.leadingAnchor),
-            msgScroll.trailingAnchor.constraint(equalTo: mainView.trailingAnchor),
-            msgScroll.bottomAnchor.constraint(equalTo: composerBar.topAnchor, constant: -10),
-
-            composerBar.leadingAnchor.constraint(equalTo: mainView.leadingAnchor, constant: 18),
-            composerBar.trailingAnchor.constraint(equalTo: mainView.trailingAnchor, constant: -18),
-            composerBar.bottomAnchor.constraint(equalTo: mainView.bottomAnchor, constant: -14),
-        ])
-
-        let sideItem = NSSplitViewItem(sidebarWithViewController: sideVC)
-        sideItem.minimumThickness = 210
-        sideItem.maximumThickness = 270
-        let mainItem = NSSplitViewItem(viewController: mainVC)
-        mainItem.minimumThickness = 520
-        splitVC.addSplitViewItem(sideItem)
-        splitVC.addSplitViewItem(mainItem)
-    }
-
-    // MARK: - Reload (Recursion-Safe!)
-
     func joinRoom(slug: String, autoStartCall: Bool = true) {
-        let room = store.ensureRoom(slug: slug)
-        selectedRoom = room
-        reloadAll()
-        if autoStartCall && !callActive { toggleCallAction() }
+        let r = ComStore.shared.ensureRoom(slug: slug)
+        ComAppState.shared.selectedRoomId = r.id
+        if autoStartCall { ComAppState.shared.inCallRoomSlug = r.slug }
     }
-
-    func reloadAll() {
-        guard !isReloading else { return }
-        isReloading = true
-        defer { isReloading = false }
-
-        roomsTable.reloadData()
-        if let r = selectedRoom, let idx = store.rooms.firstIndex(where: { $0.id == r.id }) {
-            if roomsTable.selectedRow != idx {
-                roomsTable.selectRowIndexes(IndexSet(integer: idx), byExtendingSelection: false)
-            }
-            roomTitleLabel.stringValue = r.title
-            inviteURLLabel.stringValue = store.inviteLink(for: r)
-        }
-        serverStatusPill.stringValue = LocalCallServer.shared.isRunning ? "● Local Relay :4280" : "● Offline Ready"
-        messagesTable.reloadData()
-        let count = currentMessages().count
-        if count > 0 { messagesTable.scrollRowToVisible(count - 1) }
-    }
-
-    private func currentMessages() -> [ComChatMessage] {
-        guard let r = selectedRoom else { return [] }
-        return store.messages(for: r.id)
-    }
-
-    // MARK: - Actions
-
-    func webView(_ webView: WKWebView, requestMediaCapturePermissionFor origin: WKSecurityOrigin, initiatedByFrame frame: WKFrameInfo, type: WKMediaCaptureType, decisionHandler: @escaping (WKPermissionDecision) -> Void) {
-        decisionHandler(.grant)
-    }
-
-    @objc private func toggleCallAction() {
-        guard let r = selectedRoom else { return }
-        callActive.toggle()
-        if callActive {
-            callBtn.title = "End Call"
-            callBtn.bezelColor = .systemRed
-            callStageHeightConstraint.constant = 340
-            if callWebView == nil {
-                let cfg = WKWebViewConfiguration()
-                cfg.mediaTypesRequiringUserActionForPlayback = []
-                let wv = WKWebView(frame: .zero, configuration: cfg)
-                wv.uiDelegate = self
-                wv.translatesAutoresizingMaskIntoConstraints = false
-                callStageContainer.addSubview(wv)
-                NSLayoutConstraint.activate([
-                    wv.topAnchor.constraint(equalTo: callStageContainer.topAnchor),
-                    wv.bottomAnchor.constraint(equalTo: callStageContainer.bottomAnchor),
-                    wv.leadingAnchor.constraint(equalTo: callStageContainer.leadingAnchor),
-                    wv.trailingAnchor.constraint(equalTo: callStageContainer.trailingAnchor),
-                ])
-                callWebView = wv
-            }
-            if let url = URL(string: store.inviteLink(for: r)) {
-                callWebView?.load(URLRequest(url: url))
-            }
-            store.addMessage(roomSlug: r.slug, sender: "COM42", body: "\(store.config.displayName) started a call", isSystem: true)
-        } else {
-            callBtn.title = "Start Call"
-            callBtn.bezelColor = .comAccent
-            callStageHeightConstraint.constant = 0
-            callWebView?.loadHTMLString("", baseURL: nil)
-        }
-    }
-
-    @objc private func copyInviteAction() {
-        guard let r = selectedRoom else { return }
-        let link = store.inviteLink(for: r)
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(link, forType: .string)
-        inviteURLLabel.stringValue = "Copied ✓  \(link)"
-    }
-
-    @objc private func openInBrowserAction() {
-        guard let r = selectedRoom, let url = URL(string: store.inviteLink(for: r)) else { return }
-        NSWorkspace.shared.open(url)
-    }
-
-    @objc private func sendMessageAction() {
-        guard let r = selectedRoom else { return }
-        let text = chatInput.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return }
-        chatInput.stringValue = ""
-        store.addMessage(roomSlug: r.slug, sender: store.config.displayName, body: text)
-    }
-
-    @objc func newRoomAction() {
-        let alert = NSAlert()
-        alert.messageText = "New Meeting or Room"
-        alert.informativeText = "An instant browser guest invite link will be generated automatically."
-        alert.addButton(withTitle: "Create")
-        alert.addButton(withTitle: "Cancel")
-        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 280, height: 24))
-        field.placeholderString = "e.g. Design Review"
-        alert.accessoryView = field
-        guard alert.runModal() == .alertFirstButtonReturn else { return }
-        let title = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-        let slug = store.sanitizeSlug(title.isEmpty ? "call-\(Int.random(in: 100...999))" : title.replacingOccurrences(of: " ", with: "-"))
-        selectedRoom = store.ensureRoom(slug: slug, title: title.isEmpty ? slug : title, kind: .meeting)
-        reloadAll()
-    }
-
-    @objc func joinByLinkAction() {
-        let alert = NSAlert()
-        alert.messageText = "Join by Invite Link"
-        alert.informativeText = "Paste a COM42 invite link (https://…/join/room or com42://join/room)."
-        alert.addButton(withTitle: "Join")
-        alert.addButton(withTitle: "Cancel")
-        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 320, height: 24))
-        field.placeholderString = "https://meet.off42.app/join/daily-standup"
-        alert.accessoryView = field
-        guard alert.runModal() == .alertFirstButtonReturn,
-              let slug = ComStore.parseInviteSlug(field.stringValue) else { return }
-        joinRoom(slug: slug, autoStartCall: true)
-    }
-
-    @objc func serverSettingsAction() {
-        let alert = NSAlert()
-        alert.messageText = "COM42 Server & Identity"
-        alert.informativeText = "Use http://localhost:4280 locally, or enter your relay/LiveKit server URL for 3+ internet calls."
-        alert.addButton(withTitle: "Save")
-        alert.addButton(withTitle: "Cancel")
-        let box = NSView(frame: NSRect(x: 0, y: 0, width: 340, height: 110))
-        let nameF = NSTextField(frame: NSRect(x: 0, y: 80, width: 340, height: 24))
-        nameF.stringValue = store.config.displayName
-        nameF.placeholderString = "Your Display Name"
-        let baseF = NSTextField(frame: NSRect(x: 0, y: 44, width: 340, height: 24))
-        baseF.stringValue = store.config.publicBaseURL
-        baseF.placeholderString = "Invite Base URL (e.g. https://meet.yourdomain.com)"
-        let sfuF = NSTextField(frame: NSRect(x: 0, y: 8, width: 340, height: 24))
-        sfuF.stringValue = store.config.sfuWSURL
-        sfuF.placeholderString = "LiveKit SFU WebSocket URL (wss://...)"
-        [nameF, baseF, sfuF].forEach(box.addSubview)
-        alert.accessoryView = box
-        guard alert.runModal() == .alertFirstButtonReturn else { return }
-        if !nameF.stringValue.trimmingCharacters(in: .whitespaces).isEmpty { store.config.displayName = nameF.stringValue }
-        if !baseF.stringValue.trimmingCharacters(in: .whitespaces).isEmpty { store.config.publicBaseURL = baseF.stringValue }
-        store.config.sfuWSURL = sfuF.stringValue.trimmingCharacters(in: .whitespaces)
-        store.save()
-        reloadAll()
-    }
-
-    // MARK: - Tables
-
-    func numberOfRows(in tableView: NSTableView) -> Int {
-        tableView === roomsTable ? store.rooms.count : currentMessages().count
-    }
-
-    func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
-        if tableView === roomsTable {
-            let r = store.rooms[row]
-            let cell = NSTableCellView()
-            let sym = r.kind == .meeting ? "video.fill" : "number"
-            let icon = NSImageView(image: NSImage(systemSymbolName: sym, accessibilityDescription: r.title) ?? NSImage())
-            icon.contentTintColor = .comAccent
-            let title = NSTextField(labelWithString: r.title)
-            title.font = .systemFont(ofSize: 13, weight: .medium)
-            let st = NSStackView(views: [icon, title])
-            st.orientation = .horizontal
-            st.spacing = 8
-            st.translatesAutoresizingMaskIntoConstraints = false
-            cell.addSubview(st)
-            NSLayoutConstraint.activate([
-                st.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 6),
-                st.trailingAnchor.constraint(equalTo: cell.trailingAnchor, constant: -6),
-                st.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
-            ])
-            return cell
-        }
-
-        let m = currentMessages()[row]
-        let cell = NSTableCellView()
-        let avatar = makeAvatarBadge(name: m.sender, size: 32)
-        let senderLbl = NSTextField(labelWithString: m.sender)
-        senderLbl.font = .systemFont(ofSize: 13, weight: .semibold)
-        let timeLbl = NSTextField(labelWithString: m.timestampISO)
-        timeLbl.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
-        timeLbl.textColor = .tertiaryLabelColor
-        let topRow = NSStackView(views: [senderLbl, timeLbl])
-        topRow.orientation = .horizontal
-        topRow.spacing = 6
-        topRow.alignment = .firstBaseline
-
-        let bodyLbl = NSTextField(wrappingLabelWithString: m.body)
-        bodyLbl.font = .systemFont(ofSize: 13.5)
-        bodyLbl.textColor = m.isSystem ? .secondaryLabelColor : .labelColor
-
-        let textCol = NSStackView(views: [topRow, bodyLbl])
-        textCol.orientation = .vertical
-        textCol.alignment = .leading
-        textCol.spacing = 3
-
-        let card = NSView()
-        card.wantsLayer = true
-        if m.isSystem {
-            card.layer?.backgroundColor = NSColor.comAccentSoft.cgColor
-            card.layer?.cornerRadius = 10
-        }
-        card.translatesAutoresizingMaskIntoConstraints = false
-
-        let rowStack = NSStackView(views: [avatar, textCol])
-        rowStack.orientation = .horizontal
-        rowStack.alignment = .top
-        rowStack.spacing = 12
-        rowStack.translatesAutoresizingMaskIntoConstraints = false
-        card.addSubview(rowStack)
-        cell.addSubview(card)
-
-        NSLayoutConstraint.activate([
-            card.topAnchor.constraint(equalTo: cell.topAnchor, constant: 2),
-            card.bottomAnchor.constraint(equalTo: cell.bottomAnchor, constant: -2),
-            card.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 16),
-            card.trailingAnchor.constraint(equalTo: cell.trailingAnchor, constant: -16),
-            rowStack.topAnchor.constraint(equalTo: card.topAnchor, constant: 8),
-            rowStack.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -8),
-            rowStack.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 10),
-            rowStack.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -10),
-        ])
-        return cell
-    }
-
-    func tableViewSelectionDidChange(_ notification: Notification) {
-        guard !isReloading, (notification.object as? NSTableView) === roomsTable else { return }
-        let row = roomsTable.selectedRow
-        guard store.rooms.indices.contains(row) else { return }
-        selectedRoom = store.rooms[row]
-        reloadAll()
-    }
+    @objc func newRoomAction() { ComAppState.shared.showNewRoomSheet = true }
+    @objc func joinByLinkAction() { ComAppState.shared.showJoinLinkSheet = true }
+    @objc func serverSettingsAction() { ComAppState.shared.showSettingsSheet = true }
 }
