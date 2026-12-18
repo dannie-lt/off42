@@ -4,6 +4,13 @@ enum ComRoomKind: String, Codable {
     case channel, direct, meeting, saved
 }
 
+enum ComDeliveryStatus: String, Codable, Equatable {
+    case pending    // ⏱ local / waiting for user to confirm relay
+    case sent       // ✓ uploaded to temporary server relay
+    case delivered  // ✓✓ grey — downloaded by recipient & purged from server
+    case read       // ✓✓ blue — opened & read by recipient
+}
+
 struct ComChatMessage: Codable, Equatable, Identifiable {
     var id: String
     var roomId: String
@@ -15,6 +22,10 @@ struct ComChatMessage: Codable, Equatable, Identifiable {
     var replyToId: String? = nil
     var replyPreview: String? = nil
     var attachmentName: String? = nil
+    var fileId: String? = nil
+    var fileSize: Int? = nil
+    var localFilePath: String? = nil
+    var deliveryStatus: ComDeliveryStatus? = nil
     var reactions: [String: [String]]? = nil
 }
 
@@ -38,6 +49,7 @@ struct ComServerConfig: Codable, Equatable {
     var myUsername: String = ""
     var myUserId: String = ""
     var myPhoneHash: String = ""
+    var alwaysRelayWhenOffline: Bool = false
 
     var isRegistered: Bool { !myUserId.isEmpty && !myPhone.isEmpty }
 }
@@ -163,13 +175,36 @@ final class ComStore {
         URLSession.shared.dataTask(with: req).resume()
     }
 
-    func addMessage(roomSlug: String, sender: String, body: String, isSystem: Bool = false, replyToId: String? = nil, replyPreview: String? = nil, attachmentName: String? = nil) {
+    let filesDirURL: URL = {
+        let appSup = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
+        let dir = appSup.appendingPathComponent("COM42/Files", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }()
+
+    func saveLocalFileCopy(from sourceURL: URL, fileId: String) -> (localPath: String, size: Int)? {
+        guard let data = try? Data(contentsOf: sourceURL) else { return nil }
+        let safeName = sourceURL.lastPathComponent.replacingOccurrences(of: "/", with: "_")
+        let dst = filesDirURL.appendingPathComponent("\(fileId)-\(safeName)")
+        try? data.write(to: dst, options: .atomic)
+        return (dst.path, data.count)
+    }
+
+    func saveDownloadedFile(data: Data, fileId: String, fileName: String) -> String? {
+        let safeName = fileName.replacingOccurrences(of: "/", with: "_")
+        let dst = filesDirURL.appendingPathComponent("\(fileId)-\(safeName)")
+        try? data.write(to: dst, options: .atomic)
+        return dst.path
+    }
+
+    @discardableResult
+    func addMessage(roomSlug: String, sender: String, body: String, isSystem: Bool = false, replyToId: String? = nil, replyPreview: String? = nil, attachmentName: String? = nil, fileId: String? = nil, fileSize: Int? = nil, localFilePath: String? = nil, deliveryStatus: ComDeliveryStatus = .sent, customId: String? = nil) -> ComChatMessage {
         let room = ensureRoom(slug: roomSlug, asHost: false)
         let tf = DateFormatter()
         tf.dateFormat = "HH:mm"
         let ts = tf.string(from: Date())
         let msg = ComChatMessage(
-            id: UUID().uuidString,
+            id: customId ?? UUID().uuidString,
             roomId: room.id,
             sender: sender,
             senderId: config.myUserId.isEmpty ? nil : config.myUserId,
@@ -179,6 +214,10 @@ final class ComStore {
             replyToId: replyToId,
             replyPreview: replyPreview,
             attachmentName: attachmentName,
+            fileId: fileId,
+            fileSize: fileSize,
+            localFilePath: localFilePath,
+            deliveryStatus: isSystem ? nil : deliveryStatus,
             reactions: [:]
         )
         messages.append(msg)
@@ -188,19 +227,60 @@ final class ComStore {
         }
         save()
         DispatchQueue.main.async { self.onChange?() }
+        return msg
     }
 
-    func replaceMessages(for roomId: String, with remote: [ComChatMessage]) {
-        let existing = messages.filter { $0.roomId == roomId }
-        if existing == remote { return }
-        messages.removeAll { $0.roomId == roomId }
-        messages.append(contentsOf: remote)
-        if let last = remote.last, let idx = rooms.firstIndex(where: { $0.id == roomId }) {
-            rooms[idx].lastMessagePreview = last.body.isEmpty ? (last.attachmentName ?? "") : last.body
-            rooms[idx].lastMessageTime = last.timestampISO
+    /// Merges incoming server relay messages & delivery receipts WITHOUT deleting local device history!
+    func mergeRemote(for roomId: String, incoming: [ComChatMessage], receipts: [String: String]) {
+        var changed = false
+        for msg in incoming {
+            if let idx = messages.firstIndex(where: { $0.id == msg.id }) {
+                if messages[idx].reactions != msg.reactions {
+                    messages[idx].reactions = msg.reactions
+                    changed = true
+                }
+            } else {
+                messages.append(msg)
+                changed = true
+            }
         }
-        save()
-        DispatchQueue.main.async { self.onChange?() }
+        for (mid, rawStatus) in receipts {
+            guard let st = ComDeliveryStatus(rawValue: rawStatus),
+                  let idx = messages.firstIndex(where: { $0.id == mid }) else { continue }
+            if messages[idx].deliveryStatus != st {
+                messages[idx].deliveryStatus = st
+                changed = true
+            }
+        }
+        if let last = messages.last(where: { $0.roomId == roomId }),
+           let rIdx = rooms.firstIndex(where: { $0.id == roomId }) {
+            let prev = last.body.isEmpty ? (last.attachmentName ?? "") : last.body
+            if rooms[rIdx].lastMessagePreview != prev {
+                rooms[rIdx].lastMessagePreview = prev
+                rooms[rIdx].lastMessageTime = last.timestampISO
+                changed = true
+            }
+        }
+        if changed {
+            save()
+            DispatchQueue.main.async { self.onChange?() }
+        }
+    }
+
+    func setLocalFilePath(_ path: String, for messageId: String) {
+        if let idx = messages.firstIndex(where: { $0.id == messageId }) {
+            messages[idx].localFilePath = path
+            save()
+            DispatchQueue.main.async { self.onChange?() }
+        }
+    }
+
+    func setDeliveryStatus(_ status: ComDeliveryStatus, for messageId: String) {
+        if let idx = messages.firstIndex(where: { $0.id == messageId }) {
+            messages[idx].deliveryStatus = status
+            save()
+            DispatchQueue.main.async { self.onChange?() }
+        }
     }
 
     func messages(for roomId: String) -> [ComChatMessage] {
@@ -369,9 +449,15 @@ final class ComRelayClient {
             guard let data,
                   let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
             let activePeers = (obj["activeCallPeers"] as? Int) ?? 0
+            let receipts = (obj["receipts"] as? [String: String]) ?? [:]
+            let myUid = ComStore.shared.config.myUserId
+            let myName = ComStore.shared.config.displayName
+
+            var parsed: [ComChatMessage] = []
             if let rawMsgs = obj["messages"] as? [[String: Any]] {
-                let parsed: [ComChatMessage] = rawMsgs.compactMap { m in
+                parsed = rawMsgs.compactMap { m in
                     guard let id = m["id"] as? String, let sender = m["sender"] as? String else { return nil }
+                    let rawStatus = (m["deliveryStatus"] as? String) ?? "sent"
                     return ComChatMessage(
                         id: id,
                         roomId: room.id,
@@ -383,23 +469,46 @@ final class ComRelayClient {
                         replyToId: m["replyToId"] as? String,
                         replyPreview: m["replyPreview"] as? String,
                         attachmentName: m["attachmentName"] as? String,
+                        fileId: m["fileId"] as? String,
+                        fileSize: m["fileSize"] as? Int,
+                        deliveryStatus: ComDeliveryStatus(rawValue: rawStatus) ?? .sent,
                         reactions: m["reactions"] as? [String: [String]]
                     )
                 }
-                DispatchQueue.main.async {
-                    if !parsed.isEmpty {
-                        ComStore.shared.replaceMessages(for: room.id, with: parsed)
-                    }
-                    completion(activePeers)
+            }
+
+            DispatchQueue.main.async {
+                ComStore.shared.mergeRemote(for: room.id, incoming: parsed, receipts: receipts)
+                // Auto-download incoming files from peers, then ACK delivered/read so server purges them!
+                let incomingFromPeer = parsed.filter { m in
+                    !m.isSystem && m.sender != myName && (myUid.isEmpty || m.senderId != myUid)
                 }
-            } else {
-                DispatchQueue.main.async { completion(activePeers) }
+                let textOnlyIds = incomingFromPeer.filter { ($0.fileId ?? "").isEmpty }.map(\.id)
+                if !textOnlyIds.isEmpty {
+                    self.ackMessages(room: room, messageIds: textOnlyIds, status: "read")
+                }
+                for fm in incomingFromPeer where !(fm.fileId ?? "").isEmpty {
+                    guard let fid = fm.fileId else { continue }
+                    let alreadyLocal = ComStore.shared.messages.first(where: { $0.id == fm.id })?.localFilePath != nil
+                    if !alreadyLocal {
+                        self.downloadFile(room: room, fileId: fid, fileName: fm.attachmentName ?? "file") { localPath in
+                            if let localPath {
+                                ComStore.shared.setLocalFilePath(localPath, for: fm.id)
+                                self.ackMessages(room: room, messageIds: [fm.id], status: "read")
+                            }
+                        }
+                    } else {
+                        self.ackMessages(room: room, messageIds: [fm.id], status: "read")
+                    }
+                }
+                completion(activePeers)
             }
         }.resume()
     }
 
-    func sendMessage(room: ComRoom, body: String, replyTo: ComChatMessage? = nil, attachmentName: String? = nil) {
+    func sendMessage(room: ComRoom, messageId: String, body: String, replyTo: ComChatMessage? = nil, attachmentName: String? = nil, fileId: String? = nil, fileSize: Int? = nil, completion: ((Bool) -> Void)? = nil) {
         var payload: [String: Any] = [
+            "id": messageId,
             "userId": ComStore.shared.config.myUserId.isEmpty ? "local" : ComStore.shared.config.myUserId,
             "sender": ComStore.shared.config.displayName,
             "body": body,
@@ -409,7 +518,72 @@ final class ComRelayClient {
             payload["replyPreview"] = "\(r.sender): \(r.body.prefix(80))"
         }
         if let att = attachmentName { payload["attachmentName"] = att }
-        guard let req = makeRequest("/api/room/\(room.slug)/send", method: "POST", body: payload) else { return }
+        if let fid = fileId { payload["fileId"] = fid }
+        if let fsz = fileSize { payload["fileSize"] = fsz }
+        guard let req = makeRequest("/api/room/\(room.slug)/send", method: "POST", body: payload) else {
+            completion?(false); return
+        }
+        URLSession.shared.dataTask(with: req) { _, resp, err in
+            let ok = err == nil && ((resp as? HTTPURLResponse)?.statusCode ?? 500) < 300
+            DispatchQueue.main.async {
+                if ok { ComStore.shared.setDeliveryStatus(.sent, for: messageId) }
+                completion?(ok)
+            }
+        }.resume()
+    }
+
+    func uploadFile(room: ComRoom, fileId: String, localURL: URL, completion: @escaping (Result<Int, Error>) -> Void) {
+        guard let data = try? Data(contentsOf: localURL) else {
+            completion(.failure(NSError(domain: "COM42", code: 2, userInfo: [NSLocalizedDescriptionKey: "Не удалось прочитать файл"])))
+            return
+        }
+        if data.count > 8 * 1024 * 1024 {
+            completion(.failure(NSError(domain: "COM42", code: 413, userInfo: [NSLocalizedDescriptionKey: "Файл больше 8 МБ (лимит временной пересылки)"])))
+            return
+        }
+        let b64 = data.base64EncodedString()
+        guard let req = makeRequest("/api/room/\(room.slug)/file", method: "POST", body: [
+            "fileId": fileId,
+            "fileName": localURL.lastPathComponent,
+            "mimeType": "application/octet-stream",
+            "dataBase64": b64,
+        ]) else { return }
+        URLSession.shared.dataTask(with: req) { dataResp, resp, err in
+            if let err { DispatchQueue.main.async { completion(.failure(err)) }; return }
+            let code = (resp as? HTTPURLResponse)?.statusCode ?? 500
+            if code >= 300 {
+                let msg = (dataResp.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }?["error"] as? String) ?? "Ошибка загрузки (\(code))"
+                DispatchQueue.main.async { completion(.failure(NSError(domain: "COM42", code: code, userInfo: [NSLocalizedDescriptionKey: msg]))) }
+                return
+            }
+            DispatchQueue.main.async { completion(.success(data.count)) }
+        }.resume()
+    }
+
+    func downloadFile(room: ComRoom, fileId: String, fileName: String, completion: @escaping (String?) -> Void) {
+        guard let req = makeRequest("/api/room/\(room.slug)/file/\(fileId)") else { completion(nil); return }
+        URLSession.shared.dataTask(with: req) { data, _, _ in
+            guard let data,
+                  let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  (obj["ok"] as? Bool) == true,
+                  let b64 = obj["dataBase64"] as? String,
+                  let bytes = Data(base64Encoded: b64),
+                  let path = ComStore.shared.saveDownloadedFile(data: bytes, fileId: fileId, fileName: fileName) else {
+                DispatchQueue.main.async { completion(nil) }
+                return
+            }
+            DispatchQueue.main.async { completion(path) }
+        }.resume()
+    }
+
+    func ackMessages(room: ComRoom, messageIds: [String], status: String) {
+        guard !messageIds.isEmpty,
+              let req = makeRequest("/api/room/\(room.slug)/ack", method: "POST", body: [
+                "actorId": ComStore.shared.config.myUserId.isEmpty ? "local" : ComStore.shared.config.myUserId,
+                "messageIds": messageIds,
+                "status": status,
+                "purge": true,
+              ]) else { return }
         URLSession.shared.dataTask(with: req).resume()
     }
 

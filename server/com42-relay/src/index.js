@@ -155,18 +155,26 @@ export class CallRoom extends DurableObject {
     this.wasActive = false;
     this.closed = false;
     this.historyLoaded = false;
+    this.receipts = new Map(); // messageId -> { status: "sent"|"delivered"|"read", updatedAt }
   }
 
   async ensureHistory() {
     if (this.historyLoaded) return;
     const saved = await this.ctx.storage.get("messages");
     if (Array.isArray(saved)) this.messages = saved;
+    const savedReceipts = await this.ctx.storage.get("receipts");
+    if (savedReceipts && typeof savedReceipts === "object") {
+      for (const [k, v] of Object.entries(savedReceipts)) this.receipts.set(k, v);
+    }
     this.historyLoaded = true;
   }
 
   async saveHistory() {
     if (this.messages.length > 300) this.messages = this.messages.slice(-300);
     await this.ctx.storage.put("messages", this.messages);
+    const obj = {};
+    for (const [k, v] of this.receipts.entries()) obj[k] = v;
+    await this.ctx.storage.put("receipts", obj);
   }
 
   pushSystem(body) {
@@ -459,10 +467,11 @@ export class CallRoom extends DurableObject {
     await this.ensureHistory();
     if (req.peerId && !this.peers.has(req.peerId) && !req.userId) return { ok: false };
     const text = String(req.body || "").trim().slice(0, 4000);
-    const hasFile = Boolean(req.attachmentName);
+    const hasFile = Boolean(req.attachmentName || req.fileId);
     if (!text && !hasFile) return { ok: false };
+    const msgId = req.id ? String(req.id).slice(0, 64) : crypto.randomUUID();
     const msg = {
-      id: crypto.randomUUID(),
+      id: msgId,
       sender: String(req.sender || "Гость").slice(0, 64),
       senderId: String(req.userId || req.peerId || "").slice(0, 64),
       body: text,
@@ -471,11 +480,89 @@ export class CallRoom extends DurableObject {
       replyToId: req.replyToId ? String(req.replyToId).slice(0, 64) : undefined,
       replyPreview: req.replyPreview ? String(req.replyPreview).slice(0, 120) : undefined,
       attachmentName: req.attachmentName ? String(req.attachmentName).slice(0, 140) : undefined,
+      fileId: req.fileId ? String(req.fileId).slice(0, 64) : undefined,
+      fileSize: typeof req.fileSize === "number" ? req.fileSize : undefined,
+      deliveryStatus: "sent",
+      ephemeral: req.ephemeral !== false,
       reactions: {},
     };
     this.messages.push(msg);
+    this.receipts.set(msgId, { status: "sent", updatedAt: Date.now() });
     await this.saveHistory();
     return { ok: true, message: msg };
+  }
+
+  async storeFile(fileId, fileName, mimeType, dataBase64) {
+    // Store ephemeral file payload in chunks (<= 100KB each for DO storage value limits, max ~8 MB total)
+    const cleanId = String(fileId || crypto.randomUUID()).replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 64);
+    const b64 = String(dataBase64 || "");
+    if (!b64 || b64.length > 11_000_000) {
+      return { ok: false, status: 413, error: "Файл слишком большой для временной пересылки (макс. 8 МБ)" };
+    }
+    const chunkSize = 90000;
+    const totalChunks = Math.ceil(b64.length / chunkSize);
+    for (let i = 0; i < totalChunks; i++) {
+      await this.ctx.storage.put(`file:${cleanId}:${i}`, b64.slice(i * chunkSize, (i + 1) * chunkSize));
+    }
+    await this.ctx.storage.put(`filemeta:${cleanId}`, {
+      fileId: cleanId,
+      fileName: String(fileName || "file").slice(0, 140),
+      mimeType: String(mimeType || "application/octet-stream").slice(0, 100),
+      totalChunks,
+      uploadedAt: Date.now(),
+    });
+    return { ok: true, fileId: cleanId, sizeBytes: Math.floor(b64.length * 0.75) };
+  }
+
+  async fetchFile(fileId) {
+    const cleanId = String(fileId || "").replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 64);
+    const meta = await this.ctx.storage.get(`filemeta:${cleanId}`);
+    if (!meta) return { ok: false, status: 404, error: "Файл уже доставлен и удалён с сервера" };
+    let b64 = "";
+    for (let i = 0; i < meta.totalChunks; i++) {
+      const part = await this.ctx.storage.get(`file:${cleanId}:${i}`);
+      if (typeof part === "string") b64 += part;
+    }
+    return { ok: true, fileId: cleanId, fileName: meta.fileName, mimeType: meta.mimeType, dataBase64: b64 };
+  }
+
+  async purgeFile(fileId) {
+    const cleanId = String(fileId || "").replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 64);
+    const meta = await this.ctx.storage.get(`filemeta:${cleanId}`);
+    if (!meta) return;
+    const keys = [`filemeta:${cleanId}`];
+    for (let i = 0; i < meta.totalChunks; i++) keys.push(`file:${cleanId}:${i}`);
+    await this.ctx.storage.delete(keys);
+  }
+
+  async ackMessages(actorId, messageIds, status, purgeOnDelivery = true) {
+    await this.ensureHistory();
+    const ids = Array.isArray(messageIds) ? messageIds : [];
+    const rank = { sent: 1, delivered: 2, read: 3 };
+    const newRank = rank[status] || 2;
+    let purgedCount = 0;
+
+    for (const id of ids) {
+      const prev = this.receipts.get(id)?.status || "sent";
+      if (newRank >= (rank[prev] || 0)) {
+        this.receipts.set(id, { status, updatedAt: Date.now() });
+      }
+      const idx = this.messages.findIndex(m => m.id === id);
+      if (idx >= 0) {
+        const msg = this.messages[idx];
+        // Only recipient (not sender) triggers delivery purge!
+        const isRecipient = !actorId || !msg.senderId || msg.senderId !== actorId;
+        if (isRecipient && newRank >= 2 && purgeOnDelivery) {
+          if (msg.fileId) await this.purgeFile(msg.fileId);
+          this.messages.splice(idx, 1);
+          purgedCount++;
+        } else {
+          msg.deliveryStatus = status;
+        }
+      }
+    }
+    await this.saveHistory();
+    return { ok: true, status, purgedCount };
   }
 
   async reactMessage(messageId, emoji, actor) {
@@ -532,10 +619,13 @@ export class CallRoom extends DurableObject {
     this.pruneStale();
 
     if (includeChatOnly) {
+      const receiptsObj = {};
+      for (const [k, v] of this.receipts.entries()) receiptsObj[k] = v.status;
       return {
         status: "chat",
         activeCallPeers: this.peers.size,
         messages: this.messages,
+        receipts: receiptsObj,
         closed: this.closed,
       };
     }
@@ -725,6 +815,19 @@ export default {
       if (request.method === "POST" && action === "send") {
         const body = await request.json().catch(() => ({}));
         return jsonResponse(await stub.addChat(body));
+      }
+      if (request.method === "POST" && action === "file") {
+        const body = await request.json().catch(() => ({}));
+        const res = await stub.storeFile(body.fileId, body.fileName, body.mimeType, body.dataBase64);
+        return jsonResponse(res, res.status || 200);
+      }
+      if (request.method === "GET" && action === "file" && rest.length >= 3) {
+        const res = await stub.fetchFile(rest[2]);
+        return jsonResponse(res, res.status || 200);
+      }
+      if (request.method === "POST" && action === "ack") {
+        const body = await request.json().catch(() => ({}));
+        return jsonResponse(await stub.ackMessages(body.actorId, body.messageIds, body.status || "delivered", body.purge !== false));
       }
       if (request.method === "POST" && action === "react") {
         const body = await request.json().catch(() => ({}));

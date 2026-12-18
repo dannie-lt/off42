@@ -27,6 +27,10 @@ final class ComAppState: ObservableObject {
     @Published var showAddContactSheet = false
     @Published var showSettingsSheet = false
     @Published var replyingTo: ComChatMessage? = nil
+    @Published var pendingOfflineFile: (room: ComRoom, url: URL)? = nil
+    @Published var showOfflineRelayAlert = false
+    @Published var showFileTooLargeAlert = false
+    @Published var tooLargeFileName = ""
     @Published var copiedToast: String? = nil
     @Published var contactSyncMessage: String? = nil
     @Published var isRegistered: Bool = false
@@ -57,7 +61,7 @@ final class ComAppState: ObservableObject {
             }
         }
         directoryTimer = Timer.scheduledTimer(withTimeInterval: 30.0, repeats: true) { [weak self] _ in
-            guard let self else { return }
+            guard self != nil else { return }
             ComRelayClient.shared.sendHeartbeat()
             ComRelayClient.shared.matchContacts()
         }
@@ -268,6 +272,33 @@ struct ComRootView: View {
         .sheet(isPresented: $state.showProfileSheet) { ProfileRegisterSheet() }
         .sheet(isPresented: $state.showAddContactSheet) { AddContactSheet() }
         .sheet(isPresented: $state.showSettingsSheet) { ServerSettingsSheet() }
+        .alert("Файл слишком большой для пересылки через сервер", isPresented: $state.showFileTooLargeAlert) {
+            Button("Понятно", role: .cancel) {}
+        } message: {
+            Text("«\(state.tooLargeFileName)» превышает лимит 8 МБ для временного хранения на сервере. Дождитесь, пока получатель будет онлайн для прямой передачи.")
+        }
+        .alert("Получатель сейчас не в сети", isPresented: $state.showOfflineRelayAlert) {
+            Button("Переслать через сервер") {
+                if let pending = state.pendingOfflineFile {
+                    executeFileUpload(url: pending.url, to: pending.room)
+                }
+                state.pendingOfflineFile = nil
+            }
+            Button("Всегда пересылать") {
+                ComStore.shared.config.alwaysRelayWhenOffline = true
+                ComStore.shared.save()
+                if let pending = state.pendingOfflineFile {
+                    executeFileUpload(url: pending.url, to: pending.room)
+                }
+                state.pendingOfflineFile = nil
+            }
+            Button("Не отправлять", role: .cancel) {
+                state.pendingOfflineFile = nil
+            }
+        } message: {
+            let fname = state.pendingOfflineFile?.url.lastPathComponent ?? "файл"
+            Text("Временно разместить «\(fname)» на сервере, чтобы получатель скачал его при входе? После доставки файл автоматически удалится с сервера.")
+        }
     }
 
     // MARK: - Telegram-style Sidebar (Чаты | Контакты | Звонки)
@@ -766,14 +797,37 @@ struct ComRootView: View {
                             .padding(.vertical, 2)
                         }
                         if let att = msg.attachmentName, !att.isEmpty {
-                            HStack(spacing: 6) {
-                                Image(systemName: "doc.fill")
-                                Text(att).font(.system(size: 12.5, weight: .medium))
+                            Button {
+                                if let lp = msg.localFilePath, FileManager.default.fileExists(atPath: lp) {
+                                    NSWorkspace.shared.open(URL(fileURLWithPath: lp))
+                                } else if let fid = msg.fileId {
+                                    state.showToast("Скачивание \(att)…")
+                                    ComRelayClient.shared.downloadFile(room: room, fileId: fid, fileName: att) { path in
+                                        if let path {
+                                            ComStore.shared.setLocalFilePath(path, for: msg.id)
+                                            NSWorkspace.shared.open(URL(fileURLWithPath: path))
+                                        } else {
+                                            state.showToast("Файл уже удалён с сервера")
+                                        }
+                                    }
+                                }
+                            } label: {
+                                HStack(spacing: 7) {
+                                    Image(systemName: msg.localFilePath != nil ? "doc.fill" : "arrow.down.doc.fill")
+                                    VStack(alignment: .leading, spacing: 1) {
+                                        Text(att).font(.system(size: 12.5, weight: .medium)).lineLimit(1)
+                                        if let sz = msg.fileSize, sz > 0 {
+                                            Text(ByteCountFormatter.string(fromByteCount: Int64(sz), countStyle: .file))
+                                                .font(.system(size: 10)).opacity(0.75)
+                                        }
+                                    }
+                                }
+                                .padding(.horizontal, 9)
+                                .padding(.vertical, 6)
+                                .background(Color.black.opacity(0.14))
+                                .clipShape(RoundedRectangle(cornerRadius: 7))
                             }
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 5)
-                            .background(Color.black.opacity(0.10))
-                            .clipShape(RoundedRectangle(cornerRadius: 6))
+                            .buttonStyle(.plain)
                         }
                         if !msg.body.isEmpty {
                             Text(msg.body)
@@ -786,7 +840,7 @@ struct ComRootView: View {
                                 .font(.system(size: 10))
                                 .opacity(0.65)
                             if isMine {
-                                Text("✓✓").font(.system(size: 10)).opacity(0.75)
+                                deliveryCheckmark(msg.deliveryStatus ?? .sent)
                             }
                         }
                     }
@@ -856,20 +910,47 @@ struct ComRootView: View {
         }
     }
 
+    @ViewBuilder
+    private func deliveryCheckmark(_ status: ComDeliveryStatus) -> some View {
+        switch status {
+        case .pending:
+            Text("⏱").font(.system(size: 10)).opacity(0.75).help("Ожидает отправки")
+        case .sent:
+            Text("✓").font(.system(size: 10.5, weight: .semibold)).opacity(0.72).help("Отправлено на сервер")
+        case .delivered:
+            Text("✓✓").font(.system(size: 10.5, weight: .semibold)).opacity(0.85).help("Доставлено получателю (удалено с сервера)")
+        case .read:
+            Text("✓✓").font(.system(size: 10.5, weight: .bold)).foregroundStyle(Color(red: 0.45, green: 0.85, blue: 1.0)).help("Прочитано")
+        }
+    }
+
     private func sendDraft(in room: ComRoom) {
         let t = draftText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty else { return }
         let rep = state.replyingTo
         draftText = ""
         state.replyingTo = nil
-        ComStore.shared.addMessage(
+        let msg = ComStore.shared.addMessage(
             roomSlug: room.slug,
             sender: ComStore.shared.config.displayName,
             body: t,
             replyToId: rep?.id,
-            replyPreview: rep.map { "\($0.sender): \($0.body.prefix(80))" }
+            replyPreview: rep.map { "\($0.sender): \($0.body.prefix(80))" },
+            deliveryStatus: room.kind == .saved ? .read : .pending
         )
-        ComRelayClient.shared.sendMessage(room: room, body: t, replyTo: rep)
+        if room.kind != .saved {
+            ComRelayClient.shared.sendMessage(room: room, messageId: msg.id, body: t, replyTo: rep)
+        }
+    }
+
+    private func isPeerOnline(for room: ComRoom) -> Bool {
+        if room.kind == .saved { return true }
+        if (state.activeCounts[room.slug] ?? 0) > 0 { return true }
+        if let peerUid = room.peerUserId,
+           let c = OFF42ContactStore.shared.contacts.first(where: { $0.registeredUserId == peerUid }) {
+            return c.isOnline == true
+        }
+        return false
     }
 
     private func attachFile(to room: ComRoom) {
@@ -877,14 +958,70 @@ struct ComRootView: View {
         panel.canChooseFiles = true
         panel.allowsMultipleSelection = false
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        let name = url.lastPathComponent
-        ComStore.shared.addMessage(
+
+        if room.kind == .saved {
+            let fid = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
+            let saved = ComStore.shared.saveLocalFileCopy(from: url, fileId: fid)
+            ComStore.shared.addMessage(
+                roomSlug: room.slug,
+                sender: ComStore.shared.config.displayName,
+                body: "",
+                attachmentName: url.lastPathComponent,
+                fileId: fid,
+                fileSize: saved?.size,
+                localFilePath: saved?.localPath,
+                deliveryStatus: .read
+            )
+            return
+        }
+
+        // Enforce 8 MB ephemeral server relay limit up front
+        let fileSize = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+        if fileSize > 8 * 1024 * 1024 {
+            state.tooLargeFileName = url.lastPathComponent
+            state.showFileTooLargeAlert = true
+            return
+        }
+
+        if !isPeerOnline(for: room) && !ComStore.shared.config.alwaysRelayWhenOffline {
+            state.pendingOfflineFile = (room, url)
+            state.showOfflineRelayAlert = true
+            return
+        }
+        executeFileUpload(url: url, to: room)
+    }
+
+    private func executeFileUpload(url: URL, to room: ComRoom) {
+        let fid = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
+        let saved = ComStore.shared.saveLocalFileCopy(from: url, fileId: fid)
+        let msg = ComStore.shared.addMessage(
             roomSlug: room.slug,
             sender: ComStore.shared.config.displayName,
             body: "",
-            attachmentName: name
+            attachmentName: url.lastPathComponent,
+            fileId: fid,
+            fileSize: saved?.size,
+            localFilePath: saved?.localPath,
+            deliveryStatus: .pending
         )
-        ComRelayClient.shared.sendMessage(room: room, body: "", attachmentName: name)
+        state.showToast("Отправка файла \(url.lastPathComponent)…")
+        ComRelayClient.shared.uploadFile(room: room, fileId: fid, localURL: url) { res in
+            switch res {
+            case .success(let sz):
+                ComRelayClient.shared.sendMessage(
+                    room: room,
+                    messageId: msg.id,
+                    body: "",
+                    attachmentName: url.lastPathComponent,
+                    fileId: fid,
+                    fileSize: sz
+                ) { ok in
+                    if ok { state.showToast("Файл отправлен (удалится с сервера после доставки)") }
+                }
+            case .failure(let err):
+                state.showToast(err.localizedDescription)
+            }
+        }
     }
 }
 
