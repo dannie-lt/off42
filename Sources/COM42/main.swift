@@ -24,17 +24,40 @@ final class ComAppDelegate: NSObject, NSApplicationDelegate {
         let main = NSMenu()
         let appItem = NSMenuItem()
         let appMenu = NSMenu(title: "COM42")
-        appMenu.addItem(withTitle: "Quit COM42", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        appMenu.addItem(withTitle: "О программе COM42", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        appMenu.addItem(.separator())
+        appMenu.addItem(withTitle: "Завершить COM42", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         appItem.submenu = appMenu
         main.addItem(appItem)
 
         let fileItem = NSMenuItem()
-        let fileMenu = NSMenu(title: "File")
-        fileMenu.addItem(withTitle: "New Meeting / Room", action: #selector(newRoomMenu), keyEquivalent: "n")
-        fileMenu.addItem(withTitle: "Join by Invite Link…", action: #selector(joinLinkMenu), keyEquivalent: "j")
-        fileMenu.addItem(withTitle: "Server Settings…", action: #selector(settingsMenu), keyEquivalent: ",")
+        let fileMenu = NSMenu(title: "Файл")
+        fileMenu.addItem(withTitle: "Новая встреча", action: #selector(newRoomMenu), keyEquivalent: "n")
+        fileMenu.addItem(withTitle: "Войти по ссылке…", action: #selector(joinLinkMenu), keyEquivalent: "j")
+        fileMenu.addItem(withTitle: "Настройки…", action: #selector(settingsMenu), keyEquivalent: ",")
+        fileMenu.addItem(.separator())
+        fileMenu.addItem(withTitle: "Закрыть окно", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
         fileItem.submenu = fileMenu
         main.addItem(fileItem)
+
+        let editItem = NSMenuItem()
+        let editMenu = NSMenu(title: "Правка")
+        editMenu.addItem(withTitle: "Отменить", action: Selector(("undo:")), keyEquivalent: "z")
+        editMenu.addItem(withTitle: "Повторить", action: Selector(("redo:")), keyEquivalent: "Z")
+        editMenu.addItem(.separator())
+        editMenu.addItem(withTitle: "Вырезать", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        editMenu.addItem(withTitle: "Копировать", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        editMenu.addItem(withTitle: "Вставить", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        editMenu.addItem(withTitle: "Выделить всё", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        editItem.submenu = editMenu
+        main.addItem(editItem)
+
+        let winItem = NSMenuItem()
+        let winMenu = NSMenu(title: "Окно")
+        winMenu.addItem(withTitle: "Свернуть", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
+        winItem.submenu = winMenu
+        main.addItem(winItem)
+
         NSApp.mainMenu = main
     }
 

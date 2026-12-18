@@ -48,7 +48,7 @@ struct OFF42Contact: Identifiable, Codable, Equatable, Hashable {
     var directCallSlug: String {
         if !com42Slug.isEmpty { return com42Slug }
         let base = (email.split(separator: "@").first.map(String.init) ?? name)
-            .lowercased().filter { $0.isLetter || $0.isNumber || $0 == "-" }
+            .lowercased().filter { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-") }
         return base.isEmpty ? "call-\(id.prefix(6))" : "dm-\(base)"
     }
 }

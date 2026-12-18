@@ -16,6 +16,8 @@ final class MailAppState: ObservableObject {
     static let shared = MailAppState()
 
     @Published var selectedMailbox: MailboxKind = .inbox
+    @Published var showContactsView: Bool = false
+    @Published var selectedContactId: String? = nil
     @Published var selectedAccountId: String? = nil // nil = all accounts
     @Published var selectedMessageId: String? = nil
     @Published var searchText: String = ""
@@ -33,6 +35,7 @@ final class MailAppState: ObservableObject {
         var forward: Bool
         var editingDraft: MailMessage? = nil
         var initialBody: String = ""
+        var initialTo: String = ""
     }
 
     init() { syncFromStore() }
@@ -263,8 +266,15 @@ private func senderInitials(for name: String) -> String {
 
 struct MailRootView: View {
     @ObservedObject var state = MailAppState.shared
+    @ObservedObject private var contactStore = OFF42ContactStore.shared
     @State private var hoveredMsgId: String? = nil
     @State private var quickReplyText: String = ""
+    @State private var contactSearch: String = ""
+    @State private var showAddContactSheet = false
+    @State private var newContactName = ""
+    @State private var newContactEmail = ""
+    @State private var newContactPhone = ""
+    @State private var newContactCompany = ""
 
     private let accent = Color(red: 0.11, green: 0.35, blue: 0.86)
 
@@ -294,6 +304,34 @@ struct MailRootView: View {
                         .padding(.vertical, 1)
                         .tag(box)
                     }
+                }
+
+                Section("КОНТАКТЫ (ОБЩИЕ С COM42)") {
+                    Button {
+                        contactStore.load()
+                        state.showContactsView = true
+                        if state.selectedContactId == nil {
+                            state.selectedContactId = contactStore.contacts.first?.id
+                        }
+                    } label: {
+                        HStack(spacing: 8) {
+                            Image(systemName: "person.2.fill")
+                                .font(.system(size: 13))
+                                .foregroundStyle(state.showContactsView ? accent : .secondary)
+                                .frame(width: 18)
+                            Text("Контакты OFF42")
+                                .font(.system(size: 13, weight: state.showContactsView ? .semibold : .regular))
+                            Spacer()
+                            if !contactStore.contacts.isEmpty {
+                                Text("\(contactStore.contacts.count)")
+                                    .font(.system(size: 11, weight: .medium).monospacedDigit())
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        .padding(.vertical, 2)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
                 }
 
                 Section("АККАУНТЫ") {
@@ -367,6 +405,9 @@ struct MailRootView: View {
                 }
             }
             .listStyle(.sidebar)
+            .onChange(of: state.selectedMailbox) { _, _ in
+                state.showContactsView = false
+            }
             .safeAreaInset(edge: .bottom) {
                 VStack(spacing: 0) {
                     Divider()
@@ -384,6 +425,10 @@ struct MailRootView: View {
             }
             .navigationSplitViewColumnWidth(min: 175, ideal: 190, max: 225)
         } content: {
+            if state.showContactsView {
+                contactsListPane
+                    .navigationSplitViewColumnWidth(min: 255, ideal: 285, max: 340)
+            } else {
             VStack(spacing: 0) {
                 // Crisp Flat Filter Bar (ZERO pills!)
                 HStack(spacing: 6) {
@@ -465,8 +510,12 @@ struct MailRootView: View {
             }
             .searchable(text: $state.searchText, prompt: "Поиск писем…")
             .navigationSplitViewColumnWidth(min: 255, ideal: 285, max: 340)
+            }
         } detail: {
-            if let msg = state.selectedMessage {
+            if state.showContactsView {
+                contactDetailPane
+                    .frame(minWidth: 460)
+            } else if let msg = state.selectedMessage {
                 readingPane(msg)
                     .frame(minWidth: 460)
             } else {
@@ -484,26 +533,265 @@ struct MailRootView: View {
                     state.syncAll()
                 }
                 .keyboardShortcut("r", modifiers: .command)
-                if let msg = state.selectedMessage {
-                    OFF42ToolbarIconButton(glyph: .reply, helpText: "Ответить") {
-                        state.composeContext = .init(replyTo: msg, forward: false)
-                    }
-                    OFF42ToolbarIconButton(glyph: .forward, helpText: "Переслать") {
-                        state.composeContext = .init(replyTo: msg, forward: true)
-                    }
-                    OFF42ToolbarIconButton(glyph: .archive, helpText: "В архив") {
-                        state.move(msg, to: .archive)
-                    }
-                    OFF42ToolbarIconButton(glyph: .trash, helpText: "Удалить", tint: .red) {
-                        state.move(msg, to: .trash)
-                    }
-                }
             }
         }
         .sheet(isPresented: $state.showAddAccountSheet) { AddAccountSheet() }
+        .sheet(isPresented: $showAddContactSheet) { addContactSheet }
         .sheet(item: $state.composeContext) { ctx in
-            ComposeSheet(replyTo: ctx.replyTo, forward: ctx.forward, editingDraft: ctx.editingDraft, initialBody: ctx.initialBody)
+            ComposeSheet(replyTo: ctx.replyTo, forward: ctx.forward, editingDraft: ctx.editingDraft, initialBody: ctx.initialBody, initialTo: ctx.initialTo)
         }
+    }
+
+    // MARK: - Shared OFF42 Contacts Workspace (Unified with COM42 & CAL42)
+
+    private var contactsListPane: some View {
+        let items = contactStore.search(contactSearch)
+        return VStack(spacing: 0) {
+            HStack(spacing: 6) {
+                Text("Контакты OFF42")
+                    .font(.system(size: 12.5, weight: .semibold))
+                Spacer()
+                Button {
+                    newContactName = ""; newContactEmail = ""; newContactPhone = ""; newContactCompany = ""
+                    showAddContactSheet = true
+                } label: {
+                    Image(systemName: "plus").font(.system(size: 12, weight: .semibold))
+                }
+                .buttonStyle(.plain)
+                .help("Добавить контакт")
+
+                Button {
+                    contactStore.importFromMacOSContacts()
+                } label: {
+                    Image(systemName: "arrow.down.circle").font(.system(size: 12))
+                }
+                .buttonStyle(.plain)
+                .help("Импорт из Контактов macOS")
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 9)
+            .background(.bar)
+
+            Divider()
+
+            if items.isEmpty {
+                VStack(spacing: 10) {
+                    Image(systemName: "person.2").font(.system(size: 28)).foregroundStyle(.tertiary)
+                    Text("Контактов пока нет").font(.system(size: 13, weight: .medium)).foregroundStyle(.secondary)
+                    Text("Контакты общие с COM42 и CAL42.")
+                        .font(.caption).foregroundStyle(.tertiary).multilineTextAlignment(.center)
+                    HStack(spacing: 8) {
+                        Button("Добавить") { showAddContactSheet = true }
+                            .buttonStyle(.borderedProminent).controlSize(.small)
+                        Button("Из macOS") { contactStore.importFromMacOSContacts() }
+                            .buttonStyle(.bordered).controlSize(.small)
+                    }
+                }
+                .padding(20)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                List(selection: $state.selectedContactId) {
+                    ForEach(items) { c in
+                        let col = senderAvatarColor(for: c.name.isEmpty ? c.email : c.name)
+                        HStack(spacing: 9) {
+                            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                .fill(col.opacity(0.16))
+                                .frame(width: 30, height: 30)
+                                .overlay(
+                                    Text(c.displayInitials)
+                                        .font(.system(size: 11, weight: .bold))
+                                        .foregroundStyle(col)
+                                )
+                            VStack(alignment: .leading, spacing: 2) {
+                                HStack(spacing: 5) {
+                                    Text(c.name.isEmpty ? c.email : c.name)
+                                        .font(.system(size: 13, weight: .semibold))
+                                        .lineLimit(1)
+                                    if c.isRegisteredInCOM42 {
+                                        Text("COM42")
+                                            .font(.system(size: 9.5, weight: .semibold))
+                                            .foregroundStyle(.indigo)
+                                            .padding(.horizontal, 4)
+                                            .padding(.vertical, 1)
+                                            .background(Color.indigo.opacity(0.12), in: RoundedRectangle(cornerRadius: 3))
+                                    }
+                                }
+                                Text(!c.email.isEmpty ? c.email : c.phone)
+                                    .font(.system(size: 11.5))
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            }
+                            Spacer()
+                        }
+                        .padding(.vertical, 3)
+                        .tag(c.id)
+                    }
+                }
+                .listStyle(.inset)
+            }
+        }
+        .searchable(text: $contactSearch, prompt: "Поиск контактов…")
+    }
+
+    @ViewBuilder
+    private var contactDetailPane: some View {
+        if let cid = state.selectedContactId, let c = contactStore.contacts.first(where: { $0.id == cid }) {
+            let col = senderAvatarColor(for: c.name.isEmpty ? c.email : c.name)
+            let related = state.messages.filter {
+                !c.email.isEmpty && ($0.from.localizedCaseInsensitiveContains(c.email) || $0.to.localizedCaseInsensitiveContains(c.email))
+            }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    HStack(spacing: 14) {
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .fill(col.opacity(0.16))
+                            .frame(width: 54, height: 54)
+                            .overlay(
+                                Text(c.displayInitials)
+                                    .font(.system(size: 20, weight: .bold))
+                                    .foregroundStyle(col)
+                            )
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack(spacing: 8) {
+                                Text(c.name.isEmpty ? c.email : c.name).font(.system(size: 20, weight: .bold))
+                                if c.isRegisteredInCOM42 {
+                                    Text("В COM42")
+                                        .font(.system(size: 11, weight: .semibold))
+                                        .foregroundStyle(.indigo)
+                                        .padding(.horizontal, 7)
+                                        .padding(.vertical, 2)
+                                        .background(Color.indigo.opacity(0.12), in: RoundedRectangle(cornerRadius: 5))
+                                }
+                            }
+                            if !c.company.isEmpty {
+                                Text(c.company).font(.system(size: 13)).foregroundStyle(.secondary)
+                            }
+                        }
+                        Spacer()
+                    }
+
+                    HStack(spacing: 8) {
+                        Button {
+                            state.composeContext = .init(replyTo: nil, forward: false, initialTo: c.email)
+                        } label: {
+                            Label("Написать письмо", systemImage: "square.and.pencil")
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(c.email.isEmpty)
+
+                        Button {
+                            if let u = URL(string: "com42://join/\(c.directCallSlug)") {
+                                NSWorkspace.shared.open(u)
+                            }
+                        } label: {
+                            Label("Позвонить в COM42", systemImage: "video")
+                        }
+                        .buttonStyle(.bordered)
+
+                        Spacer()
+
+                        Button(role: .destructive) {
+                            contactStore.delete(c.id)
+                            state.selectedContactId = contactStore.contacts.first?.id
+                        } label: {
+                            Label("Удалить", systemImage: "trash")
+                        }
+                        .buttonStyle(.bordered)
+                    }
+
+                    Divider()
+
+                    VStack(alignment: .leading, spacing: 8) {
+                        if !c.email.isEmpty {
+                            HStack {
+                                Text("Почта").font(.caption).foregroundStyle(.secondary).frame(width: 80, alignment: .leading)
+                                Text(c.email).textSelection(.enabled)
+                            }
+                        }
+                        if !c.phone.isEmpty {
+                            HStack {
+                                Text("Телефон").font(.caption).foregroundStyle(.secondary).frame(width: 80, alignment: .leading)
+                                Text(c.phone).textSelection(.enabled)
+                            }
+                        }
+                        HStack {
+                            Text("Источник").font(.caption).foregroundStyle(.secondary).frame(width: 80, alignment: .leading)
+                            Text(c.source == "macos" ? "Контакты macOS (общие с COM42)" : "Контакты OFF42 (общие с COM42)")
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+
+                    if !related.isEmpty {
+                        Divider()
+                        Text("Переписка (\(related.count))").font(.headline)
+                        ForEach(related.prefix(8), id: \.id) { m in
+                            Button {
+                                state.showContactsView = false
+                                state.selectedMailbox = m.mailbox
+                                state.selectedMessageId = m.id
+                            } label: {
+                                HStack {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(m.subject).font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                                        Text(m.snippet).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                    }
+                                    Spacer()
+                                    Text(shortDate(m.dateISO)).font(.caption).foregroundStyle(.tertiary)
+                                }
+                                .padding(9)
+                                .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+                .padding(24)
+            }
+        } else {
+            VStack(spacing: 12) {
+                Image(systemName: "person.2").font(.system(size: 36, weight: .light)).foregroundStyle(.tertiary)
+                Text("Общие контакты OFF42").font(.system(size: 16, weight: .semibold))
+                Text("Единая адресная книга для EML42, COM42 и CAL42.")
+                    .font(.system(size: 13)).foregroundStyle(.secondary)
+                Button("Добавить контакт") { showAddContactSheet = true }
+                    .buttonStyle(.borderedProminent)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    private var addContactSheet: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Новый контакт OFF42").font(.title3.bold())
+            Text("Контакт автоматически появится в EML42, COM42 и CAL42.").font(.caption).foregroundStyle(.secondary)
+            TextField("Имя", text: $newContactName).textFieldStyle(.roundedBorder)
+            TextField("Email", text: $newContactEmail).textFieldStyle(.roundedBorder)
+            TextField("Телефон", text: $newContactPhone).textFieldStyle(.roundedBorder)
+            TextField("Компания (необязательно)", text: $newContactCompany).textFieldStyle(.roundedBorder)
+            HStack {
+                Spacer()
+                Button("Отмена") { showAddContactSheet = false }
+                Button("Сохранить") {
+                    let c = OFF42Contact(
+                        id: UUID().uuidString,
+                        name: newContactName.trimmingCharacters(in: .whitespacesAndNewlines),
+                        email: newContactEmail.trimmingCharacters(in: .whitespacesAndNewlines),
+                        phone: newContactPhone.trimmingCharacters(in: .whitespacesAndNewlines),
+                        company: newContactCompany.trimmingCharacters(in: .whitespacesAndNewlines),
+                        com42Slug: "",
+                        favorite: false,
+                        source: "local"
+                    )
+                    contactStore.upsert(c)
+                    state.selectedContactId = c.id
+                    showAddContactSheet = false
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(newContactName.trimmingCharacters(in: .whitespaces).isEmpty && newContactEmail.trimmingCharacters(in: .whitespaces).isEmpty)
+            }
+        }
+        .padding(22)
+        .frame(width: 400)
     }
 
     private var emptyDetailView: some View {
@@ -610,9 +898,12 @@ struct MailRootView: View {
     }
 
     private func shortDate(_ iso: String) -> String {
+        if let comma = iso.firstIndex(of: ",") {
+            return String(iso[..<comma])
+        }
         let parts = iso.split(separator: " ")
-        if parts.count >= 4 { return "\(parts[1]) \(parts[2])" }
-        return String(iso.prefix(14))
+        if parts.count >= 2 { return "\(parts[0]) \(parts[1])" }
+        return String(iso.prefix(12))
     }
 
     @ViewBuilder
@@ -694,6 +985,12 @@ struct MailRootView: View {
                         }
                         headerActionButton("Непрочитано", icon: "envelope.badge") {
                             state.markRead(msg, read: false)
+                        }
+                        headerActionButton("В архив", icon: "archivebox") {
+                            state.move(msg, to: .archive)
+                        }
+                        headerActionButton("Удалить", icon: "trash", tint: .red) {
+                            state.move(msg, to: .trash)
                         }
                         headerActionButton("Сохранить .eml", icon: "square.and.arrow.down") {
                             saveAsEML(msg)
@@ -1029,6 +1326,7 @@ private struct ComposeSheet: View {
     let forward: Bool
     let editingDraft: MailMessage?
     let initialBody: String
+    let initialTo: String
 
     @State private var selectedAccountId: String = ""
     @State private var to = ""
@@ -1068,7 +1366,7 @@ private struct ComposeSheet: View {
                 .menuStyle(.borderlessButton)
                 .frame(width: 90)
             }
-            TextField("Копия (Cc)", text: $cc).textFieldStyle(.roundedBorder)
+            TextField("Копия (CC)", text: $cc).textFieldStyle(.roundedBorder)
             TextField("Тема", text: $subject).textFieldStyle(.roundedBorder)
 
             TextEditor(text: $bodyText)
@@ -1123,6 +1421,7 @@ private struct ComposeSheet: View {
         .frame(width: 640, height: 520)
         .onAppear {
             selectedAccountId = MailStore.shared.accounts.first?.id ?? "local"
+            if !initialTo.isEmpty { to = initialTo }
             if let draft = editingDraft {
                 selectedAccountId = draft.accountId
                 to = draft.to

@@ -68,7 +68,7 @@ struct MailMessage: Codable, Equatable {
             let name = from[..<lt].trimmingCharacters(in: CharacterSet(charactersIn: " \""))
             if !name.isEmpty { return name }
         }
-        return from.isEmpty ? "Unknown" : from
+        return from.isEmpty ? "Без отправителя" : from
     }
 }
 
@@ -106,7 +106,7 @@ struct MailAccount: Codable, Equatable {
             return ("Zoho", "imap.zoho.com", 993, "smtp.zoho.com", 465, nil)
         default:
             let host = domain.isEmpty ? "example.com" : domain
-            return ("Custom (\(host))", "imap.\(host)", 993, "smtp.\(host)", 465, nil)
+            return ("Свой сервер (\(host))", "imap.\(host)", 993, "smtp.\(host)", 465, nil)
         }
     }
 
@@ -455,7 +455,10 @@ final class MailStore {
     }
 
     private func seedWelcomeMessages() {
-        let now = DateFormatter.localizedString(from: Date(), dateStyle: .medium, timeStyle: .short)
+        let df = DateFormatter()
+        df.locale = Locale(identifier: "ru_RU")
+        df.dateFormat = "d MMM yyyy, HH:mm"
+        let now = df.string(from: Date())
         messages = [
             MailMessage(
                 id: "welcome-1",
@@ -465,7 +468,7 @@ final class MailStore {
                 messageId: "<welcome-1@eml42.off42>",
                 inReplyTo: nil,
                 from: "OFF42 Suite <hello@off42.app>",
-                to: "You",
+                to: "Вы",
                 cc: "",
                 subject: "Добро пожаловать в EML42 — офлайн-почту OFF42",
                 dateISO: now,

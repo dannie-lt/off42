@@ -387,7 +387,7 @@ struct CalRootView: View {
                                 Spacer()
                                 if !ev.callURL.isEmpty { Image(systemName: "video.fill").font(.caption2).foregroundStyle(.indigo) }
                             }
-                            Text(ev.startDate.formatted(date: .abbreviated, time: .shortened))
+                            Text(Self.ruDateTime(ev.startDate))
                                 .font(.caption).foregroundStyle(.secondary)
                         }
                         .padding(.vertical, 2)
@@ -577,7 +577,7 @@ struct CalRootView: View {
                                     let col = CalStore.color(for: ev.calendarName)
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text(ev.title).font(.system(size: 11.5, weight: .bold)).lineLimit(1)
-                                        Text(ev.startDate.formatted(date: .omitted, time: .shortened))
+                                        Text(Self.ruTime(ev.startDate))
                                             .font(.system(size: 10)).opacity(0.85)
                                     }
                                     .foregroundStyle(.white)
@@ -688,6 +688,14 @@ struct CalRootView: View {
             .padding(18)
         }
         .background(Color(NSColor.controlBackgroundColor))
+    }
+
+    private static func ruTime(_ d: Date) -> String {
+        let f = DateFormatter(); f.locale = Locale(identifier: "ru_RU"); f.dateFormat = "HH:mm"; return f.string(from: d)
+    }
+
+    private static func ruDateTime(_ d: Date) -> String {
+        let f = DateFormatter(); f.locale = Locale(identifier: "ru_RU"); f.dateFormat = "d MMM, HH:mm"; return f.string(from: d)
     }
 
     private func shiftAnchor(_ delta: Int) {
@@ -819,6 +827,44 @@ enum CalSelfTest {
 
 final class CalAppDelegate: NSObject, NSApplicationDelegate {
     private var window: NSWindow?
+
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        let main = NSMenu()
+        let appItem = NSMenuItem()
+        let appMenu = NSMenu(title: "CAL42")
+        appMenu.addItem(withTitle: "О программе CAL42", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        appMenu.addItem(.separator())
+        appMenu.addItem(withTitle: "Завершить CAL42", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        appItem.submenu = appMenu
+        main.addItem(appItem)
+
+        let fileItem = NSMenuItem()
+        let fileMenu = NSMenu(title: "Файл")
+        fileMenu.addItem(withTitle: "Закрыть окно", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        fileItem.submenu = fileMenu
+        main.addItem(fileItem)
+
+        let editItem = NSMenuItem()
+        let editMenu = NSMenu(title: "Правка")
+        editMenu.addItem(withTitle: "Отменить", action: Selector(("undo:")), keyEquivalent: "z")
+        editMenu.addItem(withTitle: "Повторить", action: Selector(("redo:")), keyEquivalent: "Z")
+        editMenu.addItem(.separator())
+        editMenu.addItem(withTitle: "Вырезать", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        editMenu.addItem(withTitle: "Копировать", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        editMenu.addItem(withTitle: "Вставить", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        editMenu.addItem(withTitle: "Выделить всё", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        editItem.submenu = editMenu
+        main.addItem(editItem)
+
+        let winItem = NSMenuItem()
+        let winMenu = NSMenu(title: "Окно")
+        winMenu.addItem(withTitle: "Свернуть", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
+        winItem.submenu = winMenu
+        main.addItem(winItem)
+
+        NSApp.mainMenu = main
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.activate(ignoringOtherApps: true)
         let win = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1240, height: 780),
