@@ -43,5 +43,9 @@
 	<true/>
 	<key>NSHumanReadableCopyright</key>
 	<string>© 2026 UAB DANNIE LT</string>
+	<key>NSCalendarsFullAccessUsageDescription</key>
+	<string>CAL42 синхронизирует события с вашими календарями macOS (iCloud, Google, Outlook, Yandex).</string>
+	<key>NSContactsUsageDescription</key>
+	<string>CAL42 использует контакты для быстрого добавления участников встреч.</string>
 </dict>
 </plist>

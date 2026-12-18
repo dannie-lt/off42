@@ -1,5 +1,6 @@
 import AppKit
 import Combine
+import EventKit
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -30,6 +31,8 @@ struct CalEvent: Identifiable, Codable, Equatable {
     var calendarName: String
     var repeatRule: CalRepeat = .none
     var reminder: CalReminder = .m15
+    var attendees: [String] = []
+    var externalSource: String = "local" // "local" | "eventkit" | "ics-url"
 }
 
 enum ICSCodec {
@@ -97,6 +100,8 @@ final class CalStore: ObservableObject {
 
     @Published var events: [CalEvent] = []
     @Published var enabledCalendars: Set<String> = ["Работа", "Встречи", "Личное", "Семья"]
+    @Published var syncStatus: String = ""
+    private let ekStore = EKEventStore()
 
     private let url: URL = {
         let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
@@ -123,6 +128,77 @@ final class CalStore: ObservableObject {
         guard let s = try? String(contentsOf: u, encoding: .utf8) else { return }
         for ev in ICSCodec.parse(s) where !events.contains(where: { $0.id == ev.id }) { events.append(ev) }
         save()
+    }
+
+    /// 1-click sync with all macOS EventKit calendars (Apple iCloud, Google, Outlook, Exchange, Yandex).
+    func syncMacOSCalendars() {
+        syncStatus = "Подключение к календарям macOS…"
+        ekStore.requestFullAccessToEvents { [weak self] granted, err in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                guard granted else {
+                    self.syncStatus = "Нет доступа к Календарям macOS"
+                    return
+                }
+                let cal = Calendar.current
+                let start = cal.date(byAdding: .day, value: -30, to: Date()) ?? Date()
+                let end = cal.date(byAdding: .day, value: 90, to: Date()) ?? Date()
+                let pred = self.ekStore.predicateForEvents(withStart: start, end: end, calendars: nil)
+                let ekEvents = self.ekStore.events(matching: pred)
+                var count = 0
+                for ek in ekEvents {
+                    let calTitle = ek.calendar?.title ?? "macOS"
+                    self.enabledCalendars.insert(calTitle)
+                    let id = "ek-\(ek.eventIdentifier ?? UUID().uuidString)"
+                    let mapped = CalEvent(
+                        id: id,
+                        title: ek.title ?? "(Без названия)",
+                        startDate: ek.startDate,
+                        endDate: ek.endDate,
+                        location: ek.location ?? "",
+                        notes: ek.notes ?? "",
+                        callURL: ek.url?.absoluteString ?? "",
+                        calendarName: calTitle,
+                        repeatRule: .none,
+                        reminder: .m15,
+                        attendees: (ek.attendees ?? []).compactMap { $0.name ?? $0.url.absoluteString },
+                        externalSource: "eventkit"
+                    )
+                    self.upsert(mapped)
+                    count += 1
+                }
+                self.syncStatus = "Синхронизировано из macOS: \(count) событий"
+            }
+        }
+    }
+
+    /// Subscribe to a remote public/team `.ics` URL (Google/iCloud/Outlook/Holidays).
+    func subscribeICSURL(_ rawURL: String) {
+        let normalized = rawURL.trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: "webcal://", with: "https://")
+        guard let url = URL(string: normalized) else { syncStatus = "Некорректный URL"; return }
+        syncStatus = "Загрузка .ics…"
+        Task {
+            do {
+                let (data, _) = try await URLSession.shared.data(from: url)
+                let text = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1) ?? ""
+                let parsed = ICSCodec.parse(text)
+                await MainActor.run {
+                    var added = 0
+                    for var ev in parsed {
+                        ev.externalSource = "ics-url"
+                        if !self.events.contains(where: { $0.id == ev.id }) {
+                            self.events.append(ev)
+                            added += 1
+                        }
+                    }
+                    self.save()
+                    self.syncStatus = "Подписка .ics: +\(added) событий"
+                }
+            } catch {
+                await MainActor.run { self.syncStatus = "Ошибка загрузки .ics" }
+            }
+        }
     }
     static func color(for name: String) -> Color {
         calendarCategories.first(where: { $0.name == name })?.color ?? Color(red: 0.88, green: 0.11, blue: 0.28)
@@ -181,6 +257,8 @@ struct CalRootView: View {
     @State private var editingEvent: CalEvent? = nil
     @State private var searchText = ""
     @State private var showInspector = true
+    @State private var showSubscribeSheet = false
+    @State private var subscribeURLText = ""
 
     private let cal = Calendar.current
     private let accent = Color(red: 0.88, green: 0.11, blue: 0.28)
@@ -220,6 +298,26 @@ struct CalRootView: View {
                             }
                         }
                         .toggleStyle(.checkbox)
+                    }
+                }
+                Section("ИНТЕГРАЦИИ") {
+                    Button {
+                        store.syncMacOSCalendars()
+                    } label: {
+                        Label("Календари Mac (iCloud/Google)", systemImage: "arrow.triangle.2.circlepath.circle.fill")
+                            .foregroundStyle(accent)
+                    }
+                    .buttonStyle(.plain)
+
+                    Button {
+                        showSubscribeSheet = true
+                    } label: {
+                        Label("Подписка по URL (.ics)…", systemImage: "link.circle")
+                    }
+                    .buttonStyle(.plain)
+
+                    if !store.syncStatus.isEmpty {
+                        Text(store.syncStatus).font(.caption2).foregroundStyle(.secondary)
                     }
                 }
                 Section("БЛИЖАЙШИЕ") {
@@ -293,6 +391,24 @@ struct CalRootView: View {
                 Button { exportICS() } label: { Label("Экспорт .ics", systemImage: "square.and.arrow.up") }
                 Button { showInspector.toggle() } label: { Label("Инспектор", systemImage: "sidebar.right") }
             }
+        }
+        .sheet(isPresented: $showSubscribeSheet) {
+            VStack(alignment: .leading, spacing: 14) {
+                Text("Подписка на внешний календарь (.ics)").font(.title3.bold())
+                Text("Вставьте ссылку .ics / webcal:// из Google Calendar, iCloud, Outlook или Яндекс.").font(.caption).foregroundStyle(.secondary)
+                TextField("https://…/basic.ics", text: $subscribeURLText).textFieldStyle(.roundedBorder)
+                HStack {
+                    Spacer()
+                    Button("Отмена") { showSubscribeSheet = false }
+                    Button("Подписаться") {
+                        store.subscribeICSURL(subscribeURLText)
+                        subscribeURLText = ""
+                        showSubscribeSheet = false
+                    }
+                    .buttonStyle(.borderedProminent).tint(accent)
+                }
+            }
+            .padding(22).frame(width: 420)
         }
     }
 
@@ -498,6 +614,7 @@ struct CalRootView: View {
 
 private struct EventEditorCard: View {
     @State var event: CalEvent
+    @ObservedObject private var contactStore = OFF42ContactStore.shared
     let accent: Color
     let onSave: (CalEvent) -> Void
     let onDelete: () -> Void
@@ -519,6 +636,37 @@ private struct EventEditorCard: View {
             TextField("Место", text: $event.location).textFieldStyle(.roundedBorder)
             TextField("Ссылка COM42", text: $event.callURL).textFieldStyle(.roundedBorder)
 
+            // Unified OFF42 Contacts Attendees Picker
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text("Участники (Контакты OFF42)").font(.caption.bold()).foregroundStyle(.secondary)
+                    Spacer()
+                    Menu("+ Добавить") {
+                        ForEach(contactStore.contacts) { c in
+                            Button("\(c.name) (\(c.email))") {
+                                let label = c.email.isEmpty ? c.name : "\(c.name) <\(c.email)>"
+                                if !event.attendees.contains(label) { event.attendees.append(label); onSave(event) }
+                            }
+                        }
+                        Divider()
+                        Button("Импорт из Контактов macOS…") { contactStore.importFromMacOSContacts() }
+                    }
+                    .menuStyle(.borderlessButton)
+                }
+                if !event.attendees.isEmpty {
+                    ForEach(event.attendees, id: \.self) { att in
+                        HStack {
+                            Image(systemName: "person.circle.fill").foregroundStyle(.secondary)
+                            Text(att).font(.caption).lineLimit(1)
+                            Spacer()
+                            Button { event.attendees.removeAll { $0 == att }; onSave(event) } label: {
+                                Image(systemName: "xmark.circle").font(.caption)
+                            }.buttonStyle(.plain)
+                        }
+                    }
+                }
+            }
+
             HStack(spacing: 8) {
                 if !event.callURL.trimmingCharacters(in: .whitespaces).isEmpty {
                     Button { if let u = URL(string: event.callURL.trimmingCharacters(in: .whitespaces)) { NSWorkspace.shared.open(u) } } label: {
@@ -532,7 +680,7 @@ private struct EventEditorCard: View {
                 }.buttonStyle(.bordered)
             }
 
-            TextEditor(text: $event.notes).font(.system(size: 13)).frame(height: 90)
+            TextEditor(text: $event.notes).font(.system(size: 13)).frame(height: 84)
                 .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.primary.opacity(0.12), lineWidth: 1))
 
             HStack {
@@ -578,5 +726,14 @@ final class CalAppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 }
 
-if CommandLine.arguments.contains("--selftest") { exit(CalSelfTest.run()) }
-let app = NSApplication.shared; let delegate = CalAppDelegate(); app.delegate = delegate; app.setActivationPolicy(.regular); app.run()
+@main
+enum Cal42Entry {
+    static func main() {
+        if CommandLine.arguments.contains("--selftest") { exit(CalSelfTest.run()) }
+        let app = NSApplication.shared
+        let delegate = CalAppDelegate()
+        app.delegate = delegate
+        app.setActivationPolicy(.regular)
+        app.run()
+    }
+}
