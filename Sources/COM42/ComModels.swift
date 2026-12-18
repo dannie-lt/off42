@@ -22,8 +22,8 @@ struct ComRoom: Codable, Equatable {
 }
 
 struct ComServerConfig: Codable, Equatable {
-    var publicBaseURL: String = "https://meet.off42.cc"
-    var sfuWSURL: String = "wss://sfu.off42.cc"
+    var publicBaseURL: String = "https://com.off42.cc"
+    var sfuWSURL: String = "wss://com.off42.cc"
     var displayName: String = NSFullUserName().isEmpty ? "Sergey" : NSFullUserName()
 }
 
