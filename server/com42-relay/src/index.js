@@ -458,17 +458,20 @@ export class UserDirectory extends DurableObject {
     if (!q) return { ok: true, matches: [] };
     const now = Date.now();
     const qLower = q.toLowerCase();
+    const qCompact = q.toUpperCase().replace(/[^A-Z0-9]/g, "");
     const normP = normalizePhone(q);
     const phoneHash = normP ? await sha256Hex(normP) : "";
     const normE = normalizeEmail(q);
     const out = [];
     for (const u of this.usersById.values()) {
-      const matchId = u.userId && u.userId.toLowerCase() === qLower;
+      const uDnccCompact = (u.dnccId || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+      const matchId = (u.userId && u.userId.toLowerCase() === qLower) || (uDnccCompact && uDnccCompact === qCompact);
       const matchPhone = Boolean(phoneHash && u.phoneHash && u.phoneHash === phoneHash);
       const matchPrimaryEmail = Boolean(normE && u.primaryEmail && u.primaryEmail === normE);
       if (matchId || matchPhone || matchPrimaryEmail) {
         out.push({
           userId: u.userId,
+          dnccId: u.dnccId || "",
           phoneHash: u.phoneHash || "",
           primaryEmail: u.primaryEmail || "",
           displayName: u.displayName,
@@ -481,23 +484,25 @@ export class UserDirectory extends DurableObject {
     return { ok: true, matches: out };
   }
 
-  async syncDnnUser({ userId, primaryEmail, displayName, phone, secondaryEmails }) {
+  async syncDnnUser({ userId, dnccId, primaryEmail, displayName, phone, secondaryEmails }) {
     await this.ensureLoaded();
     const uid = String(userId || "").trim().slice(0, 64);
     const normE = normalizeEmail(primaryEmail);
-    if (!uid || !normE) return { ok: false, status: 400 };
-    const emailHash = await sha256Hex(normE);
     const normP = normalizePhone(phone);
-    const phoneHash = normP ? await sha256Hex(normP) : "";
+    if (!uid || (!normE && !normP)) return { ok: false, status: 400 };
+    const cleanDncc = String(dnccId || "").trim().toUpperCase().replace(/[^A-Z0-9-]/g, "").slice(0, 24);
+    const hashes = [];
+    let phoneHash = "";
+    if (normE) hashes.push(await sha256Hex(normE));
+    if (normP) { phoneHash = await sha256Hex(normP); hashes.push(phoneHash); }
     const existing = this.usersById.get(uid);
     const now = Date.now();
-    const hashes = [emailHash];
-    if (phoneHash) hashes.push(phoneHash);
     const record = {
       userId: uid,
-      displayName: String(displayName || normE.split("@")[0]).trim().slice(0, 64),
+      dnccId: cleanDncc || existing?.dnccId || "",
+      displayName: String(displayName || normE.split("@")[0] || normP).trim().slice(0, 64),
       username: existing?.username || "",
-      primaryEmail: normE,
+      primaryEmail: normE || existing?.primaryEmail || "",
       secondaryEmails: Array.isArray(secondaryEmails) ? secondaryEmails.map(normalizeEmail).filter(Boolean) : (existing?.secondaryEmails || []),
       phone: normP || existing?.phone || "",
       phoneHash: phoneHash || existing?.phoneHash || "",

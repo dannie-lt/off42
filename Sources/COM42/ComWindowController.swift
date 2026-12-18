@@ -294,9 +294,56 @@ struct ComRootView: View {
         contactStore.search(searchText).filter { !$0.isRegisteredInCOM42 }
     }
 
+    @ObservedObject private var accountStore = OFF42AccountStore.shared
+
     var body: some View {
         Group {
-            if let slug = state.inCallRoomSlug,
+            if !accountStore.account.isSignedIn {
+                // Online apps (Messenger & Calls) require unified Dannie ID; offline OFF42 apps work without login.
+                ZStack {
+                    TelegramWallpaperView().ignoresSafeArea()
+                    VStack(spacing: 16) {
+                        Image(systemName: "person.badge.shield.checkmark.fill")
+                            .font(.system(size: 42))
+                            .foregroundStyle(accent)
+                        Text("Вход в COM42")
+                            .font(.system(size: 22, weight: .bold))
+                        Text("Офлайн-приложения OFF42 работают без регистрации. Для мессенджера, видеозвонков и AI-агента войдите в единый Dannie ID (по email, телефону или DN-ID).")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                            .frame(maxWidth: 410)
+                        HStack(spacing: 10) {
+                            Button {
+                                accountStore.startOIDCLogin(passportAction: false) { ok in
+                                    if ok { state.syncFromStore(); ComRelayClient.shared.matchContacts() }
+                                }
+                            } label: {
+                                Label(accountStore.busy ? "Ожидание браузера…" : "Войти через login.dannie.cc", systemImage: "arrow.up.right.square.fill")
+                                    .fontWeight(.semibold)
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .tint(accent)
+                            .controlSize(.large)
+                            .disabled(accountStore.busy)
+
+                            Button { state.showProfileSheet = true } label: {
+                                Label("Email и пароль", systemImage: "envelope.fill")
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.large)
+                        }
+                        if let err = accountStore.errorMessage {
+                            Text(err).font(.caption).foregroundStyle(.red)
+                        }
+                    }
+                    .padding(30)
+                    .background(.ultraThinMaterial)
+                    .clipShape(RoundedRectangle(cornerRadius: 16))
+                    .shadow(color: .black.opacity(0.12), radius: 16, y: 4)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if let slug = state.inCallRoomSlug,
                let room = state.rooms.first(where: { $0.slug == slug }),
                let url = ComStore.shared.embedCallURL(for: room) {
                 // Pure 100% Full-Window Cinema Call — zero sidebar, zero duplicate white header!
