@@ -39,6 +39,20 @@ enum ImageFormats {
     static let vectorSourceTypes: [UTType] = vectorSourceExtensions.compactMap { UTType(filenameExtension: $0) }
     static func isVectorSource(_ url: URL) -> Bool { vectorSourceExtensions.contains(url.pathExtension.lowercased()) }
 
+    /// Video files: opened by the built-in video player & basic editor.
+    static let videoExtensions: Set<String> = VideoTools.allExtensions
+    static let videoTypes: [UTType] = {
+        var types: [UTType] = [.movie, .mpeg4Movie, .quickTimeMovie, .avi]
+        for ext in videoExtensions {
+            if let t = UTType(filenameExtension: ext), !types.contains(t) { types.append(t) }
+        }
+        return types
+    }()
+    static func isVideo(_ url: URL) -> Bool {
+        if videoExtensions.contains(url.pathExtension.lowercased()) { return true }
+        return type(of: url)?.conforms(to: .movie) == true
+    }
+
     /// Images directly inside a folder (not recursive, no hidden files).
     static func images(in folder: URL) -> [URL] {
         let keys: [URLResourceKey] = [.isRegularFileKey, .isHiddenKey]

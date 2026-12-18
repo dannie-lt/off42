@@ -127,3 +127,57 @@ pub unsafe extern "C" fn off42_remove_metadata(
     }))
     .unwrap_or(false)
 }
+
+/// Parses SRT, WebVTT, or ASS/SSA subtitle bytes and passes UTF-8 JSON (`{"format","cues":[{"startMs","endMs","text"}]}`)
+/// to `receive`. Returns false on invalid arguments or unparseable subtitles.
+///
+/// # Safety
+/// The caller owns `bytes` and a valid callback context for the duration of this synchronous call.
+#[no_mangle]
+pub unsafe extern "C" fn off42_parse_subtitles(
+    bytes: *const u8,
+    length: usize,
+    context: *mut c_void,
+    receive: Option<Receive>,
+) -> bool {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let Some(receive) = receive else { return false };
+        if bytes.is_null() || length == 0 || length > super::media::MAX_SUBTITLE_BYTES {
+            return false;
+        }
+        let input = unsafe { std::slice::from_raw_parts(bytes, length) };
+        let Ok(track) = super::media::parse_subtitles(input) else { return false };
+        let json = track.to_json();
+        receive(context, json.as_ptr(), json.len());
+        true
+    }))
+    .unwrap_or(false)
+}
+
+/// Validates a `VideoEditPlan` JSON against `duration_ms` and passes `{"valid", "canStreamCopy", "outputDurationMs"}`
+/// to `receive`.
+///
+/// # Safety
+/// The caller owns `json` and a valid callback context for the duration of this synchronous call.
+#[no_mangle]
+pub unsafe extern "C" fn off42_video_plan_check(
+    json: *const u8,
+    length: usize,
+    duration_ms: u64,
+    context: *mut c_void,
+    receive: Option<Receive>,
+) -> bool {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let Some(receive) = receive else { return false };
+        if json.is_null() || length == 0 || length > 1024 * 1024 {
+            return false;
+        }
+        let input = unsafe { std::slice::from_raw_parts(json, length) };
+        let Ok(text) = std::str::from_utf8(input) else { return false };
+        let Ok(plan) = super::media::VideoEditPlan::from_json(text) else { return false };
+        let Ok(summary) = plan.summary_json(duration_ms) else { return false };
+        receive(context, summary.as_ptr(), summary.len());
+        true
+    }))
+    .unwrap_or(false)
+}
