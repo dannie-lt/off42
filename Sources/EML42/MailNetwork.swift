@@ -19,15 +19,21 @@ final class TLSSocket {
 
     func connect(timeoutSeconds: Double = 15) async throws {
         try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Void, Error>) in
-            var resumed = false
-            let lock = NSLock()
-            func finish(_ res: Result<Void, Error>) {
-                lock.lock()
-                defer { lock.unlock() }
-                guard !resumed else { return }
-                resumed = true
-                cont.resume(with: res)
+            final class OnceGate: @unchecked Sendable {
+                private let lock = NSLock()
+                private var done = false
+                let cont: CheckedContinuation<Void, Error>
+                init(_ cont: CheckedContinuation<Void, Error>) { self.cont = cont }
+                func finish(_ res: Result<Void, Error>) {
+                    lock.lock()
+                    defer { lock.unlock() }
+                    guard !done else { return }
+                    done = true
+                    cont.resume(with: res)
+                }
             }
+            let gate = OnceGate(cont)
+            let finish: @Sendable (Result<Void, Error>) -> Void = { gate.finish($0) }
             connection.stateUpdateHandler = { state in
                 switch state {
                 case .ready: finish(.success(()))

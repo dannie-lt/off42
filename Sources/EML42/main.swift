@@ -82,6 +82,8 @@ final class EML42AppDelegate: NSObject, NSApplicationDelegate {
         return true
     }
 
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+
     private func buildMenuBar() {
         let main = NSMenu()
 

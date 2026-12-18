@@ -4,26 +4,35 @@ import SwiftUI
 import UniformTypeIdentifiers
 import WebKit
 
-// MARK: - Observable Mail State
+// MARK: - Observable State Bridge
+
+enum MailListFilter: String, CaseIterable {
+    case all = "Все"
+    case unread = "Непрочитанные"
+    case attachments = "Вложения"
+}
 
 final class MailAppState: ObservableObject {
     static let shared = MailAppState()
 
-    @Published var accounts: [MailAccount] = []
-    @Published var messages: [MailMessage] = []
     @Published var selectedMailbox: MailboxKind = .inbox
+    @Published var selectedAccountId: String? = nil // nil = all accounts
     @Published var selectedMessageId: String? = nil
-    @Published var searchText = ""
-    @Published var unreadOnly = false
-    @Published var isSyncing = false
-    @Published var statusText = "Офлайн-кэш готов"
+    @Published var searchText: String = ""
+    @Published var listFilter: MailListFilter = .all
+    @Published var statusText: String = "Готово"
+    @Published var isSyncing: Bool = false
+    @Published var messages: [MailMessage] = []
+    @Published var accounts: [MailAccount] = []
     @Published var showAddAccountSheet = false
     @Published var composeContext: ComposeContext? = nil
 
     struct ComposeContext: Identifiable {
         let id = UUID()
-        let replyTo: MailMessage?
-        let forward: Bool
+        var replyTo: MailMessage?
+        var forward: Bool
+        var editingDraft: MailMessage? = nil
+        var initialBody: String = ""
     }
 
     init() { syncFromStore() }
@@ -31,20 +40,34 @@ final class MailAppState: ObservableObject {
     func syncFromStore() {
         accounts = MailStore.shared.accounts
         messages = MailStore.shared.messages
-        if selectedMessageId == nil { selectedMessageId = visibleMessages.first?.id }
+        if let sid = selectedMessageId, !visibleMessages.contains(where: { $0.id == sid }) {
+            selectedMessageId = visibleMessages.first?.id
+        } else if selectedMessageId == nil {
+            selectedMessageId = visibleMessages.first?.id
+        }
     }
 
     var visibleMessages: [MailMessage] {
-        MailStore.shared.messages(in: selectedMailbox, query: searchText, unreadOnly: unreadOnly)
+        var list = MailStore.shared.messages(in: selectedMailbox, query: searchText)
+        if let accId = selectedAccountId {
+            list = list.filter { $0.accountId == accId }
+        }
+        switch listFilter {
+        case .all: break
+        case .unread: list = list.filter { !$0.isRead }
+        case .attachments: list = list.filter { !$0.attachments.isEmpty }
+        }
+        return list
     }
 
     var selectedMessage: MailMessage? {
-        messages.first(where: { $0.id == selectedMessageId }) ?? visibleMessages.first
+        guard let id = selectedMessageId else { return nil }
+        return messages.first(where: { $0.id == id })
     }
 
-    func markRead(_ msg: MailMessage) {
-        if !msg.isRead, let i = MailStore.shared.messages.firstIndex(where: { $0.id == msg.id }) {
-            MailStore.shared.messages[i].isRead = true
+    func markRead(_ msg: MailMessage, read: Bool = true) {
+        if let i = MailStore.shared.messages.firstIndex(where: { $0.id == msg.id }), MailStore.shared.messages[i].isRead != read {
+            MailStore.shared.messages[i].isRead = read
             MailStore.shared.save()
             syncFromStore()
         }
@@ -74,61 +97,124 @@ final class MailAppState: ObservableObject {
     func removeAccount(_ acc: MailAccount) {
         MailStore.shared.accounts.removeAll { $0.id == acc.id }
         MailStore.shared.save()
+        if selectedAccountId == acc.id { selectedAccountId = nil }
         syncFromStore()
         statusText = "Аккаунт \(acc.email) удалён"
+    }
+
+    func sendQuickReply(to orig: MailMessage, body: String) {
+        let trimmed = body.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        let acc = MailStore.shared.accounts.first(where: { $0.id == orig.accountId }) ?? MailStore.shared.accounts.first
+        let quoted = trimmed + "\n\n> " + orig.textBody.replacingOccurrences(of: "\n", with: "\n> ")
+        let msg = MailMessage(
+            id: UUID().uuidString,
+            accountId: acc?.id ?? "local",
+            mailbox: .outbox,
+            uid: nil,
+            messageId: "<\(UUID().uuidString)@eml42.off42>",
+            inReplyTo: orig.messageId,
+            from: acc?.email ?? "me@local.off42",
+            to: orig.from,
+            cc: "",
+            subject: orig.subject.lowercased().hasPrefix("re:") ? orig.subject : "Re: \(orig.subject)",
+            dateISO: Self.nowDateString(),
+            textBody: quoted,
+            htmlBody: nil,
+            attachments: [],
+            isRead: true,
+            isStarred: false
+        )
+        MailStore.shared.addMessage(msg)
+        syncFromStore()
+        if !MailStore.shared.accounts.isEmpty {
+            syncAll()
+        } else {
+            statusText = "Ответ сохранён в «Исходящие» (подключите почту для отправки)"
+        }
+    }
+
+    static func nowDateString() -> String {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "ru_RU")
+        f.dateFormat = "d MMM, HH:mm"
+        return f.string(from: Date())
     }
 
     func syncAll() {
         guard !MailStore.shared.accounts.isEmpty else { showAddAccountSheet = true; return }
         isSyncing = true
-        statusText = "Синхронизация IMAP…"
+        statusText = "Синхронизация…"
         let accs = MailStore.shared.accounts
         Task {
-            var imported = 0, sent = 0
-            var errMsg: String?
+            var importedCount = 0
+            var sentCount = 0
+            var lastError: String? = nil
+
             let outbox = await MainActor.run { MailStore.shared.messages(in: .outbox) }
             for msg in outbox {
                 if let acc = accs.first(where: { $0.id == msg.accountId }) ?? accs.first,
                    let pwd = MailKeychain.loadPassword(accountId: acc.id) {
                     do {
                         try await SMTPSender.send(message: msg, account: acc, password: pwd)
-                        sent += 1
+                        sentCount += 1
                         await MainActor.run {
-                            if let i = MailStore.shared.messages.firstIndex(where: { $0.id == msg.id }) { MailStore.shared.messages[i].mailbox = .sent }
+                            if let i = MailStore.shared.messages.firstIndex(where: { $0.id == msg.id }) {
+                                MailStore.shared.messages[i].mailbox = .sent
+                            }
                         }
-                    } catch { errMsg = error.localizedDescription }
+                    } catch {
+                        lastError = error.localizedDescription
+                    }
                 }
             }
             for acc in accs {
                 guard let pwd = MailKeychain.loadPassword(accountId: acc.id) else { continue }
                 do {
-                    let fetched = try await IMAPSync.syncInbox(account: acc, password: pwd, limit: 25)
-                    await MainActor.run {
+                    let fetched = try await IMAPSync.syncInbox(account: acc, password: pwd, limit: 30)
+                    let added = await MainActor.run { () -> Int in
+                        var delta = 0
                         for m in fetched {
                             let c = MailStore.shared.messages.count
                             MailStore.shared.addMessage(m)
-                            if MailStore.shared.messages.count > c { imported += 1 }
+                            if MailStore.shared.messages.count > c { delta += 1 }
                         }
+                        return delta
                     }
-                } catch { errMsg = error.localizedDescription }
+                    importedCount += added
+                } catch {
+                    lastError = error.localizedDescription
+                }
             }
+            let finalImported = importedCount
+            let finalSent = sentCount
+            let finalErr = lastError
             await MainActor.run {
                 MailStore.shared.save()
                 self.isSyncing = false
-                self.statusText = errMsg ?? "Синхронизировано (+\(imported), отпр. \(sent))"
+                self.statusText = finalErr ?? "Синхронизировано (+\(finalImported), отпр. \(finalSent))"
                 self.syncFromStore()
             }
         }
     }
 }
 
-// MARK: - Safe HTML Reader
+// MARK: - Safe HTML Reader (Zero hover reload flicker + opens links in system browser!)
 
 private struct MailHTMLView: NSViewRepresentable {
     let html: String
 
-    final class Coordinator {
+    final class Coordinator: NSObject, WKNavigationDelegate {
         var lastHTML: String = ""
+
+        func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+            if navigationAction.navigationType == .linkActivated, let url = navigationAction.request.url {
+                NSWorkspace.shared.open(url)
+                decisionHandler(.cancel)
+                return
+            }
+            decisionHandler(.allow)
+        }
     }
 
     func makeCoordinator() -> Coordinator { Coordinator() }
@@ -137,9 +223,11 @@ private struct MailHTMLView: NSViewRepresentable {
         let cfg = WKWebViewConfiguration()
         cfg.defaultWebpagePreferences.allowsContentJavaScript = false
         let wv = WKWebView(frame: .zero, configuration: cfg)
+        wv.navigationDelegate = context.coordinator
         wv.setValue(false, forKey: "drawsBackground")
         return wv
     }
+
     func updateNSView(_ nsView: WKWebView, context: Context) {
         guard context.coordinator.lastHTML != html else { return }
         context.coordinator.lastHTML = html
@@ -147,50 +235,117 @@ private struct MailHTMLView: NSViewRepresentable {
     }
 }
 
-// MARK: - Spark / Apple Mail Quality SwiftUI Root View
+// MARK: - Deterministic Tasteful Sender Avatar Color
+
+private func senderAvatarColor(for name: String) -> Color {
+    let palette: [Color] = [
+        Color(red: 0.16, green: 0.42, blue: 0.85),
+        Color(red: 0.08, green: 0.56, blue: 0.46),
+        Color(red: 0.78, green: 0.36, blue: 0.12),
+        Color(red: 0.48, green: 0.28, blue: 0.78),
+        Color(red: 0.76, green: 0.18, blue: 0.36),
+        Color(red: 0.22, green: 0.50, blue: 0.62)
+    ]
+    var h = 5381
+    for b in name.lowercased().utf8 { h = ((h << 5) &+ h) &+ Int(b) }
+    return palette[abs(h) % palette.count]
+}
+
+private func senderInitials(for name: String) -> String {
+    let parts = name.split(whereSeparator: { $0.isWhitespace || $0 == "@" || $0 == "." })
+    if parts.count >= 2, let a = parts[0].first, let b = parts[1].first {
+        return "\(a)\(b)".uppercased()
+    }
+    return String(name.prefix(2)).uppercased()
+}
+
+// MARK: - Flagship Executive SwiftUI Root View (Zero Pills!)
 
 struct MailRootView: View {
     @ObservedObject var state = MailAppState.shared
     @State private var hoveredMsgId: String? = nil
+    @State private var quickReplyText: String = ""
 
-    private let accent = Color(red: 0.11, green: 0.31, blue: 0.85)
+    private let accent = Color(red: 0.11, green: 0.35, blue: 0.86)
 
     var body: some View {
         NavigationSplitView {
             List(selection: $state.selectedMailbox) {
                 Section("ЯЩИКИ") {
                     ForEach(MailboxKind.allCases, id: \.self) { box in
-                        HStack {
-                            Label(box.title, systemImage: box.symbol)
+                        HStack(spacing: 8) {
+                            Image(systemName: box.symbol)
+                                .font(.system(size: 13))
                                 .foregroundStyle(box == .starred ? Color.orange : accent)
+                                .frame(width: 18)
+                            Text(box.title)
+                                .font(.system(size: 13, weight: state.selectedMailbox == box ? .semibold : .regular))
                             Spacer()
                             let unread = MailStore.shared.unreadCount(in: box)
                             if unread > 0 {
                                 Text("\(unread)")
-                                    .font(.system(size: 11, weight: .bold))
-                                    .padding(.horizontal, 7)
+                                    .font(.system(size: 11, weight: .bold).monospacedDigit())
+                                    .padding(.horizontal, 6)
                                     .padding(.vertical, 2)
-                                    .background(accent.opacity(0.15), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                                    .background(accent.opacity(0.14), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
                                     .foregroundStyle(accent)
                             }
                         }
+                        .padding(.vertical, 1)
                         .tag(box)
                     }
                 }
+
                 Section("АККАУНТЫ") {
                     if state.accounts.isEmpty {
-                        Button("+ Подключить почту…") { state.showAddAccountSheet = true }
-                            .buttonStyle(.plain)
+                        Button {
+                            state.showAddAccountSheet = true
+                        } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: "plus.square")
+                                Text("Подключить почту…")
+                            }
+                            .font(.system(size: 12.5, weight: .medium))
                             .foregroundStyle(accent)
+                        }
+                        .buttonStyle(.plain)
                     } else {
+                        Button {
+                            state.selectedAccountId = nil
+                            state.syncFromStore()
+                        } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: "tray.2").font(.caption)
+                                Text("Все ящики").font(.system(size: 12.5, weight: state.selectedAccountId == nil ? .semibold : .regular))
+                                Spacer()
+                                if state.selectedAccountId == nil {
+                                    Image(systemName: "checkmark").font(.system(size: 10, weight: .bold)).foregroundStyle(accent)
+                                }
+                            }
+                        }
+                        .buttonStyle(.plain)
+
                         ForEach(state.accounts, id: \.id) { acc in
                             HStack(spacing: 6) {
-                                Label(acc.email, systemImage: "at").font(.caption).lineLimit(1)
+                                Button {
+                                    state.selectedAccountId = (state.selectedAccountId == acc.id) ? nil : acc.id
+                                    state.syncFromStore()
+                                } label: {
+                                    HStack(spacing: 6) {
+                                        RoundedRectangle(cornerRadius: 2.5)
+                                            .fill(senderAvatarColor(for: acc.email))
+                                            .frame(width: 8, height: 8)
+                                        Text(acc.email)
+                                            .font(.system(size: 12, weight: state.selectedAccountId == acc.id ? .semibold : .regular))
+                                            .lineLimit(1)
+                                    }
+                                }
+                                .buttonStyle(.plain)
                                 Spacer()
                                 Button {
                                     state.removeAccount(acc)
                                 } label: {
-                                    Image(systemName: "xmark").font(.system(size: 10)).foregroundStyle(.secondary)
+                                    Image(systemName: "xmark").font(.system(size: 9.5)).foregroundStyle(.secondary)
                                 }
                                 .buttonStyle(.plain)
                                 .help("Удалить аккаунт")
@@ -199,10 +354,15 @@ struct MailRootView: View {
                                 Button("Удалить аккаунт", role: .destructive) { state.removeAccount(acc) }
                             }
                         }
-                        Button("+ Добавить ещё…") { state.showAddAccountSheet = true }
-                            .buttonStyle(.plain)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+
+                        Button {
+                            state.showAddAccountSheet = true
+                        } label: {
+                            Label("Добавить ещё…", systemImage: "plus")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(.plain)
                     }
                 }
             }
@@ -222,42 +382,94 @@ struct MailRootView: View {
                 }
                 .background(.ultraThinMaterial)
             }
-            .navigationSplitViewColumnWidth(min: 200, ideal: 225, max: 270)
+            .navigationSplitViewColumnWidth(min: 205, ideal: 228, max: 270)
         } content: {
             VStack(spacing: 0) {
-                HStack {
-                    Toggle("Непрочитанные", isOn: $state.unreadOnly)
-                        .toggleStyle(.button)
-                        .controlSize(.small)
+                // Crisp Flat Filter Bar (ZERO pills!)
+                HStack(spacing: 6) {
+                    HStack(spacing: 2) {
+                        ForEach(MailListFilter.allCases, id: \.self) { f in
+                            Button {
+                                state.listFilter = f
+                            } label: {
+                                Text(f.rawValue)
+                                    .font(.system(size: 11.5, weight: state.listFilter == f ? .semibold : .medium))
+                                    .foregroundStyle(state.listFilter == f ? Color.primary : Color.secondary)
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 4)
+                                    .background(
+                                        RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                            .fill(state.listFilter == f ? Color(NSColor.controlBackgroundColor) : Color.clear)
+                                    )
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(2)
+                    .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+
                     Spacer()
-                    Text("\(state.visibleMessages.count) писем")
-                        .font(.caption).foregroundStyle(.secondary)
+
+                    Text("\(state.visibleMessages.count)")
+                        .font(.system(size: 11, weight: .medium).monospacedDigit())
+                        .foregroundStyle(.secondary)
                 }
-                .padding(.horizontal, 14)
+                .padding(.horizontal, 12)
                 .padding(.vertical, 8)
                 .background(.bar)
 
                 Divider()
 
-                List(selection: $state.selectedMessageId) {
-                    ForEach(state.visibleMessages, id: \.id) { msg in
-                        messageRow(msg).tag(msg.id)
+                if state.visibleMessages.isEmpty {
+                    VStack(spacing: 12) {
+                        Image(systemName: state.selectedMailbox.symbol)
+                            .font(.system(size: 28))
+                            .foregroundStyle(.tertiary)
+                        Text(state.searchText.isEmpty ? "В папке «\(state.selectedMailbox.title)» пусто" : "Ничего не найдено")
+                            .font(.system(size: 13.5, weight: .medium))
+                            .foregroundStyle(.secondary)
+                        if state.accounts.isEmpty && state.selectedMailbox == .inbox {
+                            Button("Подключить почтовый ящик") { state.showAddAccountSheet = true }
+                                .buttonStyle(.borderedProminent)
+                                .controlSize(.small)
+                        }
                     }
-                }
-                .listStyle(.inset)
-                .onChange(of: state.selectedMessageId) { _, newId in
-                    if let id = newId, let m = state.messages.first(where: { $0.id == id }) {
-                        state.markRead(m)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    List(selection: $state.selectedMessageId) {
+                        ForEach(state.visibleMessages, id: \.id) { msg in
+                            messageRow(msg)
+                                .tag(msg.id)
+                                .contextMenu {
+                                    Button("Ответить") { state.composeContext = .init(replyTo: msg, forward: false) }
+                                    Button("Переслать") { state.composeContext = .init(replyTo: msg, forward: true) }
+                                    Divider()
+                                    Button(msg.isRead ? "Отметить непрочитанным" : "Отметить прочитанным") {
+                                        state.markRead(msg, read: !msg.isRead)
+                                    }
+                                    Button(msg.isStarred ? "Снять звезду" : "В избранные") { state.toggleStar(msg) }
+                                    Divider()
+                                    Button("В архив") { state.move(msg, to: .archive) }
+                                    Button("Удалить", role: .destructive) { state.move(msg, to: .trash) }
+                                }
+                        }
+                    }
+                    .listStyle(.inset)
+                    .onChange(of: state.selectedMessageId) { _, newId in
+                        quickReplyText = ""
+                        if let id = newId, let m = state.messages.first(where: { $0.id == id }) {
+                            state.markRead(m, read: true)
+                        }
                     }
                 }
             }
             .searchable(text: $state.searchText, prompt: "Поиск писем…")
-            .navigationSplitViewColumnWidth(min: 300, ideal: 340, max: 430)
+            .navigationSplitViewColumnWidth(min: 310, ideal: 350, max: 440)
         } detail: {
             if let msg = state.selectedMessage {
                 readingPane(msg)
             } else {
-                ContentUnavailableView("Выберите письмо", systemImage: "envelope.open", description: Text("Нажмите ⌘N чтобы написать новое письмо или подключите свой ящик."))
+                emptyDetailView
             }
         }
         .toolbar {
@@ -287,37 +499,105 @@ struct MailRootView: View {
             }
         }
         .sheet(isPresented: $state.showAddAccountSheet) { AddAccountSheet() }
-        .sheet(item: $state.composeContext) { ctx in ComposeSheet(replyTo: ctx.replyTo, forward: ctx.forward) }
+        .sheet(item: $state.composeContext) { ctx in
+            ComposeSheet(replyTo: ctx.replyTo, forward: ctx.forward, editingDraft: ctx.editingDraft, initialBody: ctx.initialBody)
+        }
+    }
+
+    private var emptyDetailView: some View {
+        VStack(spacing: 14) {
+            Image(systemName: "envelope.open")
+                .font(.system(size: 38, weight: .light))
+                .foregroundStyle(.tertiary)
+            Text(state.accounts.isEmpty ? "Подключите свою почту" : "Выберите письмо")
+                .font(.system(size: 17, weight: .semibold))
+            Text(state.accounts.isEmpty
+                 ? "Gmail, Яндекс, Mail.ru, iCloud, Outlook или любой IMAP/SMTP — все письма хранятся локально."
+                 : "Нажмите ⌘N, чтобы написать новое письмо, или выберите сообщение в списке.")
+                .font(.system(size: 13))
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: 360)
+            HStack(spacing: 10) {
+                if state.accounts.isEmpty {
+                    Button("Подключить ящик") { state.showAddAccountSheet = true }
+                        .buttonStyle(.borderedProminent)
+                }
+                Button("Новое письмо (⌘N)") { state.composeContext = .init(replyTo: nil, forward: false) }
+                    .buttonStyle(.bordered)
+            }
+            .padding(.top, 4)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     @ViewBuilder
     private func messageRow(_ msg: MailMessage) -> some View {
+        let avColor = senderAvatarColor(for: msg.senderDisplayName)
         HStack(alignment: .top, spacing: 10) {
-            Circle()
-                .fill(accent.opacity(0.85))
-                .frame(width: 30, height: 30)
-                .overlay(Text(String(msg.senderDisplayName.prefix(2)).uppercased()).font(.system(size: 11, weight: .semibold)).foregroundStyle(.white))
+            ZStack(alignment: .topLeading) {
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .fill(avColor.opacity(0.16))
+                    .frame(width: 32, height: 32)
+                    .overlay(
+                        Text(senderInitials(for: msg.senderDisplayName))
+                            .font(.system(size: 11.5, weight: .bold))
+                            .foregroundStyle(avColor)
+                    )
+                if !msg.isRead {
+                    RoundedRectangle(cornerRadius: 2)
+                        .fill(accent)
+                        .frame(width: 7, height: 7)
+                        .offset(x: -2, y: -2)
+                }
+            }
 
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 5) {
-                    if !msg.isRead { Circle().fill(accent).frame(width: 7, height: 7) }
                     Text(msg.senderDisplayName)
                         .font(.system(size: 13.5, weight: msg.isRead ? .medium : .bold))
                         .lineLimit(1)
-                    Spacer()
+                    Spacer(minLength: 4)
                     if hoveredMsgId == msg.id {
-                        Button { state.toggleStar(msg) } label: { Image(systemName: msg.isStarred ? "star.fill" : "star").foregroundStyle(.orange) }.buttonStyle(.plain)
-                        Button { state.move(msg, to: .archive) } label: { Image(systemName: "archivebox") }.buttonStyle(.plain)
-                        Button { state.move(msg, to: .trash) } label: { Image(systemName: "trash").foregroundStyle(.red) }.buttonStyle(.plain)
-                    } else if msg.isStarred {
-                        Image(systemName: "star.fill").font(.caption).foregroundStyle(.orange)
+                        HStack(spacing: 7) {
+                            Button { state.toggleStar(msg) } label: {
+                                Image(systemName: msg.isStarred ? "star.fill" : "star")
+                                    .font(.system(size: 11.5))
+                                    .foregroundStyle(msg.isStarred ? .orange : .secondary)
+                            }.buttonStyle(.plain)
+                            Button { state.markRead(msg, read: !msg.isRead) } label: {
+                                Image(systemName: msg.isRead ? "envelope.badge" : "envelope.open")
+                                    .font(.system(size: 11.5))
+                                    .foregroundStyle(.secondary)
+                            }.buttonStyle(.plain)
+                            Button { state.move(msg, to: .archive) } label: {
+                                Image(systemName: "archivebox").font(.system(size: 11.5)).foregroundStyle(.secondary)
+                            }.buttonStyle(.plain)
+                            Button { state.move(msg, to: .trash) } label: {
+                                Image(systemName: "trash").font(.system(size: 11.5)).foregroundStyle(.red.opacity(0.85))
+                            }.buttonStyle(.plain)
+                        }
+                    } else {
+                        HStack(spacing: 4) {
+                            if !msg.attachments.isEmpty {
+                                Image(systemName: "paperclip").font(.system(size: 10)).foregroundStyle(.secondary)
+                            }
+                            if msg.isStarred {
+                                Image(systemName: "star.fill").font(.system(size: 10)).foregroundStyle(.orange)
+                            }
+                            Text(shortDate(msg.dateISO))
+                                .font(.system(size: 11))
+                                .foregroundStyle(.tertiary)
+                                .lineLimit(1)
+                        }
                     }
                 }
                 Text(msg.subject)
-                    .font(.system(size: 13, weight: .medium))
+                    .font(.system(size: 12.5, weight: msg.isRead ? .regular : .semibold))
+                    .foregroundStyle(Color.primary.opacity(msg.isRead ? 0.88 : 1.0))
                     .lineLimit(1)
                 Text(msg.snippet)
-                    .font(.system(size: 12))
+                    .font(.system(size: 11.5))
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
             }
@@ -326,49 +606,210 @@ struct MailRootView: View {
         .onHover { inside in hoveredMsgId = inside ? msg.id : nil }
     }
 
+    private func shortDate(_ iso: String) -> String {
+        let parts = iso.split(separator: " ")
+        if parts.count >= 4 { return "\(parts[1]) \(parts[2])" }
+        return String(iso.prefix(14))
+    }
+
     @ViewBuilder
     private func readingPane(_ msg: MailMessage) -> some View {
+        let avColor = senderAvatarColor(for: msg.senderDisplayName)
         VStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(alignment: .top) {
-                    Text(msg.subject).font(.system(size: 20, weight: .bold))
+            // Draft Banner
+            if msg.mailbox == .drafts {
+                HStack(spacing: 10) {
+                    Image(systemName: "doc.text").foregroundStyle(.orange)
+                    Text("Это черновик — вы можете продолжить редактирование и отправить его.")
+                        .font(.system(size: 12.5))
                     Spacer()
-                    Button {
-                        let slug = msg.senderDisplayName.lowercased().filter { $0.isASCII && ($0.isLetter || $0.isNumber) }
-                        let room = slug.isEmpty ? "mail-\(Int.random(in: 1000...9999))" : "call-\(String(slug.prefix(20)))"
-                        if let u = URL(string: "com42://join/\(room)") { NSWorkspace.shared.open(u) }
-                    } label: {
-                        Label("Позвонить в COM42", systemImage: "video.fill")
-                            .font(.caption.weight(.semibold))
+                    Button("Редактировать") {
+                        state.composeContext = .init(replyTo: nil, forward: false, editingDraft: msg)
                     }
-                    .buttonStyle(.borderedProminent).tint(.indigo)
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
                 }
-                HStack {
-                    Text("От: \(msg.from)").font(.subheadline).foregroundStyle(.secondary)
+                .padding(.horizontal, 20)
+                .padding(.vertical, 9)
+                .background(Color.orange.opacity(0.10))
+                Divider()
+            }
+
+            // Crisp Reading Header
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(alignment: .top, spacing: 12) {
+                    Text(msg.subject)
+                        .font(.system(size: 20, weight: .bold))
+                        .textSelection(.enabled)
                     Spacer()
-                    Text(msg.dateISO).font(.caption).foregroundStyle(.tertiary)
+                    // Subtle Flat Action Strip (ZERO pills!)
+                    HStack(spacing: 4) {
+                        headerActionButton("Ответить", icon: "arrowshape.turn.up.left") {
+                            state.composeContext = .init(replyTo: msg, forward: false)
+                        }
+                        headerActionButton("Переслать", icon: "arrowshape.turn.up.right") {
+                            state.composeContext = .init(replyTo: msg, forward: true)
+                        }
+                        headerIconButton(msg.isStarred ? "star.fill" : "star", help: "В избранные", tint: msg.isStarred ? .orange : .secondary) {
+                            state.toggleStar(msg)
+                        }
+                        headerIconButton("envelope.badge", help: "Отметить непрочитанным") {
+                            state.markRead(msg, read: false)
+                        }
+                        headerIconButton("square.and.arrow.down", help: "Сохранить как .eml") {
+                            saveAsEML(msg)
+                        }
+                        headerIconButton("video", help: "Позвонить отправителю в COM42", tint: .indigo) {
+                            let slug = msg.senderDisplayName.lowercased().filter { $0.isASCII && ($0.isLetter || $0.isNumber) }
+                            let room = slug.isEmpty ? "mail-\(Int.random(in: 1000...9999))" : "call-\(String(slug.prefix(20)))"
+                            if let u = URL(string: "com42://join/\(room)") { NSWorkspace.shared.open(u) }
+                        }
+                    }
                 }
+
+                HStack(spacing: 10) {
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .fill(avColor.opacity(0.16))
+                        .frame(width: 34, height: 34)
+                        .overlay(
+                            Text(senderInitials(for: msg.senderDisplayName))
+                                .font(.system(size: 12, weight: .bold))
+                                .foregroundStyle(avColor)
+                        )
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 6) {
+                            Text(msg.senderDisplayName).font(.system(size: 13.5, weight: .semibold))
+                            Text(msg.from).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1)
+                        }
+                        if !msg.to.isEmpty {
+                            Text("Кому: \(msg.to)" + (msg.cc.isEmpty ? "" : " · Копия: \(msg.cc)"))
+                                .font(.system(size: 11.5))
+                                .foregroundStyle(.tertiary)
+                                .lineLimit(1)
+                        }
+                    }
+                    Spacer()
+                    Text(msg.dateISO)
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(.secondary)
+                }
+
+                // Attachments Row (native icons + Open & Save)
                 if !msg.attachments.isEmpty {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 8) {
                             ForEach(Array(msg.attachments.enumerated()), id: \.offset) { _, att in
-                                Button { openAttachment(att) } label: {
-                                    Label("\(att.filename) (\(max(1, att.sizeBytes / 1024)) КБ)", systemImage: "paperclip")
-                                        .font(.caption)
+                                HStack(spacing: 8) {
+                                    Image(nsImage: iconForFilename(att.filename))
+                                        .resizable()
+                                        .frame(width: 22, height: 22)
+                                    VStack(alignment: .leading, spacing: 1) {
+                                        Text(att.filename).font(.system(size: 12, weight: .medium)).lineLimit(1)
+                                        Text(ByteCountFormatter.string(fromByteCount: Int64(att.sizeBytes), countStyle: .file))
+                                            .font(.system(size: 10.5)).foregroundStyle(.secondary)
+                                    }
+                                    Button("Открыть") { openAttachment(att) }
+                                        .buttonStyle(.plain)
+                                        .font(.system(size: 11, weight: .semibold))
+                                        .foregroundStyle(accent)
+                                    Button { saveAttachment(att) } label: {
+                                        Image(systemName: "arrow.down.to.line").font(.system(size: 11)).foregroundStyle(.secondary)
+                                    }
+                                    .buttonStyle(.plain)
+                                    .help("Сохранить файл…")
                                 }
-                                .buttonStyle(.bordered)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 6)
+                                .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                                .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).stroke(Color.primary.opacity(0.08), lineWidth: 1))
                             }
                         }
                     }
                 }
             }
-            .padding(20)
+            .padding(.horizontal, 22)
+            .padding(.vertical, 16)
             .background(Color(NSColor.controlBackgroundColor))
 
             Divider()
 
             MailHTMLView(html: wrappedHTML(for: msg))
+
+            Divider()
+
+            // Inline Quick Reply Bar (Spark / Superhuman style!)
+            HStack(spacing: 8) {
+                TextField("Быстрый ответ \(msg.senderDisplayName)…", text: $quickReplyText)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 13))
+                    .onSubmit {
+                        state.sendQuickReply(to: msg, body: quickReplyText)
+                        quickReplyText = ""
+                    }
+
+                Button {
+                    let draft = quickReplyText
+                    quickReplyText = ""
+                    state.composeContext = .init(replyTo: msg, forward: false, initialBody: draft)
+                } label: {
+                    Image(systemName: "arrow.up.left.and.arrow.down.right")
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+                .help("Открыть полный редактор ответа")
+
+                Button("Отправить") {
+                    state.sendQuickReply(to: msg, body: quickReplyText)
+                    quickReplyText = ""
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.small)
+                .disabled(quickReplyText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 9)
+            .background(Color(NSColor.textBackgroundColor))
+            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(Color.primary.opacity(0.10), lineWidth: 1))
+            .padding(.horizontal, 18)
+            .padding(.vertical, 10)
+            .background(Color(NSColor.controlBackgroundColor))
         }
+    }
+
+    @ViewBuilder
+    private func headerActionButton(_ title: String, icon: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 5) {
+                Image(systemName: icon).font(.system(size: 11.5))
+                Text(title).font(.system(size: 11.5, weight: .medium))
+            }
+            .padding(.horizontal, 9)
+            .padding(.vertical, 5)
+            .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+        }
+        .buttonStyle(.plain)
+    }
+
+    @ViewBuilder
+    private func headerIconButton(_ icon: String, help: String, tint: Color = .secondary, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: icon)
+                .font(.system(size: 12))
+                .foregroundStyle(tint)
+                .frame(width: 26, height: 24)
+                .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .help(help)
+    }
+
+    private func iconForFilename(_ name: String) -> NSImage {
+        let ext = (name as NSString).pathExtension
+        if let ut = UTType(filenameExtension: ext) {
+            return NSWorkspace.shared.icon(for: ut)
+        }
+        return NSWorkspace.shared.icon(for: .data)
     }
 
     private func wrappedHTML(for msg: MailMessage) -> String {
@@ -376,9 +817,9 @@ struct MailRootView: View {
         if let h = msg.htmlBody, !h.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { body = h }
         else {
             let esc = msg.textBody.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;").replacingOccurrences(of: ">", with: "&gt;").replacingOccurrences(of: "\n", with: "<br>")
-            body = "<div style='font-size:14.5px;line-height:1.65;'>\(esc)</div>"
+            body = "<div style='font-size:14.5px;line-height:1.68;max-width:740px;'>\(esc)</div>"
         }
-        return "<!doctype html><html><head><meta charset='utf-8'><style>:root{color-scheme:light dark;}body{margin:22px 26px;font-family:-apple-system,sans-serif;color:#1d1d1f;background:transparent;}@media(prefers-color-scheme:dark){body{color:#f5f5f7;}a{color:#60a5fa;}}</style></head><body>\(body)</body></html>"
+        return "<!doctype html><html><head><meta charset='utf-8'><style>:root{color-scheme:light dark;}body{margin:24px 28px;font-family:-apple-system,BlinkMacSystemFont,sans-serif;color:#1d1d1f;background:transparent;}img{max-width:100%;height:auto;border-radius:6px;}blockquote{border-left:3px solid #cbd5e1;margin:8px 0;padding-left:12px;color:#64748b;}@media(prefers-color-scheme:dark){body{color:#f5f5f7;}a{color:#60a5fa;}blockquote{border-left-color:#475569;color:#94a3b8;}}</style></head><body>\(body)</body></html>"
     }
 
     private func openAttachment(_ att: MailAttachment) {
@@ -397,9 +838,27 @@ struct MailRootView: View {
         }
         NSWorkspace.shared.open(tmp)
     }
+
+    private func saveAttachment(_ att: MailAttachment) {
+        guard let b64 = att.dataBase64, let data = Data(base64Encoded: b64) else { return }
+        let p = NSSavePanel()
+        p.nameFieldStringValue = att.filename
+        if p.runModal() == .OK, let u = p.url {
+            try? data.write(to: u)
+        }
+    }
+
+    private func saveAsEML(_ msg: MailMessage) {
+        let p = NSSavePanel()
+        let clean = msg.subject.replacingOccurrences(of: "/", with: "-")
+        p.nameFieldStringValue = (clean.isEmpty ? "message" : String(clean.prefix(40))) + ".eml"
+        if p.runModal() == .OK, let u = p.url {
+            try? EMLCodec.compose(msg).write(to: u)
+        }
+    }
 }
 
-// MARK: - Sheets
+// MARK: - Quick 1-Click Provider Account Sheet
 
 private struct AddAccountSheet: View {
     @Environment(\.dismiss) var dismiss
@@ -411,17 +870,54 @@ private struct AddAccountSheet: View {
     @State private var testStatus = ""
     @State private var isTesting = false
 
+    private let quickProviders: [(name: String, domain: String, color: Color)] = [
+        ("Gmail", "gmail.com", .red),
+        ("Яндекс", "yandex.ru", .orange),
+        ("Mail.ru", "mail.ru", .blue),
+        ("iCloud", "icloud.com", .cyan),
+        ("Outlook", "outlook.com", .indigo),
+        ("Fastmail", "fastmail.com", .purple)
+    ]
+
     private var detected: (provider: String, imapHost: String, imapPort: UInt16, smtpHost: String, smtpPort: UInt16, helpURL: String?) {
         MailAccount.autoDetect(email: email)
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("Быстрое подключение почты").font(.title3.bold())
-            Text("Просто введите email — EML42 сам определит серверы IMAP/SMTP. Пароль хранится в macOS Keychain.")
+            Text("Подключение почты").font(.title3.bold())
+            Text("Выберите провайдера или введите ваш email — серверы IMAP/SMTP определятся автоматически. Пароль хранится в macOS Keychain.")
                 .font(.caption).foregroundStyle(.secondary)
 
-            TextField("Ваш email (например: name@gmail.com или @yandex.ru)", text: $email)
+            // Quick Provider Buttons (rectangular, zero pills!)
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 3), spacing: 6) {
+                ForEach(quickProviders, id: \.name) { p in
+                    Button {
+                        if !email.contains("@") {
+                            let user = email.trimmingCharacters(in: .whitespacesAndNewlines)
+                            email = (user.isEmpty ? "name" : user) + "@\(p.domain)"
+                        } else {
+                            let user = email.split(separator: "@").first.map(String.init) ?? "name"
+                            email = "\(user)@\(p.domain)"
+                        }
+                        let d = MailAccount.autoDetect(email: email)
+                        imapHost = d.imapHost
+                        smtpHost = d.smtpHost
+                    } label: {
+                        HStack(spacing: 6) {
+                            RoundedRectangle(cornerRadius: 2.5).fill(p.color).frame(width: 8, height: 8)
+                            Text(p.name).font(.system(size: 12, weight: .medium))
+                            Spacer()
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 7)
+                        .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+
+            TextField("Ваш email (например: name@gmail.com)", text: $email)
                 .textFieldStyle(.roundedBorder)
                 .onChange(of: email) { _, val in
                     let d = MailAccount.autoDetect(email: val)
@@ -432,11 +928,11 @@ private struct AddAccountSheet: View {
             if email.contains("@") {
                 HStack(spacing: 8) {
                     Image(systemName: "checkmark.seal.fill").foregroundStyle(.green)
-                    Text("Определён: \(detected.provider) (\(imapHost.isEmpty ? detected.imapHost : imapHost))")
+                    Text("\(detected.provider) · \(imapHost.isEmpty ? detected.imapHost : imapHost)")
                         .font(.caption.weight(.medium))
                     Spacer()
                     if let help = detected.helpURL, let u = URL(string: help) {
-                        Button("Получить пароль →") { NSWorkspace.shared.open(u) }
+                        Button("Пароль приложения →") { NSWorkspace.shared.open(u) }
                             .buttonStyle(.link).font(.caption)
                     }
                 }
@@ -445,7 +941,7 @@ private struct AddAccountSheet: View {
             SecureField("Пароль или пароль приложения", text: $password)
                 .textFieldStyle(.roundedBorder)
 
-            DisclosureGroup("Настройки серверов (автоматически)", isExpanded: $showAdvanced) {
+            DisclosureGroup("Серверы IMAP / SMTP", isExpanded: $showAdvanced) {
                 VStack(spacing: 8) {
                     TextField("IMAP хост", text: $imapHost).textFieldStyle(.roundedBorder)
                     TextField("SMTP хост", text: $smtpHost).textFieldStyle(.roundedBorder)
@@ -459,19 +955,19 @@ private struct AddAccountSheet: View {
             }
 
             HStack {
-                Button(isTesting ? "Проверка…" : "Проверить связь") {
-                    testConnection()
-                }
-                .disabled(email.isEmpty || password.isEmpty || isTesting)
+                Button(isTesting ? "Проверка…" : "Проверить связь") { testConnection() }
+                    .disabled(email.isEmpty || password.isEmpty || isTesting)
                 Spacer()
                 Button("Отмена") { dismiss() }
                 Button("Подключить") {
                     let e = email.trimmingCharacters(in: .whitespacesAndNewlines)
                     guard !e.isEmpty else { return }
                     let d = MailAccount.autoDetect(email: e)
-                    var acc = MailAccount(id: "acc-\(e.lowercased())", displayName: e, email: e, provider: d.provider,
-                                          imapHost: imapHost.isEmpty ? d.imapHost : imapHost, imapPort: d.imapPort,
-                                          smtpHost: smtpHost.isEmpty ? d.smtpHost : smtpHost, smtpPort: d.smtpPort, username: e)
+                    let acc = MailAccount(
+                        id: "acc-\(e.lowercased())", displayName: e, email: e, provider: d.provider,
+                        imapHost: imapHost.isEmpty ? d.imapHost : imapHost, imapPort: d.imapPort,
+                        smtpHost: smtpHost.isEmpty ? d.smtpHost : smtpHost, smtpPort: d.smtpPort, username: e
+                    )
                     MailStore.shared.accounts.removeAll { $0.id == acc.id }
                     MailStore.shared.accounts.append(acc)
                     MailStore.shared.save()
@@ -485,7 +981,7 @@ private struct AddAccountSheet: View {
             }
         }
         .padding(22)
-        .frame(width: 460)
+        .frame(width: 470)
     }
 
     private func testConnection() {
@@ -493,9 +989,11 @@ private struct AddAccountSheet: View {
         testStatus = "Подключение к IMAP…"
         let e = email.trimmingCharacters(in: .whitespacesAndNewlines)
         let d = MailAccount.autoDetect(email: e)
-        let acc = MailAccount(id: "test", displayName: e, email: e, provider: d.provider,
-                              imapHost: imapHost.isEmpty ? d.imapHost : imapHost, imapPort: d.imapPort,
-                              smtpHost: smtpHost.isEmpty ? d.smtpHost : smtpHost, smtpPort: d.smtpPort, username: e)
+        let acc = MailAccount(
+            id: "test", displayName: e, email: e, provider: d.provider,
+            imapHost: imapHost.isEmpty ? d.imapHost : imapHost, imapPort: d.imapPort,
+            smtpHost: smtpHost.isEmpty ? d.smtpHost : smtpHost, smtpPort: d.smtpPort, username: e
+        )
         let pwd = password
         Task {
             do {
@@ -508,24 +1006,47 @@ private struct AddAccountSheet: View {
     }
 }
 
+// MARK: - Full Compose Sheet (Any-File Attachments + From Picker + Draft Editing + COM42 Invite)
+
 private struct ComposeSheet: View {
     @Environment(\.dismiss) var dismiss
     @ObservedObject private var contactStore = OFF42ContactStore.shared
     let replyTo: MailMessage?
     let forward: Bool
+    let editingDraft: MailMessage?
+    let initialBody: String
+
+    @State private var selectedAccountId: String = ""
     @State private var to = ""
     @State private var cc = ""
     @State private var subject = ""
     @State private var bodyText = ""
+    @State private var attachments: [MailAttachment] = []
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text(replyTo == nil ? "Новое письмо" : (forward ? "Переслать" : "Ответить")).font(.title3.bold())
+        VStack(alignment: .leading, spacing: 11) {
             HStack {
+                Text(editingDraft != nil ? "Черновик" : (replyTo == nil ? "Новое письмо" : (forward ? "Переслать" : "Ответить")))
+                    .font(.title3.bold())
+                Spacer()
+                if MailStore.shared.accounts.count > 1 {
+                    Picker("От:", selection: $selectedAccountId) {
+                        ForEach(MailStore.shared.accounts, id: \.id) { acc in
+                            Text(acc.email).tag(acc.id)
+                        }
+                    }
+                    .frame(maxWidth: 240)
+                }
+            }
+
+            HStack(spacing: 6) {
                 TextField("Кому", text: $to).textFieldStyle(.roundedBorder)
                 Menu("Контакты") {
                     ForEach(contactStore.contacts) { c in
-                        Button("\(c.name) <\(c.email)>") { to = c.email.isEmpty ? c.name : c.email }
+                        Button("\(c.name) <\(c.email)>") {
+                            let addr = c.email.isEmpty ? c.name : c.email
+                            to = to.trimmingCharacters(in: .whitespaces).isEmpty ? addr : "\(to), \(addr)"
+                        }
                     }
                     Divider()
                     Button("Импорт из Контактов macOS…") { contactStore.importFromMacOSContacts() }
@@ -535,13 +1056,49 @@ private struct ComposeSheet: View {
             }
             TextField("Копия (Cc)", text: $cc).textFieldStyle(.roundedBorder)
             TextField("Тема", text: $subject).textFieldStyle(.roundedBorder)
+
             TextEditor(text: $bodyText)
                 .font(.system(size: 14))
-                .frame(minHeight: 220)
-                .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.primary.opacity(0.12), lineWidth: 1))
-            HStack {
-                Button("В черновики") { saveAndClose(mailbox: .drafts) }
+                .frame(minHeight: 210)
+                .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).stroke(Color.primary.opacity(0.12), lineWidth: 1))
+
+            // Attached files list
+            if !attachments.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(Array(attachments.enumerated()), id: \.offset) { idx, att in
+                            HStack(spacing: 6) {
+                                Image(systemName: "paperclip").font(.caption2).foregroundStyle(.secondary)
+                                Text("\(att.filename) (\(ByteCountFormatter.string(fromByteCount: Int64(att.sizeBytes), countStyle: .file)))")
+                                    .font(.caption)
+                                    .lineLimit(1)
+                                Button {
+                                    attachments.remove(at: idx)
+                                } label: {
+                                    Image(systemName: "xmark").font(.system(size: 9.5)).foregroundStyle(.secondary)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                        }
+                    }
+                }
+            }
+
+            HStack(spacing: 8) {
+                Button { pickAttachments() } label: {
+                    Label("Прикрепить файл", systemImage: "paperclip")
+                }
+                Button {
+                    let code = String(UUID().uuidString.prefix(6)).lowercased()
+                    bodyText += "\nПрисоединиться к звонку COM42: https://com.off42.cc/join/mail-\(code)\n"
+                } label: {
+                    Label("Ссылка COM42", systemImage: "video")
+                }
                 Spacer()
+                Button("В черновики") { saveAndClose(mailbox: .drafts) }
                 Button("Отмена") { dismiss() }
                 Button("Отправить") { saveAndClose(mailbox: .outbox) }
                     .buttonStyle(.borderedProminent)
@@ -549,28 +1106,73 @@ private struct ComposeSheet: View {
             }
         }
         .padding(22)
-        .frame(width: 600, height: 480)
+        .frame(width: 640, height: 520)
         .onAppear {
-            if let orig = replyTo {
+            selectedAccountId = MailStore.shared.accounts.first?.id ?? "local"
+            if let draft = editingDraft {
+                selectedAccountId = draft.accountId
+                to = draft.to
+                cc = draft.cc
+                subject = draft.subject
+                bodyText = draft.textBody
+                attachments = draft.attachments
+            } else if let orig = replyTo {
                 if forward {
                     subject = "Fwd: \(orig.subject)"
-                    bodyText = "\n\n--- Пересланное сообщение ---\nОт: \(orig.from)\n\n\(orig.textBody)"
+                    bodyText = initialBody + "\n\n--- Пересланное сообщение ---\nОт: \(orig.from)\n\n\(orig.textBody)"
+                    attachments = orig.attachments
                 } else {
                     to = orig.from
                     subject = orig.subject.lowercased().hasPrefix("re:") ? orig.subject : "Re: \(orig.subject)"
-                    bodyText = "\n\n> " + orig.textBody.replacingOccurrences(of: "\n", with: "\n> ")
+                    bodyText = initialBody + "\n\n> " + orig.textBody.replacingOccurrences(of: "\n", with: "\n> ")
                 }
             }
         }
     }
 
+    private func pickAttachments() {
+        let p = NSOpenPanel()
+        p.title = "Прикрепить файлы к письму"
+        p.canChooseFiles = true
+        p.allowsMultipleSelection = true
+        if p.runModal() == .OK {
+            for u in p.urls {
+                guard let data = try? Data(contentsOf: u) else { continue }
+                let ext = u.pathExtension.lowercased()
+                let mime = UTType(filenameExtension: ext)?.preferredMIMEType ?? "application/octet-stream"
+                attachments.append(MailAttachment(
+                    filename: u.lastPathComponent,
+                    mimeType: mime,
+                    sizeBytes: data.count,
+                    dataBase64: data.base64EncodedString()
+                ))
+            }
+        }
+    }
+
     private func saveAndClose(mailbox: MailboxKind) {
-        let acc = MailStore.shared.accounts.first
-        let msg = MailMessage(id: UUID().uuidString, accountId: acc?.id ?? "local", mailbox: mailbox, uid: nil,
-            messageId: "<\(UUID().uuidString)@eml42.off42>", inReplyTo: replyTo?.messageId, from: acc?.email ?? "me@local.off42",
-            to: to, cc: cc, subject: subject.isEmpty ? "(Без темы)" : subject,
-            dateISO: DateFormatter.localizedString(from: Date(), dateStyle: .medium, timeStyle: .short),
-            textBody: bodyText, htmlBody: nil, attachments: [], isRead: true, isStarred: false)
+        let acc = MailStore.shared.accounts.first(where: { $0.id == selectedAccountId }) ?? MailStore.shared.accounts.first
+        if let draft = editingDraft {
+            MailStore.shared.messages.removeAll { $0.id == draft.id }
+        }
+        let msg = MailMessage(
+            id: UUID().uuidString,
+            accountId: acc?.id ?? "local",
+            mailbox: mailbox,
+            uid: nil,
+            messageId: "<\(UUID().uuidString)@eml42.off42>",
+            inReplyTo: replyTo?.messageId,
+            from: acc?.email ?? "me@local.off42",
+            to: to,
+            cc: cc,
+            subject: subject.isEmpty ? "(Без темы)" : subject,
+            dateISO: MailAppState.nowDateString(),
+            textBody: bodyText,
+            htmlBody: nil,
+            attachments: attachments,
+            isRead: true,
+            isStarred: false
+        )
         MailStore.shared.addMessage(msg)
         MailAppState.shared.syncFromStore()
         if mailbox == .outbox && !MailStore.shared.accounts.isEmpty { MailAppState.shared.syncAll() }
@@ -582,12 +1184,12 @@ private struct ComposeSheet: View {
 
 final class MailWindowController: NSWindowController {
     init() {
-        let win = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1240, height: 760),
+        let win = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1260, height: 780),
                            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                            backing: .buffered, defer: false)
         win.title = "EML42"
         win.toolbarStyle = .unified
-        win.minSize = NSSize(width: 880, height: 560)
+        win.minSize = NSSize(width: 900, height: 580)
         win.contentViewController = NSHostingController(rootView: MailRootView())
         win.center()
         super.init(window: win)
