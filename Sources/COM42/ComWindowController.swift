@@ -191,9 +191,75 @@ struct CallWebView: NSViewRepresentable {
     }
 }
 
+// MARK: - Cozy Native Telegram-Style Chat Wallpaper (Light & Dark, Retina Vector)
+
+private struct TelegramWallpaperView: View {
+    @Environment(\.colorScheme) var scheme
+
+    var body: some View {
+        ZStack {
+            if scheme == .dark {
+                LinearGradient(
+                    colors: [
+                        Color(red: 0.055, green: 0.086, blue: 0.129),
+                        Color(red: 0.078, green: 0.118, blue: 0.176),
+                        Color(red: 0.051, green: 0.082, blue: 0.122),
+                    ],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+            } else {
+                LinearGradient(
+                    colors: [
+                        Color(red: 0.855, green: 0.918, blue: 0.835),
+                        Color(red: 0.902, green: 0.937, blue: 0.875),
+                        Color(red: 0.824, green: 0.894, blue: 0.855),
+                    ],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+            }
+
+            // Subtle crisp geometric & chat motif pattern
+            Canvas { ctx, size in
+                let step: CGFloat = 76
+                let cols = Int(size.width / step) + 2
+                let rows = Int(size.height / step) + 2
+                let strokeColor = scheme == .dark
+                    ? Color.white.opacity(0.04)
+                    : Color(red: 0.25, green: 0.42, blue: 0.30).opacity(0.075)
+                for r in 0..<rows {
+                    for c in 0..<cols {
+                        let x = CGFloat(c) * step + (r % 2 == 0 ? 0 : step * 0.5)
+                        let y = CGFloat(r) * step
+                        let kind = (r * 7 + c * 3) % 4
+                        var p = Path()
+                        switch kind {
+                        case 0: // Chat bubble
+                            p.addRoundedRect(in: CGRect(x: x - 9, y: y - 7, width: 18, height: 13), cornerSize: CGSize(width: 4, height: 4))
+                        case 1: // Sparkle / star
+                            p.move(to: CGPoint(x: x, y: y - 8)); p.addLine(to: CGPoint(x: x, y: y + 8))
+                            p.move(to: CGPoint(x: x - 8, y: y)); p.addLine(to: CGPoint(x: x + 8, y: y))
+                        case 2: // Paper plane triangle
+                            p.move(to: CGPoint(x: x - 8, y: y + 4))
+                            p.addLine(to: CGPoint(x: x + 9, y: y - 4))
+                            p.addLine(to: CGPoint(x: x - 2, y: y + 8))
+                            p.closeSubpath()
+                        default: // Soft circle
+                            p.addEllipse(in: CGRect(x: x - 6, y: y - 6, width: 12, height: 12))
+                        }
+                        ctx.stroke(p, with: .color(strokeColor), lineWidth: 1.2)
+                    }
+                }
+            }
+        }
+    }
+}
+
 // MARK: - Main SwiftUI View (Telegram-class Messenger + Cinema-First Calls)
 
 struct ComRootView: View {
+    @Environment(\.colorScheme) private var colorScheme
     @ObservedObject var state = ComAppState.shared
     @ObservedObject private var contactStore = OFF42ContactStore.shared
     @State private var draftText = ""
@@ -583,47 +649,55 @@ struct ComRootView: View {
     // MARK: - Welcome Empty State
 
     private var welcomeView: some View {
-        VStack(spacing: 16) {
-            Image(systemName: "bubble.left.and.video.fill")
-                .font(.system(size: 40))
-                .foregroundStyle(accent)
-            Text("COM42")
-                .font(.system(size: 22, weight: .bold))
-            Text("Мессенджер и видеозвонки в одном окне. Зарегистрируйтесь по телефону, чтобы найти контакты из записной книжки, или сразу создайте звонок по ссылке.")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: 400)
-            HStack(spacing: 10) {
-                Button {
-                    let r = ComStore.shared.createQuickMeeting()
-                    state.selectedRoomId = r.id
-                    state.inCallRoomSlug = r.slug
-                    state.copyInvite(for: r)
-                } label: {
-                    Label("Создать звонок", systemImage: "video.fill").fontWeight(.semibold)
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(accent)
-                .controlSize(.large)
-
-                if !state.isRegistered {
-                    Button { state.showProfileSheet = true } label: {
-                        Label("Войти по телефону", systemImage: "phone.fill")
-                    }
-                    .buttonStyle(.bordered)
-                    .controlSize(.large)
-                } else {
+        ZStack {
+            TelegramWallpaperView()
+                .ignoresSafeArea()
+            VStack(spacing: 16) {
+                Image(systemName: "bubble.left.and.video.fill")
+                    .font(.system(size: 38))
+                    .foregroundStyle(accent)
+                Text("COM42")
+                    .font(.system(size: 22, weight: .bold))
+                Text("Мессенджер и видеозвонки в одном окне. Войдите по телефону, чтобы найти контакты из записной книжки, или создайте встречу по ссылке для гостей без регистрации.")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: 380)
+                HStack(spacing: 10) {
                     Button {
-                        state.sidebarTab = .contacts
-                        state.syncAddressBookAndMatch()
+                        let r = ComStore.shared.createQuickMeeting()
+                        state.selectedRoomId = r.id
+                        state.inCallRoomSlug = r.slug
+                        state.copyInvite(for: r)
                     } label: {
-                        Label("Найти контакты", systemImage: "person.2.fill")
+                        Label("Встреча по ссылке", systemImage: "video.fill").fontWeight(.semibold)
                     }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(.borderedProminent)
+                    .tint(accent)
                     .controlSize(.large)
+
+                    if !state.isRegistered {
+                        Button { state.showProfileSheet = true } label: {
+                            Label("Войти по телефону", systemImage: "phone.fill")
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.large)
+                    } else {
+                        Button {
+                            state.sidebarTab = .contacts
+                            state.syncAddressBookAndMatch()
+                        } label: {
+                            Label("Найти контакты", systemImage: "person.2.fill")
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.large)
+                    }
                 }
             }
+            .padding(28)
+            .background(.ultraThinMaterial)
+            .clipShape(RoundedRectangle(cornerRadius: 16))
+            .shadow(color: .black.opacity(0.10), radius: 14, y: 4)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
@@ -694,19 +768,57 @@ struct ComRootView: View {
                 Divider()
             }
 
-            // Messages Feed
-            ScrollViewReader { proxy in
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 8) {
-                        ForEach(state.messagesForSelected(), id: \.id) { msg in
-                            messageBubble(msg, in: room).id(msg.id)
-                        }
+            // Messages Feed over Cozy Telegram-Style Wallpaper
+            ZStack {
+                TelegramWallpaperView()
+                    .ignoresSafeArea(.container, edges: .horizontal)
+
+                if state.messagesForSelected().isEmpty {
+                    VStack(spacing: 8) {
+                        Text(room.kind == .saved ? "Здесь можно хранить заметки и файлы" : "Сообщений пока нет")
+                            .font(.system(size: 13, weight: .semibold))
+                        Text(room.kind == .saved
+                             ? "Перетащите файл или напишите сообщение — всё сохранится локально."
+                             : "Напишите сообщение или нажмите «Видеозвонок», чтобы позвать собеседника.")
+                            .font(.system(size: 12))
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
                     }
-                    .padding(18)
-                }
-                .onChange(of: state.messages.count) { _, _ in
-                    if let last = state.messagesForSelected().last {
-                        withAnimation { proxy.scrollTo(last.id, anchor: .bottom) }
+                    .padding(.horizontal, 18)
+                    .padding(.vertical, 14)
+                    .frame(maxWidth: 320)
+                    .background(.ultraThinMaterial)
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                    .shadow(color: .black.opacity(0.08), radius: 8, y: 2)
+                } else {
+                    ScrollViewReader { proxy in
+                        ScrollView {
+                            LazyVStack(alignment: .leading, spacing: 6) {
+                                HStack {
+                                    Spacer()
+                                    Text("Сегодня")
+                                        .font(.system(size: 11, weight: .medium))
+                                        .foregroundStyle(colorScheme == .dark ? Color.white.opacity(0.85) : Color.primary.opacity(0.75))
+                                        .padding(.horizontal, 10)
+                                        .padding(.vertical, 3)
+                                        .background(.ultraThinMaterial)
+                                        .clipShape(Capsule())
+                                    Spacer()
+                                }
+                                .padding(.bottom, 6)
+
+                                ForEach(state.messagesForSelected(), id: \.id) { msg in
+                                    messageBubble(msg, in: room).id(msg.id)
+                                }
+                            }
+                            .padding(.horizontal, 18)
+                            .padding(.vertical, 14)
+                        }
+                        .onChange(of: state.messages.count) { _, _ in
+                            if let last = state.messagesForSelected().last {
+                                withAnimation { proxy.scrollTo(last.id, anchor: .bottom) }
+                            }
+                        }
                     }
                 }
             }
@@ -740,7 +852,17 @@ struct ComRootView: View {
                         .foregroundStyle(.secondary)
                 }
                 .buttonStyle(.borderless)
-                .help("Прикрепить файл")
+                .help("Прикрепить файл (до 8 МБ через сервер)")
+
+                if room.kind != .saved {
+                    Button { sendQuickMeetingInvite(in: room) } label: {
+                        Image(systemName: "video.badge.plus")
+                            .font(.system(size: 15))
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.borderless)
+                    .help("Создать и отправить ссылку на встречу (для гостей без регистрации)")
+                }
 
                 TextField("Написать сообщение…", text: $draftText)
                     .textFieldStyle(.plain)
@@ -846,9 +968,14 @@ struct ComRootView: View {
                     }
                     .padding(.horizontal, 11)
                     .padding(.vertical, 7)
-                    .background(isMine ? accent : Color(nsColor: .controlBackgroundColor))
-                    .foregroundStyle(isMine ? Color.white : Color.primary)
-                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                    .background(
+                        isMine
+                            ? (colorScheme == .dark ? Color(red: 0.169, green: 0.322, blue: 0.471) : Color(red: 0.937, green: 0.992, blue: 0.871))
+                            : (colorScheme == .dark ? Color(red: 0.094, green: 0.145, blue: 0.200) : Color.white)
+                    )
+                    .foregroundStyle(colorScheme == .dark ? Color.white : Color.primary)
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                    .shadow(color: .black.opacity(colorScheme == .dark ? 0.18 : 0.07), radius: 2, y: 1)
 
                     // Reactions row
                     if let reacts = msg.reactions, !reacts.isEmpty {
@@ -912,16 +1039,34 @@ struct ComRootView: View {
 
     @ViewBuilder
     private func deliveryCheckmark(_ status: ComDeliveryStatus) -> some View {
+        let readColor = colorScheme == .dark ? Color(red: 0.45, green: 0.85, blue: 1.0) : Color(red: 0.18, green: 0.62, blue: 0.28)
+        let sentColor = colorScheme == .dark ? Color.white.opacity(0.65) : Color(red: 0.28, green: 0.52, blue: 0.32).opacity(0.75)
         switch status {
         case .pending:
-            Text("⏱").font(.system(size: 10)).opacity(0.75).help("Ожидает отправки")
+            Text("⏱").font(.system(size: 10)).foregroundStyle(sentColor).help("Ожидает отправки")
         case .sent:
-            Text("✓").font(.system(size: 10.5, weight: .semibold)).opacity(0.72).help("Отправлено на сервер")
+            Text("✓").font(.system(size: 10.5, weight: .semibold)).foregroundStyle(sentColor).help("Отправлено на сервер")
         case .delivered:
-            Text("✓✓").font(.system(size: 10.5, weight: .semibold)).opacity(0.85).help("Доставлено получателю (удалено с сервера)")
+            Text("✓✓").font(.system(size: 10.5, weight: .semibold)).foregroundStyle(sentColor).help("Доставлено получателю (удалено с сервера)")
         case .read:
-            Text("✓✓").font(.system(size: 10.5, weight: .bold)).foregroundStyle(Color(red: 0.45, green: 0.85, blue: 1.0)).help("Прочитано")
+            Text("✓✓").font(.system(size: 10.5, weight: .bold)).foregroundStyle(readColor).help("Прочитано")
         }
+    }
+
+    private func sendQuickMeetingInvite(in room: ComRoom) {
+        let meet = ComStore.shared.createQuickMeeting()
+        let link = ComStore.shared.inviteLink(for: meet)
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(link, forType: .string)
+        let text = "Приглашаю на видеовстречу COM42 (вход в браузере без регистрации):\n\(link)"
+        let msg = ComStore.shared.addMessage(
+            roomSlug: room.slug,
+            sender: ComStore.shared.config.displayName,
+            body: text,
+            deliveryStatus: .pending
+        )
+        ComRelayClient.shared.sendMessage(room: room, messageId: msg.id, body: text)
+        state.showToast("Ссылка на встречу отправлена и скопирована")
     }
 
     private func sendDraft(in room: ComRoom) {
