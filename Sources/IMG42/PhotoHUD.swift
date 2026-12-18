@@ -81,6 +81,7 @@ final class PhotoHUDController {
     let dock = NSVisualEffectView()
     private let prevBtn: PhotoHUDButton
     private let nextBtn: PhotoHUDButton
+    private let filmstripBtn: PhotoHUDButton
     private let zoomOutBtn: PhotoHUDButton
     private let zoomFitBtn: NSButton
     private let zoomInBtn: PhotoHUDButton
@@ -91,6 +92,7 @@ final class PhotoHUDController {
     private let editBtn: PhotoHUDButton
     private let fullScreenBtn: PhotoHUDButton
 
+    private var dockBottomConstraint: NSLayoutConstraint?
     private var hideTimer: Timer?
     private var hoverMonitor: Any?
     private var isPointerOverDock = false
@@ -101,6 +103,7 @@ final class PhotoHUDController {
 
         prevBtn = PhotoHUDButton(symbol: "chevron.left", toolTip: L("Previous"), target: owner, action: #selector(ImageWindowController.previousAction(_:)))
         nextBtn = PhotoHUDButton(symbol: "chevron.right", toolTip: L("Next"), target: owner, action: #selector(ImageWindowController.nextAction(_:)))
+        filmstripBtn = PhotoHUDButton(symbol: "rectangle.grid.1x2", toolTip: L("Thumbnails"), target: owner, action: #selector(ImageWindowController.toggleFilmstripAction(_:)))
         zoomOutBtn = PhotoHUDButton(symbol: "minus.magnifyingglass", toolTip: L("Zoom Out"), target: owner, action: #selector(ImageWindowController.zoomOutAction(_:)))
         zoomInBtn = PhotoHUDButton(symbol: "plus.magnifyingglass", toolTip: L("Zoom In"), target: owner, action: #selector(ImageWindowController.zoomInAction(_:)))
         rotLeftBtn = PhotoHUDButton(symbol: "rotate.left", toolTip: L("Rotate Left"), target: owner, action: #selector(ImageWindowController.rotateLeftAction(_:)))
@@ -176,7 +179,7 @@ final class PhotoHUDController {
     private func setupDock() {
         styleGlass(dock, radius: 14)
         let row = NSStackView(views: [
-            prevBtn, nextBtn,
+            prevBtn, nextBtn, filmstripBtn,
             makeSeparator(),
             zoomOutBtn, zoomFitBtn, zoomInBtn,
             makeSeparator(),
@@ -200,12 +203,14 @@ final class PhotoHUDController {
     func install(in root: NSView) {
         root.addSubview(topPill)
         root.addSubview(dock)
+        let bottom = dock.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -18)
+        dockBottomConstraint = bottom
         NSLayoutConstraint.activate([
             topPill.topAnchor.constraint(equalTo: root.topAnchor, constant: 14),
             topPill.centerXAnchor.constraint(equalTo: root.centerXAnchor),
             topPill.widthAnchor.constraint(lessThanOrEqualTo: root.widthAnchor, constant: -160),
 
-            dock.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -18),
+            bottom,
             dock.centerXAnchor.constraint(equalTo: root.centerXAnchor),
         ])
 
@@ -224,7 +229,6 @@ final class PhotoHUDController {
         let hasImage = owner.loaded?.error == nil && owner.loaded != nil
         let chromeVisible = owner.markupBar.strip.isShown
             || owner.window?.toolbar?.isVisible == true
-            || !owner.filmstrip.isHidden
             || !owner.inspectorItem.isCollapsed
         isActive = hasImage && !chromeVisible
 
@@ -241,6 +245,12 @@ final class PhotoHUDController {
         let multi = owner.urls.count > 1
         prevBtn.isEnabled = multi
         nextBtn.isEnabled = multi
+        filmstripBtn.isEnabled = multi
+        let stripShown = !owner.filmstrip.isHidden
+        dockBottomConstraint?.constant = stripShown ? -106 : -18
+        filmstripBtn.layer?.backgroundColor = stripShown
+            ? NSColor(white: 1.0, alpha: 0.24).cgColor
+            : NSColor.clear.cgColor
         let pct = Int((owner.canvas.magnification * 100).rounded())
         zoomFitBtn.title = "\(pct)%"
 

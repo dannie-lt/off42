@@ -41,8 +41,9 @@ final class ImageToolbar: NSObject, NSSharingServicePickerDelegate {
 
         // Toolbar contract (DESIGN.md): left — navigation and the main action with a label (Edit / Done);
         // right — zoom, search, Share, inspector.
-        controller = ToolbarController(identifier: "IMG42.toolbar.viewer", elements: [
+        controller = ToolbarController(identifier: "IMG42.toolbar.viewer.v2", elements: [
             .group(id: "navigate", label: L("Previous / Next"), [Cmd.previous, Cmd.next]),
+            .command(Cmd.filmstrip),
             .labeled(Cmd.edit),
             .group(id: "rotate", label: L("Rotate"), [Cmd.rotateLeft, Cmd.rotateRight]),
             .flexibleSpace,

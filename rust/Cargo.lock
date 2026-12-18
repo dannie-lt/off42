@@ -738,6 +738,24 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "776dfebd015e2d8732c684a2c71003674ccb49457b539b9e82151ba38e96dd7c"
 
 [[package]]
+name = "cal42"
+version = "0.1.0"
+dependencies = [
+ "cal42-core",
+ "egui42",
+ "suite42-app",
+ "win42",
+]
+
+[[package]]
+name = "cal42-core"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "calamine"
 version = "0.38.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1007,6 +1025,25 @@ name = "color_quant"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3d7b894f5411737b7867f4827955924d7c254fc9f4d91a6aad6b097804b1018b"
+
+[[package]]
+name = "com42"
+version = "0.1.0"
+dependencies = [
+ "com42-core",
+ "egui42",
+ "serde_json",
+ "suite42-app",
+ "win42",
+]
+
+[[package]]
+name = "com42-core"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
 
 [[package]]
 name = "combine"
@@ -1734,6 +1771,26 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e73ce90f54750be8672c02be0743fe47530e6f251e066f0ee2869b59eb297af5"
 dependencies = [
  "bytemuck",
+]
+
+[[package]]
+name = "eml42"
+version = "0.1.0"
+dependencies = [
+ "egui42",
+ "eml42-core",
+ "serde_json",
+ "suite42-app",
+ "win42",
+]
+
+[[package]]
+name = "eml42-core"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -3200,6 +3257,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "not42"
+version = "0.1.0"
+dependencies = [
+ "egui42",
+ "not42-core",
+ "suite42-app",
+ "win42",
+]
+
+[[package]]
+name = "not42-core"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "num"
 version = "0.4.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3615,14 +3690,18 @@ dependencies = [
 name = "off42-cli"
 version = "0.1.0"
 dependencies = [
+ "cal42-core",
  "cc",
+ "com42-core",
  "doc42-core",
  "edit42",
+ "eml42-core",
  "image",
  "img42-core",
  "label42",
  "lopdf",
  "marks42",
+ "not42-core",
  "pdf42-core",
  "png 0.18.1",
  "ppt42-core",
@@ -3640,14 +3719,18 @@ dependencies = [
 name = "off42-mobile"
 version = "0.1.0"
 dependencies = [
+ "cal42-core",
+ "com42-core",
  "doc42-core",
  "edit42",
+ "eml42-core",
  "encoding_rs",
  "image",
  "img42-core",
  "kamadak-exif",
  "label42",
  "lopdf",
+ "not42-core",
  "off42-wasm",
  "pdf42-core",
  "ppt42-core",
@@ -5140,6 +5223,14 @@ dependencies = [
  "xls42-core",
  "zip 6.0.0",
  "zune-jpeg 0.5.15",
+]
+
+[[package]]
+name = "suite42-contacts"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

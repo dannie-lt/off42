@@ -626,7 +626,7 @@ final class VideoWindowController: NSWindowController, NSWindowDelegate, NSTable
     private let muteButton = NSButton(title: "", target: nil, action: nil)
     private let volumeMiniSlider = NSSlider(value: 1, minValue: 0, maxValue: 1, target: nil, action: nil)
     private let speedPopup = NSPopUpButton(frame: .zero, pullsDown: false)
-    private let statusBadge = NSTextField(labelWithString: "Stream Copy")
+    private let statusBadge = NSTextField(labelWithString: L("Stream Copy"))
 
     // Mode sub-panels
     private let modePanelContainer = NSView()
@@ -638,11 +638,11 @@ final class VideoWindowController: NSWindowController, NSWindowDelegate, NSTable
     private let audioTrackPopup = NSPopUpButton(frame: .zero, pullsDown: false)
 
     // Trim mode controls
-    private let trimInfoLabel = NSTextField(labelWithString: "In: 00:00  •  Out: End")
-    private let cutInfoLabel = NSTextField(labelWithString: "Cut: None")
+    private let trimInfoLabel = NSTextField(labelWithString: L("In: 00:00  •  Out: End"))
+    private let cutInfoLabel = NSTextField(labelWithString: L("Cut: None"))
 
     // Merge mode controls
-    private let mergeInfoLabel = NSTextField(labelWithString: "1 clip in queue")
+    private let mergeInfoLabel = NSTextField(labelWithString: L("1 clip in queue"))
 
     // Audio mode controls
     private let audioMuteCheck = NSButton(checkboxWithTitle: "Mute Audio", target: nil, action: nil)
@@ -664,8 +664,8 @@ final class VideoWindowController: NSWindowController, NSWindowDelegate, NSTable
     private let cueTable = NSTableView()
     private let mediaInfoLabel = NSTextField(wrappingLabelWithString: "")
     private let exportPresetPopup = NSPopUpButton(frame: .zero, pullsDown: false)
-    private let exportModeLabel = NSTextField(labelWithString: "Fast Lossless Stream Copy")
-    private let exportBtn = NSButton(title: "Export Video…", target: nil, action: nil)
+    private let exportModeLabel = NSTextField(labelWithString: L("Fast Lossless Stream Copy"))
+    private let exportBtn = NSButton(title: L("Export Video…"), target: nil, action: nil)
     private let exportSpinner = NSProgressIndicator()
 
     // MARK: - Open Entry Point
@@ -775,19 +775,19 @@ final class VideoWindowController: NSWindowController, NSWindowDelegate, NSTable
         zoomResetBtn.font = .monospacedDigitSystemFont(ofSize: 11, weight: .medium)
         zoomResetBtn.target = self
         zoomResetBtn.action = #selector(zoomResetAction)
-        zoomResetBtn.toolTip = "Reset Zoom (⌘0 / R)"
+        zoomResetBtn.toolTip = L("Reset Zoom (⌘0 / R)")
         let zoomInBtn = makeIconButton("plus.magnifyingglass", tooltip: "Zoom In (+)", action: #selector(zoomInAction))
 
         VideoAspectMode.allCases.forEach { aspectPopup.addItem(withTitle: $0.title) }
         aspectPopup.target = self
         aspectPopup.action = #selector(aspectChanged(_:))
 
-        let photoBtn = NSButton(title: "Photo", image: NSImage(systemSymbolName: "camera", accessibilityDescription: "Photo") ?? NSImage(), target: self, action: #selector(captureFrameAction))
+        let photoBtn = NSButton(title: L("Photo"), image: NSImage(systemSymbolName: "camera", accessibilityDescription: "Photo") ?? NSImage(), target: self, action: #selector(captureFrameAction))
         photoBtn.bezelStyle = .rounded
         photoBtn.imagePosition = .imageLeading
-        photoBtn.toolTip = "Open Frame in IMG42 (S) • Save Frame (⌘E)"
+        photoBtn.toolTip = L("Open Frame in IMG42 (S) • Save Frame (⌘E)")
 
-        let topExportBtn = NSButton(title: "Export…", image: NSImage(systemSymbolName: "square.and.arrow.up", accessibilityDescription: "Export") ?? NSImage(), target: self, action: #selector(exportVideoAction))
+        let topExportBtn = NSButton(title: L("Export…"), image: NSImage(systemSymbolName: "square.and.arrow.up", accessibilityDescription: "Export") ?? NSImage(), target: self, action: #selector(exportVideoAction))
         topExportBtn.bezelStyle = .rounded
         topExportBtn.imagePosition = .imageLeading
 
@@ -868,7 +868,7 @@ final class VideoWindowController: NSWindowController, NSWindowDelegate, NSTable
         playButton.bezelStyle = .rounded
         playButton.target = self
         playButton.action = #selector(togglePlayAction)
-        playButton.toolTip = "Play / Pause (Space)"
+        playButton.toolTip = L("Play / Pause (Space)")
         let nextFrame = makeIconButton("forward.frame", tooltip: "Next Frame (.)", action: #selector(stepForwardFrame))
         let fwd10 = makeIconButton("goforward.10", tooltip: "Forward 10s (L)", action: #selector(seekForward10))
 
@@ -932,8 +932,8 @@ final class VideoWindowController: NSWindowController, NSWindowDelegate, NSTable
         audioTrackPopup.target = self
         audioTrackPopup.action = #selector(audioTrackSelected(_:))
         let watchStack = NSStackView(views: [
-            NSTextField(labelWithString: "Subtitles:"), subTrackPopup, subMinus, subOffsetLabel, subPlus,
-            NSView(), NSTextField(labelWithString: "Audio:"), audioTrackPopup
+            NSTextField(labelWithString: L("Subtitles:")), subTrackPopup, subMinus, subOffsetLabel, subPlus,
+            NSView(), NSTextField(labelWithString: L("Audio:")), audioTrackPopup
         ])
         watchStack.orientation = .horizontal
         watchStack.spacing = 6
@@ -941,11 +941,11 @@ final class VideoWindowController: NSWindowController, NSWindowDelegate, NSTable
         registerModePanel(.watch, view: watchStack)
 
         // 2. Trim
-        let setIn = NSButton(title: "Set In", target: self, action: #selector(setTrimInAction))
-        let setOut = NSButton(title: "Set Out", target: self, action: #selector(setTrimOutAction))
-        let cutStart = NSButton(title: "Cut Start", target: self, action: #selector(setCutStartAction))
-        let cutEnd = NSButton(title: "Cut End", target: self, action: #selector(setCutEndAction))
-        let clearTrim = NSButton(title: "Reset Trim", target: self, action: #selector(resetTrimAction))
+        let setIn = NSButton(title: L("Set In"), target: self, action: #selector(setTrimInAction))
+        let setOut = NSButton(title: L("Set Out"), target: self, action: #selector(setTrimOutAction))
+        let cutStart = NSButton(title: L("Cut Start"), target: self, action: #selector(setCutStartAction))
+        let cutEnd = NSButton(title: L("Cut End"), target: self, action: #selector(setCutEndAction))
+        let clearTrim = NSButton(title: L("Reset Trim"), target: self, action: #selector(resetTrimAction))
         [setIn, setOut, cutStart, cutEnd, clearTrim].forEach { $0.bezelStyle = .rounded }
         trimInfoLabel.font = .monospacedDigitSystemFont(ofSize: 11, weight: .medium)
         cutInfoLabel.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
@@ -957,16 +957,16 @@ final class VideoWindowController: NSWindowController, NSWindowDelegate, NSTable
         registerModePanel(.trim, view: trimStack)
 
         // 3. Crop / Rotate
-        var cropViews: [NSView] = [NSTextField(labelWithString: "Frame:")]
+        var cropViews: [NSView] = [NSTextField(labelWithString: L("Frame:"))]
         for (i, preset) in VideoCropPreset.allCases.enumerated() {
             let b = NSButton(title: preset.rawValue, target: self, action: #selector(cropPresetClicked(_:)))
             b.tag = i
             b.bezelStyle = .rounded
             cropViews.append(b)
         }
-        let rotBtn = NSButton(title: "Rotate 90°", target: self, action: #selector(rotate90Action))
-        let flipBtn = NSButton(title: "Flip H", target: self, action: #selector(flipHAction))
-        let resetGeo = NSButton(title: "Reset", target: self, action: #selector(resetGeometryAction))
+        let rotBtn = NSButton(title: L("Rotate 90°"), target: self, action: #selector(rotate90Action))
+        let flipBtn = NSButton(title: L("Flip H"), target: self, action: #selector(flipHAction))
+        let resetGeo = NSButton(title: L("Reset"), target: self, action: #selector(resetGeometryAction))
         [rotBtn, flipBtn, resetGeo].forEach { $0.bezelStyle = .rounded }
         cropViews += [NSView(), rotBtn, flipBtn, resetGeo]
         let cropStack = NSStackView(views: cropViews)
@@ -976,9 +976,9 @@ final class VideoWindowController: NSWindowController, NSWindowDelegate, NSTable
         registerModePanel(.crop, view: cropStack)
 
         // 4. Merge
-        let addClip = NSButton(title: "+ Add Video…", target: self, action: #selector(addMergeClipAction))
-        let removeClip = NSButton(title: "Remove Last", target: self, action: #selector(removeLastClipAction))
-        let clearClips = NSButton(title: "Clear Extra", target: self, action: #selector(clearMergeClipsAction))
+        let addClip = NSButton(title: L("+ Add Video…"), target: self, action: #selector(addMergeClipAction))
+        let removeClip = NSButton(title: L("Remove Last"), target: self, action: #selector(removeLastClipAction))
+        let clearClips = NSButton(title: L("Clear Extra"), target: self, action: #selector(clearMergeClipsAction))
         [addClip, removeClip, clearClips].forEach { $0.bezelStyle = .rounded }
         mergeInfoLabel.font = .systemFont(ofSize: 11, weight: .medium)
         let mergeStack = NSStackView(views: [addClip, removeClip, clearClips, NSView(), mergeInfoLabel])
@@ -997,11 +997,11 @@ final class VideoWindowController: NSWindowController, NSWindowDelegate, NSTable
         audioSpeedSegment.selectedSegment = 2
         audioSpeedSegment.target = self
         audioSpeedSegment.action = #selector(audioSpeedSegmentChanged(_:))
-        let extractM4A = NSButton(title: "Extract M4A…", target: self, action: #selector(extractAudioAction))
+        let extractM4A = NSButton(title: L("Extract M4A…"), target: self, action: #selector(extractAudioAction))
         extractM4A.bezelStyle = .rounded
         let audioStack = NSStackView(views: [
-            audioMuteCheck, NSTextField(labelWithString: "Vol:"), audioVolSlider, audioVolLabel,
-            NSView(), NSTextField(labelWithString: "Speed:"), audioSpeedSegment, extractM4A
+            audioMuteCheck, NSTextField(labelWithString: L("Vol:")), audioVolSlider, audioVolLabel,
+            NSView(), NSTextField(labelWithString: L("Speed:")), audioSpeedSegment, extractM4A
         ])
         audioStack.orientation = .horizontal
         audioStack.spacing = 6
@@ -1017,13 +1017,13 @@ final class VideoWindowController: NSWindowController, NSWindowDelegate, NSTable
             $0.action = #selector(colorChanged(_:))
             $0.widthAnchor.constraint(equalToConstant: 78).isActive = true
         }
-        let resetColor = NSButton(title: "Reset", target: self, action: #selector(resetColorAction))
+        let resetColor = NSButton(title: L("Reset"), target: self, action: #selector(resetColorAction))
         resetColor.bezelStyle = .rounded
         let colorStack = NSStackView(views: [
             colorFilterSegment, NSView(),
-            NSTextField(labelWithString: "Bright"), brightSlider,
-            NSTextField(labelWithString: "Contrast"), contrastSlider,
-            NSTextField(labelWithString: "Sat"), satSlider, resetColor
+            NSTextField(labelWithString: L("Bright")), brightSlider,
+            NSTextField(labelWithString: L("Contrast")), contrastSlider,
+            NSTextField(labelWithString: L("Sat")), satSlider, resetColor
         ])
         colorStack.orientation = .horizontal
         colorStack.spacing = 6
@@ -1046,18 +1046,18 @@ final class VideoWindowController: NSWindowController, NSWindowDelegate, NSTable
     }
 
     private func buildInspector() {
-        let titleSubs = NSTextField(labelWithString: "Subtitles & Search")
+        let titleSubs = NSTextField(labelWithString: L("Subtitles & Search"))
         titleSubs.font = .systemFont(ofSize: 12, weight: .semibold)
         titleSubs.textColor = .secondaryLabelColor
 
-        subSearchField.placeholderString = "Search dialogue…"
+        subSearchField.placeholderString = L("Search dialogue…")
         subSearchField.delegate = self
 
         let colTime = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("time"))
-        colTime.title = "Time"
+        colTime.title = L("Time")
         colTime.width = 56
         let colText = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("text"))
-        colText.title = "Dialogue"
+        colText.title = L("Dialogue")
         colText.width = 185
         cueTable.addTableColumn(colTime)
         cueTable.addTableColumn(colText)
@@ -1076,7 +1076,7 @@ final class VideoWindowController: NSWindowController, NSWindowDelegate, NSTable
         scroll.drawsBackground = false
         scroll.translatesAutoresizingMaskIntoConstraints = false
 
-        let titleExport = NSTextField(labelWithString: "Export")
+        let titleExport = NSTextField(labelWithString: L("Export"))
         titleExport.font = .systemFont(ofSize: 12, weight: .semibold)
         titleExport.textColor = .secondaryLabelColor
 
@@ -1202,12 +1202,12 @@ final class VideoWindowController: NSWindowController, NSWindowDelegate, NSTable
         Task { @MainActor [weak self] in
             guard let vc = self else { return }
             guard let group = try? await asset.loadMediaSelectionGroup(for: .audible) else {
-                vc.audioTrackPopup.addItem(withTitle: "Default")
+                vc.audioTrackPopup.addItem(withTitle: L("Default"))
                 return
             }
             vc.audioOptions = group.options
             if vc.audioOptions.isEmpty {
-                vc.audioTrackPopup.addItem(withTitle: "Default")
+                vc.audioTrackPopup.addItem(withTitle: L("Default"))
             } else {
                 for (i, opt) in vc.audioOptions.enumerated() {
                     let name = opt.displayName.isEmpty ? "Track \(i + 1)" : opt.displayName
@@ -1248,11 +1248,11 @@ final class VideoWindowController: NSWindowController, NSWindowDelegate, NSTable
 
     private func rebuildSubtitleMenu() {
         subTrackPopup.removeAllItems()
-        subTrackPopup.addItem(withTitle: "Off")
+        subTrackPopup.addItem(withTitle: L("Off"))
         for url in discoveredSubURLs {
             subTrackPopup.addItem(withTitle: url.lastPathComponent)
         }
-        subTrackPopup.addItem(withTitle: "Load Subtitles…")
+        subTrackPopup.addItem(withTitle: L("Load Subtitles…"))
     }
 
     // MARK: - HUD Auto-Hide (Clean Cinema Feel)
@@ -1419,15 +1419,15 @@ final class VideoWindowController: NSWindowController, NSWindowDelegate, NSTable
     }
 
     private func buildContextMenu() -> NSMenu {
-        let menu = NSMenu(title: "Video")
+        let menu = NSMenu(title: L("Video"))
         menu.addItem(withTitle: (player?.rate ?? 0) > 0 ? "Pause (Space)" : "Play (Space)", action: #selector(togglePlayAction), keyEquivalent: "")
         menu.addItem(.separator())
 
         // Audio tracks submenu
-        let audioItem = NSMenuItem(title: "Audio Track", action: nil, keyEquivalent: "")
+        let audioItem = NSMenuItem(title: L("Audio Track"), action: nil, keyEquivalent: "")
         let audioSub = NSMenu()
         if audioOptions.isEmpty {
-            audioSub.addItem(withTitle: "Default", action: nil, keyEquivalent: "").isEnabled = false
+            audioSub.addItem(withTitle: L("Default"), action: nil, keyEquivalent: "").isEnabled = false
         } else {
             for (i, opt) in audioOptions.enumerated() {
                 let it = NSMenuItem(title: opt.displayName.isEmpty ? "Track \(i + 1)" : opt.displayName, action: #selector(contextSelectAudio(_:)), keyEquivalent: "")
@@ -1441,9 +1441,9 @@ final class VideoWindowController: NSWindowController, NSWindowDelegate, NSTable
         menu.addItem(audioItem)
 
         // Subtitles submenu
-        let subItem = NSMenuItem(title: "Subtitles", action: nil, keyEquivalent: "")
+        let subItem = NSMenuItem(title: L("Subtitles"), action: nil, keyEquivalent: "")
         let subSub = NSMenu()
-        let offItem = NSMenuItem(title: "Off", action: #selector(contextSelectSub(_:)), keyEquivalent: "")
+        let offItem = NSMenuItem(title: L("Off"), action: #selector(contextSelectSub(_:)), keyEquivalent: "")
         offItem.tag = 0
         offItem.state = (!subtitlesEnabled || subtitleTrack == nil) ? .on : .off
         offItem.target = self
@@ -1456,7 +1456,7 @@ final class VideoWindowController: NSWindowController, NSWindowDelegate, NSTable
             subSub.addItem(it)
         }
         subSub.addItem(.separator())
-        let loadIt = NSMenuItem(title: "Load Subtitles…", action: #selector(contextSelectSub(_:)), keyEquivalent: "")
+        let loadIt = NSMenuItem(title: L("Load Subtitles…"), action: #selector(contextSelectSub(_:)), keyEquivalent: "")
         loadIt.tag = discoveredSubURLs.count + 1
         loadIt.target = self
         subSub.addItem(loadIt)
@@ -1464,10 +1464,10 @@ final class VideoWindowController: NSWindowController, NSWindowDelegate, NSTable
         menu.addItem(subItem)
 
         menu.addItem(.separator())
-        let openFrame = NSMenuItem(title: "Open Frame in IMG42 (S)", action: #selector(captureFrameAction), keyEquivalent: "")
+        let openFrame = NSMenuItem(title: L("Open Frame in IMG42 (S)"), action: #selector(captureFrameAction), keyEquivalent: "")
         openFrame.target = self
         menu.addItem(openFrame)
-        let saveFrame = NSMenuItem(title: "Save Frame as PNG/JPEG… (⌘E)", action: #selector(saveFrameAsFileAction), keyEquivalent: "")
+        let saveFrame = NSMenuItem(title: L("Save Frame as PNG/JPEG… (⌘E)"), action: #selector(saveFrameAsFileAction), keyEquivalent: "")
         saveFrame.target = self
         menu.addItem(saveFrame)
         menu.addItem(.separator())

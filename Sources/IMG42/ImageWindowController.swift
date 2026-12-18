@@ -675,6 +675,7 @@ final class ImageWindowController: NSWindowController, NSWindowDelegate, NSMenuI
         filmstrip.isHidden.toggle()
         if !filmstrip.isHidden { DispatchQueue.main.async { self.filmstrip.current = self.index } }
         rememberPanels()
+        photoHUD.syncState()
     }
 
     // MARK: - View options
