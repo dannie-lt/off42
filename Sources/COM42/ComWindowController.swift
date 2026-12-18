@@ -374,12 +374,12 @@ struct ComRootView: View {
                     .buttonStyle(.plain)
                     .disabled(draftText.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .background(Color(NSColor.controlBackgroundColor), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(Color.primary.opacity(0.10), lineWidth: 1))
                 .padding(.horizontal, 16)
-                .padding(.vertical, 11)
-                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Color.primary.opacity(0.08), lineWidth: 1))
-                .padding(.horizontal, 18)
-                .padding(.bottom, 16)
+                .padding(.bottom, 14)
             }
         }
     }
@@ -400,9 +400,9 @@ struct ComRootView: View {
         } else {
             HStack(alignment: .top, spacing: 12) {
                 Circle()
-                    .fill(LinearGradient(colors: [accent, Color.blue], startPoint: .topLeading, endPoint: .bottomTrailing))
-                    .frame(width: 34, height: 34)
-                    .overlay(Text(String(msg.sender.prefix(2)).uppercased()).font(.system(size: 12, weight: .bold)).foregroundStyle(.white))
+                    .fill(accent.opacity(0.85))
+                    .frame(width: 30, height: 30)
+                    .overlay(Text(String(msg.sender.prefix(2)).uppercased()).font(.system(size: 11, weight: .semibold)).foregroundStyle(.white))
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Text(msg.sender).font(.system(size: 13.5, weight: .semibold))

@@ -256,7 +256,7 @@ struct CalRootView: View {
     @State private var selectedDay = Date()
     @State private var editingEvent: CalEvent? = nil
     @State private var searchText = ""
-    @State private var showInspector = true
+    @State private var showInspector = false
     @State private var showSubscribeSheet = false
     @State private var subscribeURLText = ""
 
@@ -372,7 +372,7 @@ struct CalRootView: View {
 
                 if showInspector {
                     inspectorPane
-                        .frame(minWidth: 290, idealWidth: 325, maxWidth: 380)
+                        .frame(minWidth: 272, idealWidth: 272, maxWidth: 320)
                 }
             }
         }
@@ -495,10 +495,10 @@ struct CalRootView: View {
                                     .padding(.horizontal, 6)
                                     .padding(.vertical, 4)
                                     .frame(maxWidth: .infinity, minHeight: max(26, durH * hourHeight - 3), alignment: .topLeading)
-                                    .background(col.gradient, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                                    .background(col.opacity(0.88), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
                                     .padding(.horizontal, 2)
                                     .offset(y: yOff)
-                                    .onTapGesture { selectedDay = day; editingEvent = ev }
+                                    .onTapGesture { selectedDay = day; editingEvent = ev; showInspector = true }
                                 }
                             }
                             .frame(maxWidth: .infinity)
@@ -570,7 +570,17 @@ struct CalRootView: View {
     private var inspectorPane: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                Text(selectedDay.formatted(date: .complete, time: .omitted)).font(.headline)
+                HStack {
+                    Text(selectedDay.formatted(date: .abbreviated, time: .omitted)).font(.headline)
+                    Spacer()
+                    Button { showInspector = false } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.borderless)
+                    .help("Скрыть инспектор")
+                }
                 if let ev = editingEvent {
                     EventEditorCard(event: ev, accent: accent, onSave: { u in store.upsert(u); editingEvent = u }, onDelete: { store.delete(ev.id); editingEvent = nil })
                         .id(ev.id)
@@ -598,7 +608,7 @@ struct CalRootView: View {
         let start = cal.date(bySettingHour: hour, minute: 0, second: 0, of: day) ?? day
         let ev = CalEvent(id: UUID().uuidString, title: "Новая встреча", startDate: start, endDate: start.addingTimeInterval(3600),
                           location: "", notes: "", callURL: "", calendarName: "Работа")
-        store.upsert(ev); selectedDay = start; editingEvent = ev
+        store.upsert(ev); selectedDay = start; editingEvent = ev; showInspector = true
     }
 
     private func importICS() {

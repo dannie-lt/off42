@@ -5,72 +5,225 @@
 <meta name="viewport" content="width=device-width,initial-scale=1" />
 <title>COM42 — Видеоконференция</title>
 <style>
+  /* OFF42 Theme42 dark cinema palette: #1A1A1C desk, 8px radius, 1px hairlines, 272px inspector */
   :root {
     color-scheme: dark;
-    --bg: #0b0d14;
-    --surface: #131722;
-    --glass: rgba(24, 28, 42, 0.78);
-    --border: rgba(255, 255, 255, 0.09);
-    --accent: #6366f1;
-    --accent-hover: #4f46e5;
-    --danger: #ef4444;
-    --green: #22c55e;
-    --text: #f8fafc;
-    --muted: #94a3b8;
+    --desk: #141416;
+    --surface: #1C1C1F;
+    --surface-hover: #27272B;
+    --border: rgba(255, 255, 255, 0.10);
+    --accent: #4F46E5;
+    --accent-hover: #4338CA;
+    --danger: #D81E35;
+    --danger-hover: #B91C1C;
+    --green: #22C55E;
+    --text: #F2F2F5;
+    --muted: #8E8E93;
+    --radius: 8px;
   }
   * { box-sizing: border-box; }
-  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", sans-serif; background: var(--bg); color: var(--text); height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
-  .topbar { height: 52px; padding: 0 20px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--border); background: rgba(15, 18, 28, 0.85); backdrop-filter: blur(18px); }
-  .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 14px; }
-  .live-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--green); box-shadow: 0 0 8px var(--green); }
-  .pill { font-size: 12px; font-weight: 600; background: rgba(99, 102, 241, 0.16); color: #a5b4fc; padding: 4px 10px; border-radius: 999px; border: 1px solid rgba(99, 102, 241, 0.25); }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif;
+    background: var(--desk);
+    color: var(--text);
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    -webkit-font-smoothing: antialiased;
+  }
+  .ico { width: 16px; height: 16px; stroke: currentColor; fill: none; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0; }
+  .ico-lg { width: 28px; height: 28px; stroke: var(--text); fill: none; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; margin: 0 auto 10px; display: block; opacity: 0.85; }
+
+  /* Quiet OFF42 Top Strip (40px) */
+  .topbar {
+    height: 40px;
+    padding: 0 14px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
+  }
+  .brand { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 13px; }
+  .live-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--green); }
+  .room-tag { font-size: 12px; color: var(--muted); font-family: ui-monospace, SFMono-Regular, monospace; }
   .meta-right { display: flex; align-items: center; gap: 12px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
-  .main { flex: 1; display: flex; min-height: 0; position: relative; }
-  .stage { flex: 1; padding: 18px 20px 88px; display: flex; align-items: center; justify-content: center; overflow: hidden; }
-  .grid { width: 100%; height: 100%; display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; align-content: center; }
-  .tile { position: relative; background: #141926; border-radius: 18px; overflow: hidden; border: 1.5px solid var(--border); aspect-ratio: 16/9; display: flex; align-items: center; justify-content: center; box-shadow: 0 12px 32px rgba(0,0,0,0.45); transition: border-color .2s; }
-  .tile.remote { border-color: rgba(99, 102, 241, 0.55); }
-  .tile video { width: 100%; height: 100%; object-fit: cover; background: #0e121c; }
-  .tile .label { position: absolute; left: 12px; bottom: 12px; background: rgba(11, 13, 20, 0.72); backdrop-filter: blur(10px); padding: 5px 11px; border-radius: 9px; font-size: 12px; font-weight: 600; border: 1px solid rgba(255,255,255,0.08); }
-  .dock { position: absolute; left: 50%; bottom: 20px; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-radius: 999px; background: var(--glass); backdrop-filter: blur(22px); border: 1px solid rgba(255,255,255,0.12); box-shadow: 0 16px 40px rgba(0,0,0,0.55); z-index: 5; }
-  .dock button { height: 42px; padding: 0 16px; border-radius: 999px; border: none; background: rgba(255,255,255,0.08); color: var(--text); font-size: 13px; font-weight: 600; cursor: pointer; transition: all .15s; display: inline-flex; align-items: center; gap: 7px; }
-  .dock button:hover { background: rgba(255,255,255,0.16); transform: translateY(-1px); }
-  .dock button.off { background: rgba(239, 68, 68, 0.22); color: #fca5a5; }
-  .dock button.active { background: var(--accent); color: white; }
-  .dock button.hangup { background: var(--danger); color: white; padding: 0 20px; }
-  .dock button.hangup:hover { background: #dc2626; }
-  .ico { width: 17px; height: 17px; stroke: currentColor; fill: none; stroke-width: 1.65; stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0; }
-  .ico-lg { width: 32px; height: 32px; stroke: #818cf8; fill: none; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; margin: 0 auto 10px; display: block; }
+
+  /* Main Split: Video Stage (left, flex) + Collapsible 272px Inspector Chat (right) */
+  .main { flex: 1; display: flex; min-height: 0; min-width: 0; }
+
+  .stage {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    position: relative;
+    background: var(--desk);
+  }
+  .stage-canvas {
+    flex: 1;
+    min-height: 0;
+    position: relative;
+    padding: 14px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+  }
+  .grid {
+    width: 100%;
+    height: 100%;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: 12px;
+    align-content: center;
+  }
+  .tile {
+    position: relative;
+    background: #0E0E10;
+    border-radius: var(--radius);
+    overflow: hidden;
+    border: 1px solid var(--border);
+    aspect-ratio: 16 / 9;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .tile.remote { border-color: rgba(99, 102, 241, 0.6); }
+  .tile video { width: 100%; height: 100%; object-fit: cover; background: #0B0B0D; }
+  .tile .label {
+    position: absolute; left: 10px; bottom: 10px;
+    background: rgba(20, 20, 22, 0.78);
+    padding: 3px 8px;
+    border-radius: 6px;
+    font-size: 11.5px;
+    font-weight: 500;
+    border: 1px solid var(--border);
+  }
+
+  /* Quiet OFF42 Bottom Control Strip — strictly inside .stage, never overlaps .chat */
+  .control-strip {
+    height: 50px;
+    padding: 0 14px;
+    background: var(--surface);
+    border-top: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+  .ctrl-btn {
+    height: 32px;
+    padding: 0 11px;
+    border-radius: var(--radius);
+    border: 1px solid var(--border);
+    background: transparent;
+    color: var(--text);
+    font-size: 12.5px;
+    font-weight: 500;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    transition: background .12s, border-color .12s;
+  }
+  .ctrl-btn:hover { background: var(--surface-hover); }
+  .ctrl-btn.active { background: rgba(79, 70, 229, 0.22); border-color: rgba(99, 102, 241, 0.55); color: #C7D2FE; }
+  .ctrl-btn.off { background: rgba(216, 30, 53, 0.18); border-color: rgba(216, 30, 53, 0.45); color: #FCA5A5; }
+  .ctrl-btn.hangup { background: var(--danger); border-color: var(--danger); color: #fff; margin-left: 6px; }
+  .ctrl-btn.hangup:hover { background: var(--danger-hover); }
+  .sep { width: 1px; height: 20px; background: var(--border); margin: 0 4px; }
+
+  /* Annotation Canvas & Strip */
   #annotateCanvas { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 4; pointer-events: none; }
   #annotateCanvas.drawing { pointer-events: auto; cursor: crosshair; }
-  .draw-bar { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); z-index: 6; display: flex; align-items: center; gap: 8px; padding: 8px 14px; border-radius: 999px; background: var(--glass); backdrop-filter: blur(18px); border: 1px solid rgba(255,255,255,0.14); box-shadow: 0 10px 28px rgba(0,0,0,0.5); }
+  .draw-bar {
+    position: absolute; top: 12px; left: 50%; transform: translateX(-50%); z-index: 6;
+    display: flex; align-items: center; gap: 8px;
+    padding: 6px 12px; border-radius: var(--radius);
+    background: rgba(28, 28, 31, 0.94); border: 1px solid var(--border);
+  }
   .draw-bar.hidden { display: none; }
-  .swatch { width: 20px; height: 20px; border-radius: 50%; border: 2px solid transparent; cursor: pointer; }
-  .swatch.sel { border-color: white; transform: scale(1.15); }
-  .draw-bar button { background: rgba(255,255,255,0.1); color: white; border: none; border-radius: 8px; padding: 5px 10px; font-size: 12px; font-weight: 600; cursor: pointer; }
-  .chat { width: 320px; background: var(--surface); border-left: 1px solid var(--border); display: flex; flex-direction: column; }
+  .swatch { width: 16px; height: 16px; border-radius: 50%; border: 2px solid transparent; cursor: pointer; }
+  .swatch.sel { border-color: #fff; }
+
+  /* Collapsible Right Inspector Chat (Theme42.inspectorWidth = 272px, hidden by default) */
+  .chat {
+    width: 272px;
+    flex-shrink: 0;
+    background: var(--surface);
+    border-left: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+  }
   .chat.hidden { display: none; }
-  .chat-head { padding: 14px 16px; font-weight: 600; font-size: 13px; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; }
-  .messages { flex: 1; overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 10px; }
-  .msg { background: rgba(255,255,255,0.05); padding: 9px 12px; border-radius: 12px; font-size: 13px; line-height: 1.45; }
-  .msg .meta { font-size: 11px; color: var(--muted); margin-bottom: 3px; font-weight: 600; }
-  .chat-form { padding: 12px; border-top: 1px solid var(--border); display: flex; gap: 8px; }
-  .chat-form input { flex: 1; background: #0b0d14; border: 1px solid var(--border); border-radius: 10px; padding: 9px 12px; color: var(--text); font-size: 13px; outline: none; }
+  .chat-head {
+    height: 40px;
+    padding: 0 12px;
+    font-weight: 600;
+    font-size: 12.5px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .icon-close {
+    width: 24px; height: 24px; border-radius: 6px; border: none;
+    background: transparent; color: var(--muted); cursor: pointer;
+    display: inline-flex; align-items: center; justify-content: center;
+  }
+  .icon-close:hover { background: var(--surface-hover); color: var(--text); }
+  .messages { flex: 1; overflow-y: auto; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+  .msg { background: var(--desk); border: 1px solid var(--border); padding: 7px 9px; border-radius: var(--radius); font-size: 12.5px; line-height: 1.45; }
+  .msg .meta { font-size: 10.5px; color: var(--muted); margin-bottom: 2px; font-weight: 500; }
+  .chat-form { padding: 10px; border-top: 1px solid var(--border); display: flex; gap: 6px; }
+  .chat-form input {
+    flex: 1; min-width: 0; height: 32px;
+    background: var(--desk); border: 1px solid var(--border); border-radius: var(--radius);
+    padding: 0 10px; color: var(--text); font-size: 12.5px; outline: none;
+  }
   .chat-form input:focus { border-color: var(--accent); }
-  .chat-form button { background: var(--accent); color: white; border: none; border-radius: 10px; padding: 0 14px; font-weight: 600; cursor: pointer; }
-  .modal-backdrop { position: fixed; inset: 0; background: rgba(6, 8, 14, 0.88); backdrop-filter: blur(14px); display: flex; align-items: center; justify-content: center; z-index: 20; }
+  .chat-form button {
+    height: 32px; padding: 0 10px; border-radius: var(--radius);
+    background: var(--accent); color: #fff; border: none; font-size: 12.5px; font-weight: 600; cursor: pointer;
+  }
+
+  /* Clean Native-style Modals */
+  .modal-backdrop { position: fixed; inset: 0; background: rgba(10, 10, 12, 0.78); backdrop-filter: blur(8px); display: flex; align-items: center; justify-content: center; z-index: 20; }
   .modal-backdrop.hidden { display: none; }
-  .card { background: #161b28; padding: 28px; border-radius: 20px; width: 390px; border: 1px solid rgba(255,255,255,0.1); box-shadow: 0 24px 60px rgba(0,0,0,0.65); text-align: center; }
-  .card h2 { margin: 0 0 8px; font-size: 20px; }
-  .card p { color: var(--muted); font-size: 13.5px; line-height: 1.5; margin: 8px 0 18px; }
-  .card input { width: 100%; padding: 11px 14px; margin-bottom: 14px; border-radius: 11px; border: 1px solid rgba(255,255,255,0.14); background: #0b0d14; color: white; font-size: 14px; outline: none; }
+  .card {
+    background: var(--surface); padding: 24px; border-radius: 12px; width: 360px;
+    border: 1px solid var(--border); box-shadow: 0 20px 50px rgba(0, 0, 0, 0.55); text-align: center;
+  }
+  .card h2 { margin: 0 0 6px; font-size: 16px; font-weight: 600; }
+  .card p { color: var(--muted); font-size: 12.5px; line-height: 1.5; margin: 6px 0 14px; }
+  .card input[type="text"], .card input:not([type]) {
+    width: 100%; height: 34px; padding: 0 10px; margin-bottom: 12px;
+    border-radius: var(--radius); border: 1px solid var(--border);
+    background: var(--desk); color: var(--text); font-size: 13px; outline: none;
+  }
   .card input:focus { border-color: var(--accent); }
-  .btn-row { display: flex; gap: 10px; justify-content: center; }
-  .btn-full { width: 100%; padding: 12px; border-radius: 12px; border: none; font-size: 14px; font-weight: 600; cursor: pointer; }
-  .btn-primary { background: var(--accent); color: white; }
+  .btn-row { display: flex; gap: 8px; justify-content: center; }
+  .btn-primary {
+    height: 34px; padding: 0 14px; border-radius: var(--radius); border: none;
+    background: var(--accent); color: #fff; font-size: 13px; font-weight: 600; cursor: pointer;
+  }
   .btn-primary:hover { background: var(--accent-hover); }
-  .btn-ghost { background: rgba(255,255,255,0.08); color: var(--text); padding: 10px 16px; border-radius: 11px; border: none; font-weight: 600; cursor: pointer; }
-  .btn-danger { background: var(--danger); color: white; padding: 10px 16px; border-radius: 11px; border: none; font-weight: 600; cursor: pointer; }
+  .btn-full { width: 100%; }
+  .btn-ghost {
+    height: 34px; padding: 0 14px; border-radius: var(--radius);
+    border: 1px solid var(--border); background: transparent; color: var(--text);
+    font-size: 13px; font-weight: 500; cursor: pointer;
+  }
+  .btn-ghost:hover { background: var(--surface-hover); }
+  .btn-danger {
+    height: 34px; padding: 0 14px; border-radius: var(--radius); border: none;
+    background: var(--danger); color: #fff; font-size: 13px; font-weight: 600; cursor: pointer;
+  }
 </style>
 </head>
 <body>
@@ -78,15 +231,15 @@
 <div id="lobby" class="modal-backdrop">
   <div class="card">
     <svg class="ico-lg" viewBox="0 0 24 24"><rect x="3" y="6" width="13" height="12" rx="2.5"/><path d="M16 10l5-3v10l-5-3z"/></svg>
-    <h2>COM42 Встреча</h2>
-    <div id="lobbyRoom" class="pill" style="display:inline-block;margin-bottom:6px;">room</div>
-    <p>Введите ваше имя — подключение происходит мгновенно в браузере, без установки.</p>
+    <h2>COM42 — Вход в комнату</h2>
+    <div id="lobbyRoom" class="room-tag" style="margin-bottom:6px;">room</div>
+    <p>Введите ваше имя для подключения к видеоконференции.</p>
     <input id="nameInput" placeholder="Ваше имя" value="Гость" />
-    <label style="display:flex;align-items:center;justify-content:center;gap:8px;font-size:12.5px;color:#94a3b8;margin-bottom:14px;cursor:pointer;">
+    <label style="display:flex;align-items:center;justify-content:center;gap:7px;font-size:12px;color:var(--muted);margin-bottom:14px;cursor:pointer;">
       <input type="checkbox" id="relayOnlyCheck" style="width:auto;margin:0;" />
-      <span>Строгий файрвол (режим TLS 443 Relay)</span>
+      <span>Строгий файрвол (TLS 443 Relay)</span>
     </label>
-    <button class="btn-full btn-primary" onclick="joinCall()">Войти в конференцию</button>
+    <button class="btn-primary btn-full" onclick="joinCall()">Войти в конференцию</button>
   </div>
 </div>
 
@@ -94,7 +247,7 @@
   <div class="card">
     <svg class="ico-lg" style="stroke:#f59e0b" viewBox="0 0 24 24"><path d="M12 4L3 19h18L12 4z"/><path d="M12 10v4"/><circle cx="12" cy="17" r="0.6" fill="currentColor"/></svg>
     <h2 id="leaveTitle">Выйти из конференции?</h2>
-    <p id="leaveDesc">Вы последний участник — конференция автоматически закроется после вашего выхода.</p>
+    <p id="leaveDesc">Вы последний участник — конференция автоматически закроется после выхода.</p>
     <div class="btn-row" id="leaveButtons"></div>
   </div>
 </div>
@@ -103,8 +256,22 @@
   <div class="card">
     <svg class="ico-lg" style="stroke:#22c55e" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.7 2.7L16 9.8"/></svg>
     <h2>Конференция завершена</h2>
-    <p>Все участники вышли — комната автоматически закрыта и больше не висит активной.</p>
-    <button class="btn-full btn-primary" onclick="location.reload()">Открыть заново</button>
+    <p>Все участники вышли — комната автоматически закрыта.</p>
+    <button class="btn-primary btn-full" onclick="location.reload()">Открыть заново</button>
+  </div>
+</div>
+
+<div id="shareModal" class="modal-backdrop hidden">
+  <div class="card">
+    <svg class="ico-lg" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4M12 13V8M9.5 10.5L12 8l2.5 2.5"/></svg>
+    <h2>Показ экрана</h2>
+    <p>Выберите, что транслировать участникам конференции.</p>
+    <div style="display:flex;flex-direction:column;gap:8px;margin-bottom:12px;">
+      <button class="btn-primary btn-full" onclick="startScreenShare('monitor')">Весь экран</button>
+      <button class="btn-ghost btn-full" onclick="startScreenShare('window')">Окно приложения</button>
+      <button class="btn-ghost btn-full" onclick="startScreenShare('browser')">Вкладка браузера (со звуком)</button>
+    </div>
+    <button class="btn-ghost" onclick="document.getElementById('shareModal').classList.add('hidden')">Отмена</button>
   </div>
 </div>
 
@@ -112,7 +279,7 @@
   <div class="brand">
     <span class="live-dot"></span>
     <span>COM42</span>
-    <span id="roomPill" class="pill">room</span>
+    <span id="roomPill" class="room-tag">/room</span>
   </div>
   <div class="meta-right">
     <span id="statusText">Ожидание…</span>
@@ -122,49 +289,46 @@
 
 <div class="main">
   <div class="stage">
-    <canvas id="annotateCanvas"></canvas>
-    <div id="drawBar" class="draw-bar hidden">
-      <span style="font-size:12px;font-weight:600;color:#cbd5e1;">Рисование на экране:</span>
-      <span class="swatch sel" style="background:#ef4444" onclick="setDrawColor('#ef4444', this)"></span>
-      <span class="swatch" style="background:#facc15" onclick="setDrawColor('#facc15', this)"></span>
-      <span class="swatch" style="background:#22c55e" onclick="setDrawColor('#22c55e', this)"></span>
-      <span class="swatch" style="background:#38bdf8" onclick="setDrawColor('#38bdf8', this)"></span>
-      <span class="swatch" style="background:#ffffff" onclick="setDrawColor('#ffffff', this)"></span>
-      <button onclick="clearAnnotations()">Очистить</button>
-      <button onclick="toggleDraw()">Готово</button>
-    </div>
-    <div class="grid" id="videoGrid">
-      <div class="tile" id="localTile">
-        <video id="localVideo" autoplay muted playsinline></video>
-        <div class="label" id="localLabel">Вы</div>
+    <div class="stage-canvas">
+      <canvas id="annotateCanvas"></canvas>
+      <div id="drawBar" class="draw-bar hidden">
+        <span style="font-size:12px;color:var(--muted);">Рисование:</span>
+        <span class="swatch sel" style="background:#ef4444" onclick="setDrawColor('#ef4444', this)"></span>
+        <span class="swatch" style="background:#facc15" onclick="setDrawColor('#facc15', this)"></span>
+        <span class="swatch" style="background:#22c55e" onclick="setDrawColor('#22c55e', this)"></span>
+        <span class="swatch" style="background:#38bdf8" onclick="setDrawColor('#38bdf8', this)"></span>
+        <span class="swatch" style="background:#ffffff" onclick="setDrawColor('#ffffff', this)"></span>
+        <button class="ctrl-btn" style="height:26px;padding:0 8px;" onclick="clearAnnotations()">Очистить</button>
+        <button class="ctrl-btn" style="height:26px;padding:0 8px;" onclick="toggleDraw()">Готово</button>
+      </div>
+      <div class="grid" id="videoGrid">
+        <div class="tile" id="localTile">
+          <video id="localVideo" autoplay muted playsinline></video>
+          <div class="label" id="localLabel">Вы</div>
+        </div>
       </div>
     </div>
-    <div class="dock">
-      <button id="micBtn" onclick="toggleMic()"><svg class="ico" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3M9 21h6"/></svg><span>Микрофон</span></button>
-      <button id="camBtn" onclick="toggleCam()"><svg class="ico" viewBox="0 0 24 24"><rect x="3" y="6" width="13" height="12" rx="2.5"/><path d="M16 10l5-3v10l-5-3z"/></svg><span>Камера</span></button>
-      <button id="scrBtn" onclick="openSharePicker()"><svg class="ico" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4M12 13V8M9.5 10.5L12 8l2.5 2.5"/></svg><span>Экран</span></button>
-      <button id="drawBtn" onclick="toggleDraw()"><svg class="ico" viewBox="0 0 24 24"><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4L16.5 3.5z"/></svg><span>Рисовать</span></button>
-      <button id="copyBtn" onclick="copyLink()"><svg class="ico" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1.5 1.5"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1.5-1.5"/></svg><span>Ссылка</span></button>
-      <button onclick="toggleChat()"><svg class="ico" viewBox="0 0 24 24"><path d="M5 5h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-8l-4 3v-3H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z"/></svg><span>Чат</span></button>
-      <button class="hangup" onclick="confirmLeave()"><svg class="ico" viewBox="0 0 24 24"><path d="M3 14.5c4.8-3.8 13.2-3.8 18 0l-2.2 2.7a1.5 1.5 0 0 1-2 .3l-2.3-1.4a1.5 1.5 0 0 1-.7-1.3v-1.2a11 11 0 0 0-3.6 0v1.2a1.5 1.5 0 0 1-.7 1.3l-2.3 1.4a1.5 1.5 0 0 1-2-.3L3 14.5z"/></svg><span>Выйти</span></button>
+
+    <div class="control-strip">
+      <button id="micBtn" class="ctrl-btn" onclick="toggleMic()"><svg class="ico" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3M9 21h6"/></svg><span>Микрофон</span></button>
+      <button id="camBtn" class="ctrl-btn" onclick="toggleCam()"><svg class="ico" viewBox="0 0 24 24"><rect x="3" y="6" width="13" height="12" rx="2.5"/><path d="M16 10l5-3v10l-5-3z"/></svg><span>Камера</span></button>
+      <div class="sep"></div>
+      <button id="scrBtn" class="ctrl-btn" onclick="openSharePicker()"><svg class="ico" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4M12 13V8M9.5 10.5L12 8l2.5 2.5"/></svg><span>Экран</span></button>
+      <button id="drawBtn" class="ctrl-btn" onclick="toggleDraw()"><svg class="ico" viewBox="0 0 24 24"><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4L16.5 3.5z"/></svg><span>Рисовать</span></button>
+      <div class="sep"></div>
+      <button id="copyBtn" class="ctrl-btn" onclick="copyLink()"><svg class="ico" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1.5 1.5"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1.5-1.5"/></svg><span>Ссылка</span></button>
+      <button id="chatToggleBtn" class="ctrl-btn" onclick="toggleChat()"><svg class="ico" viewBox="0 0 24 24"><path d="M5 5h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-8l-4 3v-3H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z"/></svg><span>Чат</span></button>
+      <button class="ctrl-btn hangup" onclick="confirmLeave()"><svg class="ico" viewBox="0 0 24 24"><path d="M3 14.5c4.8-3.8 13.2-3.8 18 0l-2.2 2.7a1.5 1.5 0 0 1-2 .3l-2.3-1.4a1.5 1.5 0 0 1-.7-1.3v-1.2a11 11 0 0 0-3.6 0v1.2a1.5 1.5 0 0 1-.7 1.3l-2.3 1.4a1.5 1.5 0 0 1-2-.3L3 14.5z"/></svg><span>Выйти</span></button>
     </div>
   </div>
 
-<div id="shareModal" class="modal-backdrop hidden">
-  <div class="card">
-    <svg class="ico-lg" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4M12 13V8M9.5 10.5L12 8l2.5 2.5"/></svg>
-    <h2>Что показать участникам?</h2>
-    <p>Выберите источник — системное окно macOS/браузера предложит выбрать конкретный монитор, окно программы или вкладку.</p>
-    <div style="display:flex;flex-direction:column;gap:8px;margin-bottom:14px;">
-      <button class="btn-full btn-primary" onclick="startScreenShare('monitor')">Весь экран (Монитор)</button>
-      <button class="btn-full btn-ghost" onclick="startScreenShare('window')">Окно приложения</button>
-      <button class="btn-full btn-ghost" onclick="startScreenShare('browser')">Вкладка браузера (со звуком)</button>
+  <aside class="chat hidden" id="chatPanel">
+    <div class="chat-head">
+      <span>Чат комнаты (<span id="peerCount">1</span>)</span>
+      <button class="icon-close" title="Скрыть чат" onclick="toggleChat()">
+        <svg class="ico" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
     </div>
-    <button class="btn-ghost" onclick="document.getElementById('shareModal').classList.add('hidden')">Отмена</button>
-  </div>
-</div>
-  <aside class="chat" id="chatPanel">
-    <div class="chat-head"><span>Чат комнаты</span><span id="peerCount" class="pill">1</span></div>
     <div class="messages" id="messages"></div>
     <form class="chat-form" onsubmit="sendChat(event)">
       <input id="chatInput" placeholder="Написать в чат…" autocomplete="off" />
@@ -175,7 +339,7 @@
 
 <script>
 const room = decodeURIComponent((location.pathname.split('/join/')[1] || 'daily-standup').split('/')[0] || 'daily-standup');
-document.getElementById('roomPill').textContent = room;
+document.getElementById('roomPill').textContent = '/join/' + room;
 document.getElementById('lobbyRoom').textContent = 'Комната: ' + room;
 
 const myPeerId = (crypto.randomUUID ? crypto.randomUUID() : ('p-' + Math.random().toString(36).slice(2) + Date.now()));
@@ -187,24 +351,6 @@ let iceConfig = {
   ]
 };
 let turnEnabled = false;
-
-async function loadIceConfig() {
-  try {
-    const r = await fetch('/api/ice');
-    if (r.ok) {
-      const data = await r.json();
-      if (data.iceServers) {
-        iceConfig = { iceServers: data.iceServers };
-        turnEnabled = !!data.turnEnabled;
-      }
-    }
-  } catch (_) {}
-  const relayOnly = document.getElementById('relayOnlyCheck')?.checked;
-  if (relayOnly && turnEnabled) {
-    iceConfig.iceTransportPolicy = 'relay';
-  }
-}
-
 let myName = 'Гость';
 let localStream = null;
 let joined = false;
@@ -213,6 +359,19 @@ let secTimer = null;
 let elapsed = 0;
 let lastMsgCount = 0;
 const peers = new Map();
+
+async function loadIceConfig() {
+  try {
+    const r = await fetch('/api/ice');
+    if (r.ok) {
+      const data = await r.json();
+      if (data.iceServers) { iceConfig = { iceServers: data.iceServers }; turnEnabled = !!data.turnEnabled; }
+    }
+  } catch (_) {}
+  if (document.getElementById('relayOnlyCheck')?.checked && turnEnabled) {
+    iceConfig.iceTransportPolicy = 'relay';
+  }
+}
 
 async function joinCall() {
   myName = (document.getElementById('nameInput').value || 'Гость').trim();
@@ -278,10 +437,7 @@ async function sendSignal(to, type, payload) {
 }
 
 async function handleSignal(sig) {
-  if (sig.type === 'room_closed') {
-    finishCleanup(true);
-    return;
-  }
+  if (sig.type === 'room_closed') { finishCleanup(true); return; }
   const entry = createPeerEntry(sig.from, 'Участник');
   const pc = entry.pc;
   if (sig.type === 'offer') {
@@ -317,15 +473,13 @@ async function syncPeers(remoteList) {
     }
   }
   for (const [id, entry] of peers.entries()) {
-    if (!activeIds.has(id)) {
-      entry.pc.close(); entry.tileEl.remove(); peers.delete(id);
-    }
+    if (!activeIds.has(id)) { entry.pc.close(); entry.tileEl.remove(); peers.delete(id); }
   }
   const total = 1 + peers.size;
   document.getElementById('peerCount').textContent = String(total);
   document.getElementById('statusText').textContent = total === 1
-    ? 'Вы один в комнате • Отправьте ссылку'
-    : `В эфире: ${total} участн.`;
+    ? 'Вы один в комнате'
+    : `Участников: ${total}`;
 }
 
 function toggleMic() {
@@ -346,21 +500,16 @@ function toggleCam() {
   b.querySelector('span').textContent = t.enabled ? 'Камера' : 'Камера выкл.';
 }
 
-function openSharePicker() {
-  document.getElementById('shareModal').classList.remove('hidden');
-}
+function openSharePicker() { document.getElementById('shareModal').classList.remove('hidden'); }
 
 async function startScreenShare(surface) {
   document.getElementById('shareModal').classList.add('hidden');
   if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {
-    alert('Выбор окна/экрана доступен в браузере Safari/Chrome (нажмите «В браузере» в шапке COM42).');
+    alert('Выбор окна/экрана доступен в браузере Safari/Chrome (нажмите «В браузере»).');
     return;
   }
   try {
-    const scr = await navigator.mediaDevices.getDisplayMedia({
-      video: { displaySurface: surface },
-      audio: surface === 'browser'
-    });
+    const scr = await navigator.mediaDevices.getDisplayMedia({ video: { displaySurface: surface }, audio: surface === 'browser' });
     const track = scr.getVideoTracks()[0];
     document.getElementById('localVideo').srcObject = scr;
     document.getElementById('scrBtn').classList.add('active');
@@ -381,14 +530,9 @@ async function startScreenShare(surface) {
   } catch (_) {}
 }
 
-// Collaborative Live Screen Annotation (synced to all participants)
 const canvas = document.getElementById('annotateCanvas');
 const ctx = canvas.getContext('2d');
-let drawMode = false;
-let isDrawing = false;
-let drawColor = '#ef4444';
-let lastPt = null;
-let renderedStrokeCount = 0;
+let drawMode = false, isDrawing = false, drawColor = '#ef4444', lastPt = null, renderedStrokeCount = 0;
 
 function resizeCanvas() {
   const rect = canvas.getBoundingClientRect();
@@ -405,23 +549,15 @@ function toggleDraw() {
   document.getElementById('drawBar').classList.toggle('hidden', !drawMode);
   document.getElementById('drawBtn').classList.toggle('active', drawMode);
 }
-
 function setDrawColor(hex, el) {
   drawColor = hex;
   document.querySelectorAll('.swatch').forEach(s => s.classList.remove('sel'));
   if (el) el.classList.add('sel');
 }
-
 function drawSegment(s) {
-  ctx.strokeStyle = s.color || '#ef4444';
-  ctx.lineWidth = s.width || 4;
-  ctx.lineCap = 'round';
-  ctx.beginPath();
-  ctx.moveTo(s.x1 * canvas.width, s.y1 * canvas.height);
-  ctx.lineTo(s.x2 * canvas.width, s.y2 * canvas.height);
-  ctx.stroke();
+  ctx.strokeStyle = s.color || '#ef4444'; ctx.lineWidth = s.width || 3.5; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(s.x1 * canvas.width, s.y1 * canvas.height); ctx.lineTo(s.x2 * canvas.width, s.y2 * canvas.height); ctx.stroke();
 }
-
 canvas.addEventListener('pointerdown', (e) => {
   if (!drawMode) return;
   isDrawing = true;
@@ -432,7 +568,7 @@ canvas.addEventListener('pointermove', (e) => {
   if (!isDrawing || !lastPt) return;
   const r = canvas.getBoundingClientRect();
   const pt = { x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height };
-  const stroke = { id: String(Date.now() + Math.random()), x1: lastPt.x, y1: lastPt.y, x2: pt.x, y2: pt.y, color: drawColor, width: 4 };
+  const stroke = { id: String(Date.now() + Math.random()), x1: lastPt.x, y1: lastPt.y, x2: pt.x, y2: pt.y, color: drawColor, width: 3.5 };
   drawSegment(stroke);
   lastPt = pt;
   fetch('/api/room/' + encodeURIComponent(room) + '/annotate', {
@@ -441,10 +577,8 @@ canvas.addEventListener('pointermove', (e) => {
   }).catch(() => {});
 });
 window.addEventListener('pointerup', () => { isDrawing = false; lastPt = null; });
-
 function clearAnnotations() {
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
-  renderedStrokeCount = 0;
+  ctx.clearRect(0, 0, canvas.width, canvas.height); renderedStrokeCount = 0;
   fetch('/api/room/' + encodeURIComponent(room) + '/annotate', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ clear: true })
@@ -459,7 +593,10 @@ function copyLink() {
 }
 
 function toggleChat() {
-  document.getElementById('chatPanel').classList.toggle('hidden');
+  const panel = document.getElementById('chatPanel');
+  const isHidden = panel.classList.toggle('hidden');
+  document.getElementById('chatToggleBtn').classList.toggle('active', !isHidden);
+  setTimeout(resizeCanvas, 50);
 }
 
 function confirmLeave() {
@@ -469,21 +606,19 @@ function confirmLeave() {
   const btns = document.getElementById('leaveButtons');
   if (peers.size === 0) {
     title.textContent = 'Закрыть конференцию?';
-    desc.textContent = 'Вы последний участник в этой комнате. После вашего выхода конференция автоматически закроется.';
+    desc.textContent = 'Вы последний участник в комнате. После выхода конференция автоматически закроется.';
     btns.innerHTML = `<button class="btn-ghost" onclick="closeLeaveModal()">Остаться</button>
       <button class="btn-danger" onclick="executeLeave(true)">Выйти и закрыть</button>`;
   } else {
     title.textContent = 'Выйти из конференции?';
-    desc.textContent = `В комнате ещё ${peers.size} участн. Вы можете выйти сами (конференция закроется, когда выйдут все) или завершить для всех.`;
+    desc.textContent = `В комнате ещё ${peers.size} участн. Вы можете выйти сами или завершить встречу для всех.`;
     btns.innerHTML = `<button class="btn-ghost" onclick="closeLeaveModal()">Отмена</button>
       <button class="btn-ghost" onclick="executeLeave(false)">Выйти</button>
       <button class="btn-danger" onclick="executeLeave(true)">Завершить для всех</button>`;
   }
   modal.classList.remove('hidden');
 }
-
 function closeLeaveModal() { document.getElementById('leaveModal').classList.add('hidden'); }
-
 async function executeLeave(endForAll) {
   closeLeaveModal();
   await fetch('/api/room/' + encodeURIComponent(room) + '/leave', {
@@ -492,18 +627,14 @@ async function executeLeave(endForAll) {
   }).catch(() => {});
   finishCleanup(endForAll || peers.size === 0);
 }
-
 function finishCleanup(showEnded) {
-  joined = false;
-  clearTimeout(pollTimer);
-  clearInterval(secTimer);
+  joined = false; clearTimeout(pollTimer); clearInterval(secTimer);
   for (const entry of peers.values()) { entry.pc.close(); entry.tileEl.remove(); }
   peers.clear();
   if (localStream) localStream.getTracks().forEach(t => t.stop());
   if (showEnded) document.getElementById('endedModal').classList.remove('hidden');
   else document.getElementById('lobby').classList.remove('hidden');
 }
-
 async function sendChat(ev) {
   ev.preventDefault();
   const inp = document.getElementById('chatInput');
@@ -514,7 +645,6 @@ async function sendChat(ev) {
     body: JSON.stringify({ sender: myName, body })
   }).catch(() => {});
 }
-
 async function pollLoop() {
   if (!joined) return;
   try {
@@ -532,8 +662,7 @@ async function pollLoop() {
       }
       const strokes = data.strokes || [];
       if (strokes.length === 0 && renderedStrokeCount > 0) {
-        ctx.clearRect(0, 0, canvas.width, canvas.height);
-        renderedStrokeCount = 0;
+        ctx.clearRect(0, 0, canvas.width, canvas.height); renderedStrokeCount = 0;
       } else if (strokes.length > renderedStrokeCount) {
         if (canvas.width < 10) resizeCanvas();
         for (let i = renderedStrokeCount; i < strokes.length; i++) drawSegment(strokes[i]);
@@ -543,7 +672,6 @@ async function pollLoop() {
   } catch (_) {}
   if (joined) pollTimer = setTimeout(pollLoop, 600);
 }
-
 window.addEventListener('beforeunload', () => {
   if (joined) navigator.sendBeacon('/api/room/' + encodeURIComponent(room) + '/leave', JSON.stringify({ peerId: myPeerId, endForAll: false }));
 });

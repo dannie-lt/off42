@@ -251,9 +251,9 @@ struct MailRootView: View {
     private func messageRow(_ msg: MailMessage) -> some View {
         HStack(alignment: .top, spacing: 10) {
             Circle()
-                .fill(LinearGradient(colors: [accent, .cyan], startPoint: .topLeading, endPoint: .bottomTrailing))
-                .frame(width: 34, height: 34)
-                .overlay(Text(String(msg.senderDisplayName.prefix(2)).uppercased()).font(.system(size: 12, weight: .bold)).foregroundStyle(.white))
+                .fill(accent.opacity(0.85))
+                .frame(width: 30, height: 30)
+                .overlay(Text(String(msg.senderDisplayName.prefix(2)).uppercased()).font(.system(size: 11, weight: .semibold)).foregroundStyle(.white))
 
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 5) {

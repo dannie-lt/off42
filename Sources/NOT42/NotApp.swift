@@ -307,8 +307,9 @@ struct NotRootView: View {
                     noteCard(note)
                 }
             }
-            .padding(24)
+        .padding(20)
         }
+        .background(Color(NSColor.windowBackgroundColor))
     }
 
     @ViewBuilder
@@ -379,11 +380,11 @@ struct NotRootView: View {
                 }
             }
         }
-        .padding(16)
-        .frame(minHeight: 190, alignment: .topLeading)
-        .background(note.tint.color, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Color.primary.opacity(0.09), lineWidth: 1))
-        .shadow(color: .black.opacity(0.06), radius: 8, y: 3)
+        .padding(14)
+        .frame(minHeight: 180, alignment: .topLeading)
+        .background(note.tint.color, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(Color.primary.opacity(0.10), lineWidth: 1))
+        .shadow(color: .black.opacity(0.04), radius: 3, y: 1)
         .onTapGesture(count: 2) {
             selectedNoteURL = note.url
             editingText = note.body
