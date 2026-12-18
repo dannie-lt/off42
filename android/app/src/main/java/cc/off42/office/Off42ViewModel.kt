@@ -1580,6 +1580,7 @@ class Off42ViewModel(application: Application, private val savedState: SavedStat
         savedState["outputDestination"] = uri?.toString()
         var kept = false
         viewModelScope.launch {
+            var retry: PendingOutput? = null
             try {
                 if (uri != null) {
                     withContext(Dispatchers.IO) {
@@ -1625,18 +1626,22 @@ class Off42ViewModel(application: Application, private val savedState: SavedStat
                     }
                     notify(app.getString(R.string.saved, savedName))
                 }
-                savedState.remove<String>("outputDestination")
-                setPending(null)
                 withContext(Dispatchers.IO) { file.delete() }
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) {
-                savedState.remove<String>("outputDestination")
                 notify(app.getString(R.string.file_unwritable) + " " + e.localizedMessage, true)
-                setPending(if (file.exists()) pending.copy(request = UUID.randomUUID().toString()) else null)
+                if (file.exists()) retry = pending.copy(request = UUID.randomUUID().toString())
             } finally {
-                if (uri != null && !kept) withContext(NonCancellable + Dispatchers.IO) { release(uri) }
-                writing = false
+                try {
+                    if (uri != null && !kept) withContext(NonCancellable + Dispatchers.IO) { release(uri) }
+                } finally {
+                    writing = false
+                }
             }
+            // Observers can immediately start or cancel another export once the state
+            // changes. All cleanup and the writer guard must be finished first.
+            savedState.remove<String>("outputDestination")
+            setPending(retry)
         }
     }
 
