@@ -17,8 +17,8 @@ assert.deepEqual(directives['connect-src'], ["'self'"]);
 assert.deepEqual(directives['default-src'], ["'self'"]);
 assert.ok(!directives['script-src'].some((s) => /^https?:|\*/.test(s)), 'scripts only from the app');
 
-// The QR form displays this URL as example content.
-const allowed = new Set(['https://off42.cc']);
+// The QR form displays off42.cc; COM42 rooms open on first-party com.off42.cc.
+const allowed = new Set(['https://off42.cc', 'https://com.off42.cc']);
 // This literal in the Emscripten loader is help text in an exception. All PDFium fetches use the bundled WASM.
 const pdfiumHelp = 'https://emscripten.org/docs/getting_started/FAQ.html#how-do-i-run-a-local-webserver-for-testing-why-does-my-program-stall-in-downloading-or-preparing';
 const files = [index, ...readdirSync(join(dist, 'assets'))
