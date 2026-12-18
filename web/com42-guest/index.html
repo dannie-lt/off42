@@ -199,7 +199,7 @@
   .swatch { width: 16px; height: 16px; border-radius: 50%; border: 2px solid transparent; cursor: pointer; }
   .swatch.sel { border-color: #fff; }
 
-  /* Collapsible Right Inspector Chat (Theme42.inspectorWidth = 272px, hidden by default) */
+  /* Collapsible Right Inspector (Theme42.inspectorWidth = 272px, hidden by default): Участники + Чат */
   .chat {
     width: 272px;
     flex-shrink: 0;
@@ -211,14 +211,85 @@
   .chat.hidden { display: none; }
   .chat-head {
     height: 40px;
-    padding: 0 12px;
+    padding: 0 8px;
     font-weight: 600;
     font-size: 12.5px;
     border-bottom: 1px solid var(--border);
     display: flex;
     justify-content: space-between;
     align-items: center;
+    gap: 6px;
   }
+  .panel-tabs { display: flex; gap: 2px; background: var(--desk); padding: 2px; border-radius: 7px; border: 1px solid var(--border); }
+  .panel-tab {
+    height: 24px; padding: 0 9px; border-radius: 5px; border: none;
+    background: transparent; color: var(--muted); font-size: 11.5px; font-weight: 500; cursor: pointer;
+  }
+  .panel-tab.active { background: var(--surface-hover); color: var(--text); }
+  .panel-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  .panel-body.hidden { display: none; }
+  .role-banner {
+    margin: 10px 10px 4px;
+    padding: 7px 10px;
+    border-radius: var(--radius);
+    background: var(--desk);
+    border: 1px solid var(--border);
+    font-size: 11.5px;
+    color: var(--muted);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .role-banner.host { border-color: rgba(99, 102, 241, 0.45); color: #C7D2FE; }
+  .role-banner.horiz { border-color: rgba(34, 197, 94, 0.35); color: #BBF7D0; }
+  .peer-list { flex: 1; overflow-y: auto; padding: 6px 10px 12px; display: flex; flex-direction: column; gap: 6px; }
+  .peer-row {
+    background: var(--desk);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 8px 9px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .peer-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+  .peer-name { font-size: 12.5px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .peer-tags { display: flex; gap: 4px; flex-shrink: 0; }
+  .tag {
+    font-size: 10px; font-weight: 600; padding: 2px 6px; border-radius: 5px;
+    background: rgba(255,255,255,0.08); color: var(--muted);
+  }
+  .tag.host { background: rgba(79, 70, 229, 0.25); color: #C7D2FE; }
+  .tag.share { background: rgba(34, 197, 94, 0.2); color: #86EFAC; }
+  .tag.muted { background: rgba(216, 30, 53, 0.2); color: #FCA5A5; }
+  .peer-actions { display: flex; gap: 5px; flex-wrap: wrap; }
+  .act-btn {
+    height: 25px; padding: 0 7px; border-radius: 6px;
+    border: 1px solid var(--border); background: transparent; color: var(--text);
+    font-size: 11px; font-weight: 500; cursor: pointer;
+    display: inline-flex; align-items: center; gap: 4px;
+  }
+  .act-btn:hover { background: var(--surface-hover); }
+  .act-btn.primary { border-color: rgba(99, 102, 241, 0.5); color: #C7D2FE; }
+  .act-btn.danger { border-color: rgba(216, 30, 53, 0.45); color: #FCA5A5; }
+  .act-btn.danger:hover { background: rgba(216, 30, 53, 0.2); }
+
+  /* Subtle Stage Takeover Pill & Toast */
+  .stage-pill {
+    position: absolute; top: 12px; left: 50%; transform: translateX(-50%); z-index: 7;
+    display: flex; align-items: center; gap: 10px;
+    padding: 6px 12px; border-radius: var(--radius);
+    background: rgba(28, 28, 31, 0.94); border: 1px solid rgba(99, 102, 241, 0.45);
+    font-size: 12px; color: var(--text); white-space: nowrap;
+  }
+  .stage-pill.hidden { display: none; }
+  .toast {
+    position: fixed; top: 52px; left: 50%; transform: translateX(-50%); z-index: 40;
+    padding: 8px 14px; border-radius: var(--radius);
+    background: rgba(28, 28, 31, 0.96); border: 1px solid var(--border);
+    font-size: 12.5px; color: var(--text); box-shadow: 0 10px 28px rgba(0,0,0,0.45);
+  }
+  .toast.hidden { display: none; }
   .icon-close {
     width: 28px; height: 28px; border-radius: 6px; border: none;
     background: transparent; color: var(--muted); cursor: pointer;
@@ -355,11 +426,13 @@
 <div id="endedModal" class="modal-backdrop hidden">
   <div class="card">
     <svg class="ico-lg" style="stroke:#22c55e" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.7 2.7L16 9.8"/></svg>
-    <h2>Звонок завершён</h2>
-    <p>Все участники вышли — комната закрыта.</p>
+    <h2 id="endedTitle">Звонок завершён</h2>
+    <p id="endedDesc">Все участники вышли — комната закрыта.</p>
     <button class="btn-primary btn-full" onclick="location.reload()">Подключиться снова</button>
   </div>
 </div>
+
+<div id="toast" class="toast hidden"></div>
 
 <div id="shareModal" class="modal-backdrop hidden">
   <div class="card">
@@ -391,6 +464,10 @@
   <div class="stage" id="stageRoot">
     <div class="stage-canvas">
       <canvas id="annotateCanvas"></canvas>
+      <div id="shareBanner" class="stage-pill hidden">
+        <span id="shareBannerText">Участник показывает экран</span>
+        <button id="takeoverBtn" class="act-btn primary" onclick="takeoverActiveSharer()">Перехватить экран</button>
+      </div>
       <div id="drawBar" class="draw-bar hidden">
         <span style="font-size:12px;color:var(--muted);">Рисование:</span>
         <span class="swatch sel" style="background:#ef4444" onclick="setDrawColor('#ef4444', this)"></span>
@@ -443,7 +520,11 @@
         <svg class="ico" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1.5 1.5"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1.5-1.5"/></svg>
         <span>Ссылка</span>
       </button>
-      <button id="chatToggleBtn" class="ctrl-btn" title="Чат" onclick="toggleChat()">
+      <button id="peopleToggleBtn" class="ctrl-btn desktop-only" title="Участники" onclick="openSidePanel('people')">
+        <svg class="ico" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"/><path d="M3 19a6 6 0 0 1 12 0"/><circle cx="17" cy="9" r="2.5"/><path d="M16 19a5 5 0 0 1 5-4"/></svg>
+        <span>Участники (<b id="peopleBtnCount" style="font-weight:600">1</b>)</span>
+      </button>
+      <button id="chatToggleBtn" class="ctrl-btn" title="Чат и участники" onclick="openSidePanel('chat')">
         <svg class="ico" viewBox="0 0 24 24"><path d="M5 5h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-8l-4 3v-3H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z"/></svg>
         <span>Чат</span>
         <span id="chatDot" class="badge-dot"></span>
@@ -457,16 +538,25 @@
 
   <aside class="chat hidden" id="chatPanel">
     <div class="chat-head">
-      <span>Чат (<span id="peerCount">1</span>)</span>
-      <button class="icon-close" title="Скрыть чат" onclick="toggleChat()">
+      <div class="panel-tabs">
+        <button id="tabPeople" class="panel-tab active" onclick="switchSideTab('people')">Участники (<span id="peerCount">1</span>)</button>
+        <button id="tabChat" class="panel-tab" onclick="switchSideTab('chat')">Чат</button>
+      </div>
+      <button class="icon-close" title="Скрыть панель" onclick="closeSidePanel()">
         <svg class="ico" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>
       </button>
     </div>
-    <div class="messages" id="messages"></div>
-    <form class="chat-form" onsubmit="sendChat(event)">
-      <input id="chatInput" placeholder="Написать в чат…" autocomplete="off" />
-      <button type="submit">→</button>
-    </form>
+    <div id="peopleBody" class="panel-body">
+      <div id="roleBanner" class="role-banner">Подключение…</div>
+      <div id="peerList" class="peer-list"></div>
+    </div>
+    <div id="chatBody" class="panel-body hidden">
+      <div class="messages" id="messages"></div>
+      <form class="chat-form" onsubmit="sendChat(event)">
+        <input id="chatInput" placeholder="Написать в чат…" autocomplete="off" />
+        <button type="submit">→</button>
+      </form>
+    </div>
   </aside>
 </div>
 
@@ -502,7 +592,106 @@ let pollTimer = null;
 let secTimer = null;
 let elapsed = 0;
 let lastMsgCount = 0;
+let hostPeerId = undefined; // string = host id, null = horizontal (equal rights) mode
+let latestPeers = [];
+let activeSideTab = 'people';
+let toastTimer = null;
 const peers = new Map();
+
+function canModerate() {
+  return hostPeerId === null || hostPeerId === myPeerId;
+}
+
+function showToast(text) {
+  const el = document.getElementById('toast');
+  el.textContent = text;
+  el.classList.remove('hidden');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.add('hidden'), 2800);
+}
+
+function syncMyStatus(patch) {
+  if (!joined) return;
+  fetch('/api/room/' + encodeURIComponent(room) + '/status', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ peerId: myPeerId, ...patch })
+  }).catch(() => {});
+}
+
+async function moderatePeer(targetId, action) {
+  const r = await fetch('/api/room/' + encodeURIComponent(room) + '/moderate', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ actorId: myPeerId, targetId, action })
+  }).catch(() => null);
+  if (r && !r.ok) {
+    const err = await r.json().catch(() => ({}));
+    showToast(err.error || 'Нет прав для этого действия');
+  } else if (action === 'kick') {
+    showToast('Участник отключён');
+  } else if (action === 'force_mute') {
+    showToast('Микрофон участника выключен');
+  }
+}
+
+async function takeoverScreen(targetId) {
+  await moderatePeer(targetId, 'stop_share');
+  showToast('Показ экрана перехвачен');
+  if (!screenStream) openSharePicker();
+}
+
+function takeoverActiveSharer() {
+  const sharer = latestPeers.find(p => p.peerId !== myPeerId && p.sharingScreen);
+  if (sharer) takeoverScreen(sharer.peerId);
+}
+
+function renderParticipants() {
+  const banner = document.getElementById('roleBanner');
+  const hostObj = latestPeers.find(p => p.peerId === hostPeerId);
+  banner.classList.remove('host', 'horiz');
+  if (hostPeerId === null) {
+    banner.classList.add('horiz');
+    banner.textContent = 'Горизонтальный режим — у всех равные права';
+  } else if (hostPeerId === myPeerId) {
+    banner.classList.add('host');
+    banner.textContent = 'Вы хозяин встречи — можете управлять гостями';
+  } else if (hostObj) {
+    banner.textContent = 'Хозяин встречи: ' + hostObj.name;
+  } else {
+    banner.textContent = 'Участники комнаты';
+  }
+
+  const mod = canModerate();
+  const listEl = document.getElementById('peerList');
+  listEl.innerHTML = latestPeers.map(p => {
+    const isMe = p.peerId === myPeerId;
+    const isHost = hostPeerId && p.peerId === hostPeerId;
+    const tags = [
+      isHost ? '<span class="tag host">Хозяин</span>' : '',
+      isMe ? '<span class="tag">Вы</span>' : '',
+      p.sharingScreen ? '<span class="tag share">Экран</span>' : '',
+      p.micMuted ? '<span class="tag muted">Без звука</span>' : ''
+    ].filter(Boolean).join('');
+    const actions = (!isMe && mod) ? `
+      <div class="peer-actions">
+        <button class="act-btn" onclick="moderatePeer('${escapeHtml(p.peerId)}','force_mute')">Выкл. звук</button>
+        <button class="act-btn ${p.sharingScreen ? 'primary' : ''}" onclick="takeoverScreen('${escapeHtml(p.peerId)}')">Перехватить экран</button>
+        <button class="act-btn danger" onclick="moderatePeer('${escapeHtml(p.peerId)}','kick')">Отключить</button>
+      </div>` : '';
+    return `<div class="peer-row"><div class="peer-top"><span class="peer-name">${escapeHtml(p.name)}</span><div class="peer-tags">${tags}</div></div>${actions}</div>`;
+  }).join('');
+
+  // Stage takeover banner if another participant is sharing screen
+  const sharer = latestPeers.find(p => p.peerId !== myPeerId && p.sharingScreen);
+  const sBanner = document.getElementById('shareBanner');
+  const tBtn = document.getElementById('takeoverBtn');
+  if (sharer) {
+    document.getElementById('shareBannerText').textContent = sharer.name + ' показывает экран';
+    tBtn.style.display = mod ? '' : 'none';
+    sBanner.classList.remove('hidden');
+  } else {
+    sBanner.classList.add('hidden');
+  }
+}
 
 async function loadIceConfig() {
   try {
@@ -681,7 +870,35 @@ async function sendSignal(to, type, payload) {
 }
 
 async function handleSignal(sig) {
-  if (sig.type === 'room_closed') { finishCleanup(true); return; }
+  if (sig.type === 'room_closed') {
+    finishCleanup(true, 'Звонок завершён', 'Организатор завершил конференцию для всех.');
+    return;
+  }
+  if (sig.type === 'kicked') {
+    const info = JSON.parse(sig.payload || '{}');
+    finishCleanup(true, 'Вы отключены от встречи', (info.by ? info.by : 'Организатор') + ' отключил вас от комнаты.');
+    return;
+  }
+  if (sig.type === 'force_mute') {
+    if (localStream) {
+      const t = localStream.getAudioTracks()[0];
+      if (t) {
+        t.enabled = false;
+        const b = document.getElementById('micBtn');
+        b.classList.add('off');
+        b.querySelector('span').textContent = 'Выкл.';
+      }
+    }
+    const info = JSON.parse(sig.payload || '{}');
+    showToast((info.by ? info.by : 'Организатор') + ' выключил ваш микрофон');
+    return;
+  }
+  if (sig.type === 'stop_share') {
+    stopScreenShare();
+    const info = JSON.parse(sig.payload || '{}');
+    showToast((info.by ? info.by : 'Организатор') + ' перехватил показ экрана');
+    return;
+  }
   const entry = createPeerEntry(sig.from, 'Участник');
   const pc = entry.pc;
   const polite = myPeerId > sig.from;
@@ -710,14 +927,20 @@ async function handleSignal(sig) {
   }
 }
 
-async function syncPeers(remoteList) {
+async function syncPeers(remoteList, serverHostId) {
+  const prevHost = hostPeerId;
+  hostPeerId = serverHostId === undefined ? hostPeerId : serverHostId;
+  if (prevHost && hostPeerId === null && joined) {
+    showToast('Хозяин вышел — встреча в горизонтальном режиме (равные права)');
+  }
+  latestPeers = remoteList;
   const activeIds = new Set();
   for (const p of remoteList) {
     if (p.peerId === myPeerId) continue;
     activeIds.add(p.peerId);
     const existed = peers.has(p.peerId);
     const entry = createPeerEntry(p.peerId, p.name);
-    entry.tileEl.querySelector('.label').textContent = p.name;
+    entry.tileEl.querySelector('.label').textContent = p.name + (hostPeerId === p.peerId ? ' • Хозяин' : '');
     if (!existed && myPeerId < p.peerId) {
       try {
         entry.makingOffer = true;
@@ -737,11 +960,16 @@ async function syncPeers(remoteList) {
     }
   }
   updateGridMode();
-  const total = 1 + peers.size;
+  const total = Math.max(1, remoteList.length);
   document.getElementById('peerCount').textContent = String(total);
+  const pbc = document.getElementById('peopleBtnCount');
+  if (pbc) pbc.textContent = String(total);
+  document.getElementById('localLabel').textContent = myName + (hostPeerId === myPeerId ? ' (Вы • Хозяин)' : ' (Вы)');
+  const modeSuffix = hostPeerId === null && total > 1 ? ' • Равные права' : '';
   document.getElementById('statusText').textContent = total === 1
     ? 'Ожидание собеседника…'
-    : `В звонке: ${total}`;
+    : `В звонке: ${total}${modeSuffix}`;
+  renderParticipants();
 }
 
 function toggleMic() {
@@ -751,6 +979,7 @@ function toggleMic() {
   const b = document.getElementById('micBtn');
   b.classList.toggle('off', !t.enabled);
   b.querySelector('span').textContent = t.enabled ? 'Микрофон' : 'Выкл.';
+  syncMyStatus({ micMuted: !t.enabled });
 }
 
 function toggleCam() {
@@ -829,6 +1058,7 @@ function stopScreenShare() {
   const btn = document.getElementById('scrBtn');
   btn.classList.remove('active');
   btn.querySelector('span').textContent = 'Экран';
+  syncMyStatus({ sharingScreen: false });
   const lv = document.getElementById('localVideo');
   if (localStream) {
     const cam = localStream.getVideoTracks()[0];
@@ -859,6 +1089,7 @@ async function startScreenShare(surface) {
     const btn = document.getElementById('scrBtn');
     btn.classList.add('active');
     btn.querySelector('span').textContent = 'Стоп экран';
+    syncMyStatus({ sharingScreen: true });
     for (const entry of peers.values()) {
       const s = entry.pc.getSenders().find(x => x.track && x.track.kind === 'video');
       if (s) s.replaceTrack(track);
@@ -930,12 +1161,39 @@ function copyLink() {
   setTimeout(() => b.querySelector('span').textContent = 'Ссылка', 1500);
 }
 
-function toggleChat() {
+function switchSideTab(tab) {
+  activeSideTab = tab;
+  document.getElementById('tabPeople').classList.toggle('active', tab === 'people');
+  document.getElementById('tabChat').classList.toggle('active', tab === 'chat');
+  document.getElementById('peopleBody').classList.toggle('hidden', tab !== 'people');
+  document.getElementById('chatBody').classList.toggle('hidden', tab !== 'chat');
+  if (tab === 'chat') document.getElementById('chatDot').classList.remove('show');
+  updateSideButtons();
+}
+
+function openSidePanel(tab) {
   const panel = document.getElementById('chatPanel');
-  const isHidden = panel.classList.toggle('hidden');
-  document.getElementById('chatToggleBtn').classList.toggle('active', !isHidden);
-  if (!isHidden) document.getElementById('chatDot').classList.remove('show');
+  if (!panel.classList.contains('hidden') && activeSideTab === tab) {
+    closeSidePanel();
+    return;
+  }
+  panel.classList.remove('hidden');
+  switchSideTab(tab);
   setTimeout(resizeCanvas, 50);
+}
+
+function closeSidePanel() {
+  document.getElementById('chatPanel').classList.add('hidden');
+  updateSideButtons();
+  setTimeout(resizeCanvas, 50);
+}
+
+function updateSideButtons() {
+  const open = !document.getElementById('chatPanel').classList.contains('hidden');
+  const pb = document.getElementById('peopleToggleBtn');
+  const cb = document.getElementById('chatToggleBtn');
+  if (pb) pb.classList.toggle('active', open && activeSideTab === 'people');
+  if (cb) cb.classList.toggle('active', open && activeSideTab === 'chat');
 }
 
 function confirmLeave() {
@@ -948,12 +1206,20 @@ function confirmLeave() {
     desc.textContent = 'Вы последний участник — комната автоматически закроется.';
     btns.innerHTML = `<button class="btn-ghost" onclick="closeLeaveModal()">Остаться</button>
       <button class="btn-danger" onclick="executeLeave(true)">Завершить</button>`;
-  } else {
-    title.textContent = 'Выйти из звонка?';
-    desc.textContent = `В комнате ещё ${peers.size} участн.`;
+  } else if (canModerate()) {
+    const isHost = hostPeerId === myPeerId;
+    title.textContent = isHost ? 'Выйти из встречи?' : 'Выйти из звонка?';
+    desc.textContent = isHost
+      ? `В комнате ещё ${peers.size} участн. Если вы выйдете сами, встреча перейдёт в горизонтальный режим (у всех равные права).`
+      : `В комнате ещё ${peers.size} участн.`;
     btns.innerHTML = `<button class="btn-ghost" onclick="closeLeaveModal()">Отмена</button>
       <button class="btn-ghost" onclick="executeLeave(false)">Выйти</button>
       <button class="btn-danger" onclick="executeLeave(true)">Завершить для всех</button>`;
+  } else {
+    title.textContent = 'Выйти из звонка?';
+    desc.textContent = 'Вы покинете встречу. Остальные участники останутся в комнате.';
+    btns.innerHTML = `<button class="btn-ghost" onclick="closeLeaveModal()">Отмена</button>
+      <button class="btn-danger" onclick="executeLeave(false)">Выйти</button>`;
   }
   modal.classList.remove('hidden');
 }
@@ -966,15 +1232,22 @@ async function executeLeave(endForAll) {
   }).catch(() => {});
   finishCleanup(endForAll || peers.size === 0);
 }
-function finishCleanup(showEnded) {
+function finishCleanup(showEnded, title, desc) {
   joined = false; clearTimeout(pollTimer); clearInterval(secTimer);
   for (const entry of peers.values()) { entry.pc.close(); entry.tileEl.remove(); }
   peers.clear();
+  latestPeers = [];
   updateGridMode();
+  document.getElementById('shareBanner').classList.add('hidden');
   if (screenStream) { screenStream.getTracks().forEach(t => { t.onended = null; t.stop(); }); screenStream = null; }
   if (localStream) { localStream.getTracks().forEach(t => t.stop()); localStream = null; }
-  if (showEnded) document.getElementById('endedModal').classList.remove('hidden');
-  else document.getElementById('lobby').classList.remove('hidden');
+  if (showEnded) {
+    if (title) document.getElementById('endedTitle').textContent = title;
+    if (desc) document.getElementById('endedDesc').textContent = desc;
+    document.getElementById('endedModal').classList.remove('hidden');
+  } else {
+    document.getElementById('lobby').classList.remove('hidden');
+  }
 }
 async function sendChat(ev) {
   ev.preventDefault();
@@ -992,7 +1265,7 @@ async function pollLoop() {
     const r = await fetch('/api/room/' + encodeURIComponent(room) + '/poll?peerId=' + encodeURIComponent(myPeerId));
     if (r.ok) {
       const data = await r.json();
-      await syncPeers(data.peers || []);
+      await syncPeers(data.peers || [], data.hostPeerId);
       for (const sig of (data.signals || [])) await handleSignal(sig).catch(() => {});
       const msgs = data.messages || [];
       if (msgs.length !== lastMsgCount) {
@@ -1001,7 +1274,7 @@ async function pollLoop() {
         const box = document.getElementById('messages');
         box.innerHTML = msgs.map(m => `<div class="msg"><div class="meta">${escapeHtml(m.sender)} • ${escapeHtml(m.timestampISO || '')}</div><div>${escapeHtml(m.body)}</div></div>`).join('');
         box.scrollTop = box.scrollHeight;
-        if (hadPrev && document.getElementById('chatPanel').classList.contains('hidden')) {
+        if (hadPrev && (document.getElementById('chatPanel').classList.contains('hidden') || activeSideTab !== 'chat')) {
           document.getElementById('chatDot').classList.add('show');
         }
       }
