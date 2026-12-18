@@ -3,7 +3,11 @@ import Foundation
 import UniformTypeIdentifiers
 import WebKit
 
-// MARK: - Local Markdown Notes Store (Plain `.md` files in ~/Documents/NOT42 — zero lock-in)
+private extension NSColor {
+    static let notAccent = NSColor(srgbRed: 0xD9 / 255.0, green: 0x77 / 255.0, blue: 0x06 / 255.0, alpha: 1)
+}
+
+// MARK: - Local Markdown Notes Store
 
 struct NoteItem: Equatable {
     var url: URL
@@ -18,28 +22,22 @@ struct NoteItem: Equatable {
 final class NoteStore {
     static let shared = NoteStore()
     var folderURL: URL = {
-        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
-        let dir = docs.appendingPathComponent("NOT42", isDirectory: true)
+        let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
+            .appendingPathComponent("NOT42", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir
     }()
-
     var notes: [NoteItem] = []
 
-    init() {
-        reload()
-        if notes.isEmpty { seedWelcome() }
-    }
+    init() { reload(); if notes.isEmpty { seedWelcome() } }
 
     func reload() {
         let files = (try? FileManager.default.contentsOfDirectory(at: folderURL, includingPropertiesForKeys: [.contentModificationDateKey], options: [.skipsHiddenFiles])) ?? []
-        var items: [NoteItem] = []
-        for u in files where u.pathExtension.lowercased() == "md" {
-            guard let text = try? String(contentsOf: u, encoding: .utf8) else { continue }
+        notes = files.filter { $0.pathExtension.lowercased() == "md" }.compactMap { u in
+            guard let text = try? String(contentsOf: u, encoding: .utf8) else { return nil }
             let mod = (try? u.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? Date()
-            items.append(Self.parseNote(url: u, text: text, modified: mod))
-        }
-        notes = items.sorted { $0.modified > $1.modified }
+            return Self.parseNote(url: u, text: text, modified: mod)
+        }.sorted { $0.modified > $1.modified }
     }
 
     static func parseNote(url: URL, text: String, modified: Date) -> NoteItem {
@@ -62,29 +60,16 @@ final class NoteStore {
     }
 
     func createNote(title: String = "Untitled Note", body: String? = nil) -> NoteItem {
-        let stem = title.lowercased().filter { $0.isLetter || $0.isNumber || $0 == "-" || $0 == " " }
-            .replacingOccurrences(of: " ", with: "-")
-        let name = (stem.isEmpty ? "note" : stem) + "-\(Int(Date().timeIntervalSince1970)).md"
-        let url = folderURL.appendingPathComponent(name)
+        let stem = title.lowercased().filter { $0.isLetter || $0.isNumber || $0 == "-" || $0 == " " }.replacingOccurrences(of: " ", with: "-")
+        let url = folderURL.appendingPathComponent((stem.isEmpty ? "note" : stem) + "-\(Int(Date().timeIntervalSince1970)).md")
         let content = body ?? "# \(title)\n\n"
         try? content.write(to: url, atomically: true, encoding: .utf8)
         reload()
         return notes.first(where: { $0.url == url }) ?? Self.parseNote(url: url, text: content, modified: Date())
     }
-
-    func save(note: NoteItem, newText: String) {
-        try? newText.write(to: note.url, atomically: true, encoding: .utf8)
-        reload()
-    }
-
-    func delete(note: NoteItem) {
-        try? FileManager.default.removeItem(at: note.url)
-        reload()
-    }
-
-    func allTags() -> [String] {
-        Array(Set(notes.flatMap(\.tags))).sorted()
-    }
+    func save(note: NoteItem, newText: String) { try? newText.write(to: note.url, atomically: true, encoding: .utf8); reload() }
+    func delete(note: NoteItem) { try? FileManager.default.removeItem(at: note.url); reload() }
+    func allTags() -> [String] { Array(Set(notes.flatMap(\.tags))).sorted() }
 
     private func seedWelcome() {
         _ = createNote(title: "Добро пожаловать в NOT42", body: """
@@ -103,21 +88,14 @@ final class NoteStore {
     }
 }
 
-// MARK: - Markdown Preview Renderer
-
 enum MarkdownHTML {
     static func render(_ md: String) -> String {
         var htmlLines: [String] = []
         for raw in md.split(separator: "\n", omittingEmptySubsequences: false).map(String.init) {
-            var line = raw
-                .replacingOccurrences(of: "&", with: "&amp;")
-                .replacingOccurrences(of: "<", with: "&lt;")
-                .replacingOccurrences(of: ">", with: "&gt;")
-            // Inline bold & code
+            var line = raw.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;").replacingOccurrences(of: ">", with: "&gt;")
             line = line.replacingOccurrences(of: "\\*\\*([^*]+)\\*\\*", with: "<strong>$1</strong>", options: .regularExpression)
             line = line.replacingOccurrences(of: "`([^`]+)`", with: "<code>$1</code>", options: .regularExpression)
             line = line.replacingOccurrences(of: "\\[\\[([^\\]]+)\\]\\]", with: "<span class='wikilink'>$1</span>", options: .regularExpression)
-
             let t = line.trimmingCharacters(in: .whitespaces)
             if t.hasPrefix("### ") { htmlLines.append("<h3>\(t.dropFirst(4))</h3>") }
             else if t.hasPrefix("## ") { htmlLines.append("<h2>\(t.dropFirst(3))</h2>") }
@@ -131,26 +109,27 @@ enum MarkdownHTML {
         return """
         <!doctype html><html><head><meta charset="utf-8"><style>
         :root { color-scheme: light dark; }
-        body { font-family: -apple-system, BlinkMacSystemFont, sans-serif; font-size: 14px; line-height: 1.6; margin: 16px 20px; color: #1d1d1f; background: transparent; }
+        body { font-family: -apple-system, BlinkMacSystemFont, sans-serif; font-size: 14.5px; line-height: 1.65; margin: 22px 26px; color: #1d1d1f; background: transparent; }
         @media (prefers-color-scheme: dark) { body { color: #f5f5f7; } code { background: #2c2c2e; } }
-        h1 { font-size: 22px; margin: 0 0 10px; } h2 { font-size: 17px; margin: 14px 0 6px; }
-        code { background: rgba(128,128,128,0.16); padding: 2px 5px; border-radius: 4px; font-family: ui-monospace, monospace; font-size: 12px; }
-        .task { margin: 4px 0; } .task.done { opacity: 0.65; text-decoration: line-through; }
-        .wikilink { color: #3b82f6; font-weight: 600; }
-        p { margin: 4px 0; }
+        h1 { font-size: 24px; margin: 0 0 12px; } h2 { font-size: 18px; margin: 16px 0 8px; }
+        code { background: rgba(128,128,128,0.16); padding: 2px 6px; border-radius: 5px; font-family: ui-monospace, monospace; font-size: 12.5px; }
+        .task { margin: 5px 0; } .task.done { opacity: 0.6; text-decoration: line-through; }
+        .wikilink { color: #d97706; font-weight: 600; } p { margin: 4px 0; }
         </style></head><body>\(htmlLines.joined(separator: "\n"))</body></html>
         """
     }
 }
 
-// MARK: - Main Notes Window
+// MARK: - Main Notes Window (Unified NSToolbar + NSSplitViewController)
 
-final class NotWindowController: NSWindowController, NSTableViewDataSource, NSTableViewDelegate, NSTextViewDelegate, NSSearchFieldDelegate {
+final class NotWindowController: NSWindowController, NSToolbarDelegate, NSTableViewDataSource, NSTableViewDelegate, NSTextViewDelegate, NSSearchFieldDelegate {
     private let store = NoteStore.shared
     private var selectedTag: String? = nil
     private var visibleNotes: [NoteItem] = []
     private var currentNote: NoteItem?
+    private var isReloading = false
 
+    private let splitVC = NSSplitViewController()
     private let tagTable = NSTableView()
     private let searchField = NSSearchField()
     private let noteTable = NSTableView()
@@ -161,176 +140,135 @@ final class NotWindowController: NSWindowController, NSTableViewDataSource, NSTa
         return wv
     }()
 
+    private enum TB {
+        static let newNote = NSToolbarItem.Identifier("newNote")
+        static let folder = NSToolbarItem.Identifier("folder")
+        static let openDoc = NSToolbarItem.Identifier("openDoc")
+        static let delete = NSToolbarItem.Identifier("delete")
+    }
+
     init() {
-        let win = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 1240, height: 760),
-            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
-            backing: .buffered,
-            defer: false
-        )
-        win.title = "NOT42 — Notes"
+        let win = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1220, height: 760),
+                           styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+                           backing: .buffered, defer: false)
+        win.title = "NOT42"
+        win.subtitle = "Markdown Notes"
+        win.toolbarStyle = .unified
         win.minSize = NSSize(width: 860, height: 520)
         win.center()
         super.init(window: win)
-        buildUI()
+
+        let tb = NSToolbar(identifier: "NOT42Toolbar")
+        tb.delegate = self; tb.displayMode = .iconOnly
+        win.toolbar = tb
+
+        buildSplitLayout()
+        win.contentViewController = splitVC
         reloadAll()
     }
-
     required init?(coder: NSCoder) { fatalError("init(coder:) not supported") }
 
-    private func buildUI() {
-        guard let root = window?.contentView else { return }
+    func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
+        [.toggleSidebar, .sidebarTrackingSeparator, TB.newNote, TB.folder, .flexibleSpace, TB.openDoc, TB.delete]
+    }
+    func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] { toolbarDefaultItemIdentifiers(toolbar) }
+    func toolbar(_ toolbar: NSToolbar, itemForItemIdentifier id: NSToolbarItem.Identifier, willBeInsertedIntoToolbar flag: Bool) -> NSToolbarItem? {
+        let item = NSToolbarItem(itemIdentifier: id)
+        switch id {
+        case TB.newNote: item.label = "New Note"; item.image = NSImage(systemSymbolName: "square.and.pencil", accessibilityDescription: "New"); item.target = self; item.action = #selector(newNoteAction)
+        case TB.folder: item.label = "Reveal Folder"; item.image = NSImage(systemSymbolName: "folder", accessibilityDescription: "Folder"); item.target = self; item.action = #selector(revealFolderAction)
+        case TB.openDoc: item.label = "Open in DOC42"; item.image = NSImage(systemSymbolName: "doc.richtext", accessibilityDescription: "DOC42"); item.target = self; item.action = #selector(openInDOC42Action)
+        case TB.delete: item.label = "Delete"; item.image = NSImage(systemSymbolName: "trash", accessibilityDescription: "Delete"); item.target = self; item.action = #selector(deleteNoteAction)
+        default: return nil
+        }
+        return item
+    }
 
-        let split = NSSplitView()
-        split.isVertical = true
-        split.dividerStyle = .thin
-        split.translatesAutoresizingMaskIntoConstraints = false
-        root.addSubview(split)
-
-        // Pane 1: Tags Sidebar
-        let side = NSVisualEffectView()
-        side.material = .sidebar
-        side.blendingMode = .behindWindow
-        let colTag = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("tag"))
-        colTag.width = 160
-        tagTable.addTableColumn(colTag)
-        tagTable.headerView = nil
-        tagTable.rowHeight = 28
-        tagTable.backgroundColor = .clear
-        tagTable.dataSource = self
-        tagTable.delegate = self
-        let tagScroll = NSScrollView()
-        tagScroll.documentView = tagTable
-        tagScroll.drawsBackground = false
-        tagScroll.translatesAutoresizingMaskIntoConstraints = false
-
-        let newBtn = NSButton(title: "+ New Note (⌘N)", target: self, action: #selector(newNoteAction))
-        let folderBtn = NSButton(title: "Reveal Folder", target: self, action: #selector(revealFolderAction))
-        [newBtn, folderBtn].forEach { $0.bezelStyle = .rounded }
-        let sideBtns = NSStackView(views: [newBtn, folderBtn])
-        sideBtns.orientation = .vertical
-        sideBtns.spacing = 6
-        sideBtns.translatesAutoresizingMaskIntoConstraints = false
-
-        side.addSubview(tagScroll)
-        side.addSubview(sideBtns)
+    private func buildSplitLayout() {
+        // 1. Tags Sidebar VC
+        let sideVC = NSViewController()
+        let sideView = NSView()
+        sideVC.view = sideView
+        let colTag = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("tag")); colTag.width = 165
+        tagTable.addTableColumn(colTag); tagTable.headerView = nil; tagTable.style = .sourceList; tagTable.rowHeight = 30
+        tagTable.dataSource = self; tagTable.delegate = self
+        let tagScroll = NSScrollView(); tagScroll.documentView = tagTable; tagScroll.drawsBackground = false; tagScroll.translatesAutoresizingMaskIntoConstraints = false
+        sideView.addSubview(tagScroll)
         NSLayoutConstraint.activate([
-            tagScroll.topAnchor.constraint(equalTo: side.topAnchor, constant: 34),
-            tagScroll.leadingAnchor.constraint(equalTo: side.leadingAnchor, constant: 6),
-            tagScroll.trailingAnchor.constraint(equalTo: side.trailingAnchor, constant: -6),
-            tagScroll.bottomAnchor.constraint(equalTo: sideBtns.topAnchor, constant: -8),
-            sideBtns.leadingAnchor.constraint(equalTo: side.leadingAnchor, constant: 10),
-            sideBtns.trailingAnchor.constraint(equalTo: side.trailingAnchor, constant: -10),
-            sideBtns.bottomAnchor.constraint(equalTo: side.bottomAnchor, constant: -12),
-            newBtn.widthAnchor.constraint(equalTo: sideBtns.widthAnchor),
-            folderBtn.widthAnchor.constraint(equalTo: sideBtns.widthAnchor),
-            side.widthAnchor.constraint(greaterThanOrEqualToConstant: 170),
-            side.widthAnchor.constraint(lessThanOrEqualToConstant: 220),
+            tagScroll.topAnchor.constraint(equalTo: sideView.topAnchor),
+            tagScroll.bottomAnchor.constraint(equalTo: sideView.bottomAnchor),
+            tagScroll.leadingAnchor.constraint(equalTo: sideView.leadingAnchor),
+            tagScroll.trailingAnchor.constraint(equalTo: sideView.trailingAnchor),
         ])
 
-        // Pane 2: Note List
-        let listPane = NSView()
-        searchField.placeholderString = "Search notes…"
-        searchField.delegate = self
-        searchField.translatesAutoresizingMaskIntoConstraints = false
-
-        let colNote = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("note"))
-        colNote.width = 250
-        noteTable.addTableColumn(colNote)
-        noteTable.headerView = nil
-        noteTable.rowHeight = 56
-        noteTable.dataSource = self
-        noteTable.delegate = self
-        let noteScroll = NSScrollView()
-        noteScroll.documentView = noteTable
-        noteScroll.hasVerticalScroller = true
-        noteScroll.translatesAutoresizingMaskIntoConstraints = false
-
-        listPane.addSubview(searchField)
-        listPane.addSubview(noteScroll)
+        // 2. Notes List VC
+        let listVC = NSViewController()
+        let listView = NSView()
+        listVC.view = listView
+        searchField.placeholderString = "Search notes…"; searchField.delegate = self; searchField.translatesAutoresizingMaskIntoConstraints = false
+        let colNote = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("note")); colNote.width = 250
+        noteTable.addTableColumn(colNote); noteTable.headerView = nil; noteTable.rowHeight = 64
+        noteTable.gridStyleMask = .solidHorizontalGridLineMask; noteTable.gridColor = NSColor.separatorColor.withAlphaComponent(0.35)
+        noteTable.dataSource = self; noteTable.delegate = self
+        let noteScroll = NSScrollView(); noteScroll.documentView = noteTable; noteScroll.hasVerticalScroller = true; noteScroll.translatesAutoresizingMaskIntoConstraints = false
+        listView.addSubview(searchField); listView.addSubview(noteScroll)
         NSLayoutConstraint.activate([
-            searchField.topAnchor.constraint(equalTo: listPane.topAnchor, constant: 34),
-            searchField.leadingAnchor.constraint(equalTo: listPane.leadingAnchor, constant: 8),
-            searchField.trailingAnchor.constraint(equalTo: listPane.trailingAnchor, constant: -8),
-            noteScroll.topAnchor.constraint(equalTo: searchField.bottomAnchor, constant: 8),
-            noteScroll.leadingAnchor.constraint(equalTo: listPane.leadingAnchor),
-            noteScroll.trailingAnchor.constraint(equalTo: listPane.trailingAnchor),
-            noteScroll.bottomAnchor.constraint(equalTo: listPane.bottomAnchor),
-            listPane.widthAnchor.constraint(greaterThanOrEqualToConstant: 230),
-            listPane.widthAnchor.constraint(lessThanOrEqualToConstant: 300),
+            searchField.topAnchor.constraint(equalTo: listView.safeAreaLayoutGuide.topAnchor, constant: 10),
+            searchField.leadingAnchor.constraint(equalTo: listView.leadingAnchor, constant: 10),
+            searchField.trailingAnchor.constraint(equalTo: listView.trailingAnchor, constant: -10),
+            noteScroll.topAnchor.constraint(equalTo: searchField.bottomAnchor, constant: 10),
+            noteScroll.leadingAnchor.constraint(equalTo: listView.leadingAnchor),
+            noteScroll.trailingAnchor.constraint(equalTo: listView.trailingAnchor),
+            noteScroll.bottomAnchor.constraint(equalTo: listView.bottomAnchor),
         ])
 
-        // Pane 3: Split Markdown Editor + Live Preview
-        let workPane = NSView()
-        let bar = NSStackView()
-        bar.orientation = .horizontal
-        bar.spacing = 8
-        bar.translatesAutoresizingMaskIntoConstraints = false
-        let openDocBtn = NSButton(title: "Open in DOC42", target: self, action: #selector(openInDOC42Action))
-        let delBtn = NSButton(title: "Delete Note", target: self, action: #selector(deleteNoteAction))
-        [openDocBtn, delBtn].forEach { $0.bezelStyle = .rounded }
-        bar.addArrangedSubview(NSView())
-        bar.addArrangedSubview(openDocBtn)
-        bar.addArrangedSubview(delBtn)
+        // 3. Editor + Live Preview VC
+        let workVC = NSViewController()
+        let workView = NSView()
+        workVC.view = workView
 
-        let innerSplit = NSSplitView()
-        innerSplit.isVertical = true
-        innerSplit.dividerStyle = .thin
-        innerSplit.translatesAutoresizingMaskIntoConstraints = false
-
-        editorView.isRichText = false
-        editorView.font = .monospacedSystemFont(ofSize: 13, weight: .regular)
-        editorView.delegate = self
-        editorView.autoresizingMask = [.width]
-        let edScroll = NSScrollView()
-        edScroll.documentView = editorView
-        edScroll.hasVerticalScroller = true
+        let innerSplit = NSSplitView(); innerSplit.isVertical = true; innerSplit.dividerStyle = .thin; innerSplit.translatesAutoresizingMaskIntoConstraints = false
+        editorView.isRichText = false; editorView.font = .monospacedSystemFont(ofSize: 13.5, weight: .regular)
+        editorView.textContainerInset = NSSize(width: 22, height: 20)
+        editorView.delegate = self; editorView.autoresizingMask = [.width]
+        let edScroll = NSScrollView(); edScroll.documentView = editorView; edScroll.hasVerticalScroller = true
 
         innerSplit.addArrangedSubview(edScroll)
         innerSplit.addArrangedSubview(previewWeb)
-
-        workPane.addSubview(bar)
-        workPane.addSubview(innerSplit)
+        workView.addSubview(innerSplit)
         NSLayoutConstraint.activate([
-            bar.topAnchor.constraint(equalTo: workPane.topAnchor, constant: 32),
-            bar.leadingAnchor.constraint(equalTo: workPane.leadingAnchor, constant: 12),
-            bar.trailingAnchor.constraint(equalTo: workPane.trailingAnchor, constant: -12),
-            innerSplit.topAnchor.constraint(equalTo: bar.bottomAnchor, constant: 8),
-            innerSplit.leadingAnchor.constraint(equalTo: workPane.leadingAnchor),
-            innerSplit.trailingAnchor.constraint(equalTo: workPane.trailingAnchor),
-            innerSplit.bottomAnchor.constraint(equalTo: workPane.bottomAnchor),
+            innerSplit.topAnchor.constraint(equalTo: workView.safeAreaLayoutGuide.topAnchor),
+            innerSplit.leadingAnchor.constraint(equalTo: workView.leadingAnchor),
+            innerSplit.trailingAnchor.constraint(equalTo: workView.trailingAnchor),
+            innerSplit.bottomAnchor.constraint(equalTo: workView.bottomAnchor),
         ])
 
-        split.addArrangedSubview(side)
-        split.addArrangedSubview(listPane)
-        split.addArrangedSubview(workPane)
-        NSLayoutConstraint.activate([
-            split.topAnchor.constraint(equalTo: root.topAnchor),
-            split.bottomAnchor.constraint(equalTo: root.bottomAnchor),
-            split.leadingAnchor.constraint(equalTo: root.leadingAnchor),
-            split.trailingAnchor.constraint(equalTo: root.trailingAnchor),
-        ])
+        let sideItem = NSSplitViewItem(sidebarWithViewController: sideVC); sideItem.minimumThickness = 175; sideItem.maximumThickness = 230
+        let listItem = NSSplitViewItem(contentListWithViewController: listVC); listItem.minimumThickness = 240; listItem.maximumThickness = 320
+        let workItem = NSSplitViewItem(viewController: workVC); workItem.minimumThickness = 460
+        splitVC.addSplitViewItem(sideItem); splitVC.addSplitViewItem(listItem); splitVC.addSplitViewItem(workItem)
     }
 
     func reloadAll() {
+        guard !isReloading else { return }
+        isReloading = true
+        defer { isReloading = false }
+
         let q = searchField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         visibleNotes = store.notes.filter { n in
             if let t = selectedTag, !n.tags.contains(t) { return false }
-            if q.isEmpty { return true }
-            return n.title.lowercased().contains(q) || n.body.lowercased().contains(q)
+            return q.isEmpty || n.title.lowercased().contains(q) || n.body.lowercased().contains(q)
         }
         tagTable.reloadData()
         noteTable.reloadData()
         if let cur = currentNote, let idx = visibleNotes.firstIndex(where: { $0.url == cur.url }) {
-            noteTable.selectRowIndexes(IndexSet(integer: idx), byExtendingSelection: false)
+            if noteTable.selectedRow != idx { noteTable.selectRowIndexes(IndexSet(integer: idx), byExtendingSelection: false) }
             loadNoteIntoEditor(visibleNotes[idx])
         } else if let first = visibleNotes.first {
-            noteTable.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false)
+            if noteTable.selectedRow != 0 { noteTable.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false) }
             loadNoteIntoEditor(first)
         } else {
-            currentNote = nil
-            editorView.string = ""
-            previewWeb.loadHTMLString("", baseURL: nil)
+            currentNote = nil; editorView.string = ""; previewWeb.loadHTMLString("", baseURL: nil)
         }
     }
 
@@ -346,97 +284,55 @@ final class NotWindowController: NSWindowController, NSTableViewDataSource, NSTa
         previewWeb.loadHTMLString(MarkdownHTML.render(text), baseURL: nil)
         store.save(note: cur, newText: text)
         if let updated = store.notes.first(where: { $0.url == cur.url }) { currentNote = updated }
-        tagTable.reloadData()
-        noteTable.reloadData()
     }
+    func controlTextDidChange(_ obj: Notification) { if (obj.object as? NSSearchField) === searchField { reloadAll() } }
 
-    func controlTextDidChange(_ obj: Notification) {
-        if (obj.object as? NSSearchField) === searchField { reloadAll() }
-    }
-
-    @objc func newNoteAction() {
-        selectedTag = nil
-        currentNote = store.createNote(title: "New Note")
-        reloadAll()
-    }
-
-    @objc private func revealFolderAction() {
-        NSWorkspace.shared.activateFileViewerSelecting([store.folderURL])
-    }
-
-    @objc private func deleteNoteAction() {
-        guard let cur = currentNote else { return }
-        store.delete(note: cur)
-        currentNote = nil
-        reloadAll()
-    }
-
+    @objc func newNoteAction() { selectedTag = nil; currentNote = store.createNote(title: "New Note"); reloadAll() }
+    @objc private func revealFolderAction() { NSWorkspace.shared.activateFileViewerSelecting([store.folderURL]) }
+    @objc private func deleteNoteAction() { guard let c = currentNote else { return }; store.delete(note: c); currentNote = nil; reloadAll() }
     @objc private func openInDOC42Action() {
-        guard let cur = currentNote else { return }
-        let doc42 = URL(fileURLWithPath: "/Applications/DOC42.app")
-        if FileManager.default.fileExists(atPath: doc42.path) {
-            NSWorkspace.shared.open([cur.url], withApplicationAt: doc42, configuration: NSWorkspace.OpenConfiguration())
-        } else {
-            NSWorkspace.shared.open(cur.url)
-        }
+        guard let c = currentNote else { return }
+        let d = URL(fileURLWithPath: "/Applications/DOC42.app")
+        if FileManager.default.fileExists(atPath: d.path) { NSWorkspace.shared.open([c.url], withApplicationAt: d, configuration: NSWorkspace.OpenConfiguration()) }
+        else { NSWorkspace.shared.open(c.url) }
     }
 
-    // MARK: - Tables
-
-    func numberOfRows(in tableView: NSTableView) -> Int {
-        tableView === tagTable ? (1 + store.allTags().count) : visibleNotes.count
-    }
-
+    func numberOfRows(in tableView: NSTableView) -> Int { tableView === tagTable ? (1 + store.allTags().count) : visibleNotes.count }
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
         if tableView === tagTable {
-            let title = row == 0 ? "All Notes (\(store.notes.count))" : "#\(store.allTags()[row - 1])"
-            let tf = NSTextField(labelWithString: title)
-            tf.font = .systemFont(ofSize: 13, weight: row == 0 ? .semibold : .regular)
-            return tf
+            let cell = NSTableCellView()
+            let sym = row == 0 ? "note.text" : "number"
+            let icon = NSImageView(image: NSImage(systemSymbolName: sym, accessibilityDescription: "Tag") ?? NSImage())
+            icon.contentTintColor = .notAccent
+            let title = NSTextField(labelWithString: row == 0 ? "All Notes (\(store.notes.count))" : store.allTags()[row - 1])
+            title.font = .systemFont(ofSize: 13, weight: row == 0 ? .semibold : .regular)
+            let st = NSStackView(views: [icon, title]); st.orientation = .horizontal; st.spacing = 8; st.translatesAutoresizingMaskIntoConstraints = false
+            cell.addSubview(st)
+            NSLayoutConstraint.activate([st.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 6), st.centerYAnchor.constraint(equalTo: cell.centerYAnchor)])
+            return cell
         }
         let n = visibleNotes[row]
         let cell = NSTableCellView()
-        let t = NSTextField(labelWithString: n.title)
-        t.font = .systemFont(ofSize: 13, weight: .semibold)
-        t.lineBreakMode = .byTruncatingTail
+        let t = NSTextField(labelWithString: n.title); t.font = .systemFont(ofSize: 13.5, weight: .semibold); t.lineBreakMode = .byTruncatingTail
         let tags = n.tags.map { "#\($0)" }.joined(separator: " ")
         let tasks = (n.openTasks + n.doneTasks) > 0 ? "  ☑ \(n.doneTasks)/\(n.openTasks + n.doneTasks)" : ""
-        let sub = NSTextField(labelWithString: (tags.isEmpty ? n.url.lastPathComponent : tags) + tasks)
-        sub.font = .systemFont(ofSize: 11)
-        sub.textColor = .secondaryLabelColor
-        sub.lineBreakMode = .byTruncatingTail
-        let st = NSStackView(views: [t, sub])
-        st.orientation = .vertical
-        st.alignment = .leading
-        st.spacing = 2
-        st.translatesAutoresizingMaskIntoConstraints = false
+        let sub = NSTextField(labelWithString: (tags.isEmpty ? n.url.lastPathComponent : tags) + tasks); sub.font = .systemFont(ofSize: 11.5); sub.textColor = .secondaryLabelColor
+        let st = NSStackView(views: [t, sub]); st.orientation = .vertical; st.alignment = .leading; st.spacing = 3; st.translatesAutoresizingMaskIntoConstraints = false
         cell.addSubview(st)
-        NSLayoutConstraint.activate([
-            st.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 8),
-            st.trailingAnchor.constraint(equalTo: cell.trailingAnchor, constant: -8),
-            st.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
-        ])
+        NSLayoutConstraint.activate([st.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 10), st.trailingAnchor.constraint(equalTo: cell.trailingAnchor, constant: -10), st.centerYAnchor.constraint(equalTo: cell.centerYAnchor)])
         return cell
     }
-
     func tableViewSelectionDidChange(_ notification: Notification) {
-        guard let tv = notification.object as? NSTableView else { return }
+        guard !isReloading, let tv = notification.object as? NSTableView else { return }
         let r = tv.selectedRow
-        if tv === tagTable {
-            selectedTag = (r <= 0) ? nil : store.allTags()[r - 1]
-            reloadAll()
-        } else if tv === noteTable, visibleNotes.indices.contains(r) {
-            loadNoteIntoEditor(visibleNotes[r])
-        }
+        if tv === tagTable { selectedTag = (r <= 0) ? nil : store.allTags()[r - 1]; reloadAll() }
+        else if tv === noteTable, visibleNotes.indices.contains(r) { loadNoteIntoEditor(visibleNotes[r]) }
     }
 }
 
-// MARK: - Self-Test & AppDelegate
-
 enum NotSelfTest {
     static func run() -> Int32 {
-        let u = URL(fileURLWithPath: "/tmp/test.md")
-        let n = NoteStore.parseNote(url: u, text: "# Идеи\n- [x] Раз\n- [ ] Два\nТеги: #mac #off42", modified: Date())
+        let n = NoteStore.parseNote(url: URL(fileURLWithPath: "/tmp/t.md"), text: "# Идеи\n- [x] Раз\n- [ ] Два\nТеги: #mac #off42", modified: Date())
         let ok = n.title == "Идеи" && n.doneTasks == 1 && n.openTasks == 1 && n.tags == ["mac", "off42"]
         print(ok ? "PASS NOT42: Markdown title, tasks & tags parsed" : "FAIL NOT42: parse")
         print("NOT42 self-test: \(ok ? 1 : 0)/1 passed")
@@ -446,35 +342,22 @@ enum NotSelfTest {
 
 final class NotAppDelegate: NSObject, NSApplicationDelegate {
     private var mainController: NotWindowController?
-
     func applicationWillFinishLaunching(_ notification: Notification) {
         let main = NSMenu()
-        let appItem = NSMenuItem()
-        let appMenu = NSMenu(title: "NOT42")
+        let appItem = NSMenuItem(); let appMenu = NSMenu(title: "NOT42")
         appMenu.addItem(withTitle: "Quit NOT42", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
-        appItem.submenu = appMenu
-        main.addItem(appItem)
-        let fileItem = NSMenuItem()
-        let fileMenu = NSMenu(title: "File")
+        appItem.submenu = appMenu; main.addItem(appItem)
+        let fileItem = NSMenuItem(); let fileMenu = NSMenu(title: "File")
         fileMenu.addItem(withTitle: "New Note", action: #selector(newN), keyEquivalent: "n")
-        fileItem.submenu = fileMenu
-        main.addItem(fileItem)
+        fileItem.submenu = fileMenu; main.addItem(fileItem)
         NSApp.mainMenu = main
     }
-
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.activate(ignoringOtherApps: true)
-        let vc = NotWindowController()
-        mainController = vc
-        vc.showWindow(nil)
+        let vc = NotWindowController(); mainController = vc; vc.showWindow(nil)
     }
-
     @objc private func newN() { mainController?.newNoteAction() }
 }
 
 if CommandLine.arguments.contains("--selftest") { exit(NotSelfTest.run()) }
-let app = NSApplication.shared
-let delegate = NotAppDelegate()
-app.delegate = delegate
-app.setActivationPolicy(.regular)
-app.run()
+let app = NSApplication.shared; let delegate = NotAppDelegate(); app.delegate = delegate; app.setActivationPolicy(.regular); app.run()

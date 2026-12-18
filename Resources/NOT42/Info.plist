@@ -8,6 +8,8 @@
 	<string>NOT42</string>
 	<key>CFBundleExecutable</key>
 	<string>NOT42</string>
+	<key>CFBundleIconFile</key>
+	<string>AppIcon</string>
 	<key>CFBundleIdentifier</key>
 	<string>com.sfzorin.not42</string>
 	<key>CFBundleName</key>
