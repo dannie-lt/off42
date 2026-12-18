@@ -83,6 +83,33 @@ struct MailAccount: Codable, Equatable {
     var smtpPort: UInt16
     var username: String
 
+    static func autoDetect(email rawEmail: String) -> (provider: String, imapHost: String, imapPort: UInt16, smtpHost: String, smtpPort: UInt16, helpURL: String?) {
+        let domain = rawEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased().split(separator: "@").last.map(String.init) ?? ""
+        switch domain {
+        case "gmail.com", "googlemail.com":
+            return ("Gmail", "imap.gmail.com", 993, "smtp.gmail.com", 465, "https://myaccount.google.com/apppasswords")
+        case "icloud.com", "me.com", "mac.com":
+            return ("iCloud", "imap.mail.me.com", 993, "smtp.mail.me.com", 587, "https://appleid.apple.com/account/manage")
+        case "outlook.com", "hotmail.com", "live.com", "msn.com":
+            return ("Outlook", "outlook.office365.com", 993, "smtp.office365.com", 587, "https://account.live.com/proofs/manage/additional")
+        case "yandex.ru", "yandex.com", "ya.ru":
+            return ("Yandex", "imap.yandex.ru", 993, "smtp.yandex.ru", 465, "https://id.yandex.ru/security/app-passwords")
+        case "mail.ru", "inbox.ru", "list.ru", "bk.ru":
+            return ("Mail.ru", "imap.mail.ru", 993, "smtp.mail.ru", 465, "https://account.mail.ru/user/2-step-auth/passwords/")
+        case "rambler.ru":
+            return ("Rambler", "imap.rambler.ru", 993, "smtp.rambler.ru", 465, nil)
+        case "fastmail.com", "fastmail.fm":
+            return ("Fastmail", "imap.fastmail.com", 993, "smtp.fastmail.com", 465, "https://app.fastmail.com/settings/security/tokens")
+        case "yahoo.com":
+            return ("Yahoo", "imap.mail.yahoo.com", 993, "smtp.mail.yahoo.com", 465, nil)
+        case "zoho.com":
+            return ("Zoho", "imap.zoho.com", 993, "smtp.zoho.com", 465, nil)
+        default:
+            let host = domain.isEmpty ? "example.com" : domain
+            return ("Custom (\(host))", "imap.\(host)", 993, "smtp.\(host)", 465, nil)
+        }
+    }
+
     static func preset(provider: String, email: String, displayName: String) -> MailAccount {
         let (ih, ip, sh, sp): (String, UInt16, String, UInt16)
         switch provider.lowercased() {

@@ -55,5 +55,7 @@
 	<true/>
 	<key>NSHumanReadableCopyright</key>
 	<string>© 2026 UAB DANNIE LT</string>
+	<key>NSContactsUsageDescription</key>
+	<string>EML42 использует контакты для автодополнения получателей писем.</string>
 </dict>
 </plist>

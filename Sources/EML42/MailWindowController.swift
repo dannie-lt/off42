@@ -287,7 +287,19 @@ struct MailRootView: View {
     private func readingPane(_ msg: MailMessage) -> some View {
         VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 8) {
-                Text(msg.subject).font(.system(size: 20, weight: .bold))
+                HStack(alignment: .top) {
+                    Text(msg.subject).font(.system(size: 20, weight: .bold))
+                    Spacer()
+                    Button {
+                        let slug = msg.senderDisplayName.lowercased().filter { $0.isLetter || $0.isNumber }
+                        let room = slug.isEmpty ? "mail-call" : "call-\(slug)"
+                        if let u = URL(string: "com42://join/\(room)") { NSWorkspace.shared.open(u) }
+                    } label: {
+                        Label("Позвонить в COM42", systemImage: "video.fill")
+                            .font(.caption.weight(.semibold))
+                    }
+                    .buttonStyle(.borderedProminent).tint(.indigo)
+                }
                 HStack {
                     Text("От: \(msg.from)").font(.subheadline).foregroundStyle(.secondary)
                     Spacer()
@@ -348,36 +360,75 @@ struct MailRootView: View {
 
 private struct AddAccountSheet: View {
     @Environment(\.dismiss) var dismiss
-    @State private var provider = "Gmail"
     @State private var email = ""
     @State private var password = ""
-    @State private var customImap = ""
-    @State private var customSmtp = ""
-    let providers = ["Gmail", "iCloud", "Outlook", "Yandex", "Fastmail", "Custom"]
+    @State private var showAdvanced = false
+    @State private var imapHost = ""
+    @State private var smtpHost = ""
+    @State private var testStatus = ""
+    @State private var isTesting = false
+
+    private var detected: (provider: String, imapHost: String, imapPort: UInt16, smtpHost: String, smtpPort: UInt16, helpURL: String?) {
+        MailAccount.autoDetect(email: email)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("Подключить почту (IMAP / SMTP)").font(.title3.bold())
-            Text("Пароль приложения сохраняется только в системной связке ключей macOS Keychain.").font(.caption).foregroundStyle(.secondary)
-            Form {
-                Picker("Провайдер", selection: $provider) { ForEach(providers, id: \.self) { Text($0) } }
-                TextField("Email", text: $email)
-                SecureField("Пароль приложения", text: $password)
-                if provider == "Custom" {
-                    TextField("IMAP хост", text: $customImap)
-                    TextField("SMTP хост", text: $customSmtp)
+            Text("Быстрое подключение почты").font(.title3.bold())
+            Text("Просто введите email — EML42 сам определит серверы IMAP/SMTP. Пароль хранится в macOS Keychain.")
+                .font(.caption).foregroundStyle(.secondary)
+
+            TextField("Ваш email (например: name@gmail.com или @yandex.ru)", text: $email)
+                .textFieldStyle(.roundedBorder)
+                .onChange(of: email) { _, val in
+                    let d = MailAccount.autoDetect(email: val)
+                    imapHost = d.imapHost
+                    smtpHost = d.smtpHost
+                }
+
+            if email.contains("@") {
+                HStack(spacing: 8) {
+                    Image(systemName: "checkmark.seal.fill").foregroundStyle(.green)
+                    Text("Определён: \(detected.provider) (\(imapHost.isEmpty ? detected.imapHost : imapHost))")
+                        .font(.caption.weight(.medium))
+                    Spacer()
+                    if let help = detected.helpURL, let u = URL(string: help) {
+                        Button("Получить пароль →") { NSWorkspace.shared.open(u) }
+                            .buttonStyle(.link).font(.caption)
+                    }
                 }
             }
-            .formStyle(.grouped)
+
+            SecureField("Пароль или пароль приложения", text: $password)
+                .textFieldStyle(.roundedBorder)
+
+            DisclosureGroup("Настройки серверов (автоматически)", isExpanded: $showAdvanced) {
+                VStack(spacing: 8) {
+                    TextField("IMAP хост", text: $imapHost).textFieldStyle(.roundedBorder)
+                    TextField("SMTP хост", text: $smtpHost).textFieldStyle(.roundedBorder)
+                }
+                .padding(.top, 6)
+            }
+            .font(.caption)
+
+            if !testStatus.isEmpty {
+                Text(testStatus).font(.caption).foregroundStyle(testStatus.hasPrefix("✓") ? .green : .orange)
+            }
+
             HStack {
+                Button(isTesting ? "Проверка…" : "Проверить связь") {
+                    testConnection()
+                }
+                .disabled(email.isEmpty || password.isEmpty || isTesting)
                 Spacer()
                 Button("Отмена") { dismiss() }
                 Button("Подключить") {
                     let e = email.trimmingCharacters(in: .whitespacesAndNewlines)
                     guard !e.isEmpty else { return }
-                    var acc = MailAccount.preset(provider: provider, email: e, displayName: e)
-                    if !customImap.isEmpty { acc.imapHost = customImap }
-                    if !customSmtp.isEmpty { acc.smtpHost = customSmtp }
+                    let d = MailAccount.autoDetect(email: e)
+                    var acc = MailAccount(id: "acc-\(e.lowercased())", displayName: e, email: e, provider: d.provider,
+                                          imapHost: imapHost.isEmpty ? d.imapHost : imapHost, imapPort: d.imapPort,
+                                          smtpHost: smtpHost.isEmpty ? d.smtpHost : smtpHost, smtpPort: d.smtpPort, username: e)
                     MailStore.shared.accounts.removeAll { $0.id == acc.id }
                     MailStore.shared.accounts.append(acc)
                     MailStore.shared.save()
@@ -387,15 +438,36 @@ private struct AddAccountSheet: View {
                     dismiss()
                 }
                 .buttonStyle(.borderedProminent)
+                .disabled(email.trimmingCharacters(in: .whitespaces).isEmpty)
             }
         }
         .padding(22)
-        .frame(width: 440)
+        .frame(width: 460)
+    }
+
+    private func testConnection() {
+        isTesting = true
+        testStatus = "Подключение к IMAP…"
+        let e = email.trimmingCharacters(in: .whitespacesAndNewlines)
+        let d = MailAccount.autoDetect(email: e)
+        let acc = MailAccount(id: "test", displayName: e, email: e, provider: d.provider,
+                              imapHost: imapHost.isEmpty ? d.imapHost : imapHost, imapPort: d.imapPort,
+                              smtpHost: smtpHost.isEmpty ? d.smtpHost : smtpHost, smtpPort: d.smtpPort, username: e)
+        let pwd = password
+        Task {
+            do {
+                _ = try await IMAPSync.syncInbox(account: acc, password: pwd, limit: 1)
+                await MainActor.run { isTesting = false; testStatus = "✓ Подключение успешно! Можно сохранять." }
+            } catch {
+                await MainActor.run { isTesting = false; testStatus = "Ошибка: \(error.localizedDescription)" }
+            }
+        }
     }
 }
 
 private struct ComposeSheet: View {
     @Environment(\.dismiss) var dismiss
+    @ObservedObject private var contactStore = OFF42ContactStore.shared
     let replyTo: MailMessage?
     let forward: Bool
     @State private var to = ""
@@ -406,7 +478,18 @@ private struct ComposeSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(replyTo == nil ? "Новое письмо" : (forward ? "Переслать" : "Ответить")).font(.title3.bold())
-            TextField("Кому", text: $to).textFieldStyle(.roundedBorder)
+            HStack {
+                TextField("Кому", text: $to).textFieldStyle(.roundedBorder)
+                Menu("Контакты") {
+                    ForEach(contactStore.contacts) { c in
+                        Button("\(c.name) <\(c.email)>") { to = c.email.isEmpty ? c.name : c.email }
+                    }
+                    Divider()
+                    Button("Импорт из Контактов macOS…") { contactStore.importFromMacOSContacts() }
+                }
+                .menuStyle(.borderlessButton)
+                .frame(width: 90)
+            }
             TextField("Копия (Cc)", text: $cc).textFieldStyle(.roundedBorder)
             TextField("Тема", text: $subject).textFieldStyle(.roundedBorder)
             TextEditor(text: $bodyText)
