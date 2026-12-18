@@ -310,6 +310,50 @@
   /* Annotation Canvas & Strip */
   #annotateCanvas { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 7; pointer-events: none; }
   #annotateCanvas.drawing { pointer-events: auto; cursor: crosshair; }
+
+  /* Seamless Acoustic Stage (Voice-Only Mode — Silk Wave 1:1 & Spatial 3D Table 3+) */
+  .acoustic-stage {
+    position: absolute; inset: 0; z-index: 5;
+    background:
+      radial-gradient(120% 90% at 50% 10%, rgba(56, 189, 248, 0.11), transparent 58%),
+      radial-gradient(90% 80% at 85% 90%, rgba(16, 185, 129, 0.09), transparent 55%),
+      radial-gradient(80% 70% at 15% 85%, rgba(139, 92, 246, 0.08), transparent 55%),
+      #0B0E14;
+    opacity: 1; transition: opacity .42s var(--ease);
+  }
+  .acoustic-stage.hidden { opacity: 0; pointer-events: none; }
+  #acousticCanvas { width: 100%; height: 100%; display: block; touch-action: none; }
+  .acoustic-hint {
+    position: absolute; bottom: 84px; left: 50%; transform: translateX(-50%);
+    font-size: 11.5px; color: rgba(244, 246, 250, 0.52); pointer-events: none;
+    text-align: center; transition: opacity .3s var(--ease); white-space: nowrap;
+  }
+  .acoustic-hint.hidden, .stage.hud-idle .acoustic-hint { opacity: 0; }
+  .whisper-layer { position: absolute; inset: 0; pointer-events: none; z-index: 12; overflow: hidden; }
+  @keyframes whisperFloat {
+    0% { opacity: 0; transform: translate(-50%, 10px) scale(0.7); }
+    18% { opacity: 1; transform: translate(-50%, -18px) scale(1.15); }
+    100% { opacity: 0; transform: translate(-50%, -130px) scale(0.92); }
+  }
+  .whisper-emoji {
+    position: absolute; font-size: 30px; will-change: transform, opacity;
+    animation: whisperFloat 1.7s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    filter: drop-shadow(0 6px 16px rgba(0,0,0,0.45));
+  }
+  .collapse-pill-btn {
+    display: none; pointer-events: auto; height: 34px; padding: 0 11px; border-radius: 10px;
+    background: var(--glass); backdrop-filter: blur(20px) saturate(1.6); -webkit-backdrop-filter: blur(20px) saturate(1.6);
+    border: 1px solid var(--border); color: var(--text); font-size: 12px; font-weight: 500;
+    cursor: pointer; align-items: center; gap: 6px; transition: background .15s;
+  }
+  .collapse-pill-btn:hover { background: rgba(45, 45, 58, 0.85); }
+  .stage.native-mac .collapse-pill-btn { display: inline-flex; }
+  .ctrl-btn.whisper-btn { width: 34px; font-size: 14px; }
+  .ctrl-btn.ptt-live {
+    background: rgba(56, 189, 248, 0.28) !important;
+    border-color: rgba(56, 189, 248, 0.72) !important;
+    color: #E0F2FE !important;
+  }
   .draw-bar {
     position: absolute; top: 56px; left: 50%; transform: translateX(-50%); z-index: 12;
     display: flex; align-items: center; gap: 8px; padding: 6px 12px; border-radius: 12px;
@@ -504,9 +548,15 @@
         <span>COM42</span>
         <span id="roomPill" class="room-tag">/room</span>
       </div>
-      <div class="top-pill meta-right">
-        <span id="statusText">Ожидание…</span>
-        <span id="timerText">00:00</span>
+      <div style="display:flex;align-items:center;gap:8px;">
+        <button id="collapseCapsuleBtn" class="collapse-pill-btn" title="Свернуть в капсулу поверх чата" onclick="collapseToCapsule()">
+          <svg class="ico-sm" viewBox="0 0 24 24"><polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/><line x1="14" y1="10" x2="21" y2="3"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
+          <span>В капсулу</span>
+        </button>
+        <div class="top-pill meta-right">
+          <span id="statusText">Ожидание…</span>
+          <span id="timerText">00:00</span>
+        </div>
       </div>
     </div>
 
@@ -566,6 +616,13 @@
     <!-- Restore Hidden Self PiP -->
     <button id="pipRestoreBtn" class="pip-restore-btn" onclick="hideSelfPip(false)">Показать себя</button>
 
+    <!-- Seamless Acoustic Stage (auto-shown when nobody is sending video/screen) -->
+    <div id="acousticStage" class="acoustic-stage hidden">
+      <canvas id="acousticCanvas"></canvas>
+      <div id="acousticSpatialHint" class="acoustic-hint hidden">Потяните сферу влево или вправо — голос сместится в стереопанораме</div>
+    </div>
+    <div id="whisperLayer" class="whisper-layer"></div>
+
     <!-- Persistent Subtle Mute Corner Pill (only shown when HUD is hidden AND mic is muted) -->
     <button id="mutedCorner" class="muted-corner" title="Нажмите, чтобы включить микрофон" onclick="toggleMic()">
       <svg class="ico-sm" viewBox="0 0 24 24"><path d="M9 5a3 3 0 0 1 6 0v5M5 11a7 7 0 0 0 11 5.7M12 18v3M3 3l18 18"/></svg>
@@ -606,6 +663,9 @@
           <svg class="ico" viewBox="0 0 24 24"><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4L16.5 3.5z"/></svg>
           <span>Рисовать</span>
         </button>
+        <button class="ctrl-btn whisper-btn desktop-only" title="Тихая реакция: согласен (1)" onclick="sendWhisper('👍')">👍</button>
+        <button class="ctrl-btn whisper-btn desktop-only" title="Тихая реакция: огонь (2)" onclick="sendWhisper('🔥')">🔥</button>
+        <button class="ctrl-btn whisper-btn desktop-only" title="Хочу сказать (3)" onclick="sendWhisper('✋')">✋</button>
         <button id="fsBtn" class="ctrl-btn" title="На весь экран (F)" onclick="toggleFullscreen()">
           <svg class="ico" viewBox="0 0 24 24"><path d="M8 3H5a2 2 0 0 0-2 2v3M21 8V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3M16 21h3a2 2 0 0 0 2-2v-3"/></svg>
           <span>Экран+</span>
@@ -692,8 +752,15 @@ let iceConfig = {
   ]
 };
 let myName = 'Гость';
-let preMicMuted = false, preCamOff = false, micMuted = false, camOff = false;
+const startAudioOnly = params.get('audioOnly') === '1';
+const callingName = params.get('callingName') || '';
+let preMicMuted = false, preCamOff = startAudioOnly, micMuted = false, camOff = startAudioOnly;
+let pttActive = false;
 let localStream = null, screenStream = null, facingMode = 'user';
+if (startAudioOnly) {
+  const preCamBtn = document.getElementById('preCamBtn');
+  if (preCamBtn) preCamBtn.classList.add('off');
+}
 let joined = false, isWaiting = false;
 let pollTimer = null, secTimer = null, elapsed = 0, lastMsgCount = 0;
 let hostPeerId = undefined, waitingRoomEnabled = false;
@@ -759,18 +826,33 @@ document.getElementById('stageCanvas').addEventListener('click', (e) => {
   }
 });
 
-// Keyboard shortcuts (desktop)
+// Keyboard shortcuts (desktop) + Spacebar Push-to-Talk (Рация)
 window.addEventListener('keydown', (e) => {
   if (!joined || isWaiting) return;
   if (['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName)) return;
+  if (e.code === 'Space' && !e.repeat && micMuted) {
+    e.preventDefault();
+    pttActive = true;
+    applyLocalMediaState();
+    return;
+  }
   const k = e.key.toLowerCase();
   if (k === 'm') { toggleMic(); wakeHud(); }
   else if (k === 'v') { toggleCam(); wakeHud(); }
   else if (k === 'f') { toggleFullscreen(); wakeHud(); }
   else if (k === 'c') { openSidePanel('chat'); }
   else if (k === 'p') { openSidePanel('people'); }
+  else if (k === '1') { sendWhisper('👍'); }
+  else if (k === '2') { sendWhisper('🔥'); }
+  else if (k === '3') { sendWhisper('✋'); }
   else if (e.key === 'Escape') {
     if (!document.getElementById('chatPanel').classList.contains('hidden')) closeSidePanel();
+  }
+});
+window.addEventListener('keyup', (e) => {
+  if (e.code === 'Space' && pttActive) {
+    pttActive = false;
+    applyLocalMediaState();
   }
 });
 
@@ -967,7 +1049,15 @@ async function loadIceConfig() {
   } catch (_) {}
 }
 
-async function acquireCamera(facing) {
+async function acquireCamera(facing, audioOnlyMode = false) {
+  if (audioOnlyMode) {
+    try {
+      return await navigator.mediaDevices.getUserMedia({
+        video: false,
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
+      });
+    } catch (_) { return null; }
+  }
   try {
     return await navigator.mediaDevices.getUserMedia({
       video: { facingMode: facing, width: { ideal: 1280 }, height: { ideal: 720 } },
@@ -983,17 +1073,22 @@ async function acquireCamera(facing) {
 }
 
 function applyLocalMediaState() {
+  const effectiveUnmuted = !micMuted || pttActive;
   if (localStream) {
     const at = localStream.getAudioTracks()[0];
-    if (at) at.enabled = !micMuted;
+    if (at) at.enabled = effectiveUnmuted;
     const vt = localStream.getVideoTracks()[0];
     if (vt) vt.enabled = !camOff;
   }
-  document.getElementById('micBtn').classList.toggle('off', micMuted);
+  const mb = document.getElementById('micBtn');
+  mb.classList.toggle('off', micMuted && !pttActive);
+  mb.classList.toggle('ptt-live', pttActive);
   document.getElementById('camBtn').classList.toggle('off', camOff);
-  document.getElementById('localTile').classList.toggle('is-muted', micMuted);
+  document.getElementById('localTile').classList.toggle('is-muted', micMuted && !pttActive);
   document.getElementById('localTile').classList.toggle('cam-off', camOff && !screenStream);
-  document.getElementById('mutedCorner').classList.toggle('active', micMuted);
+  document.getElementById('mutedCorner').classList.toggle('active', micMuted && !pttActive);
+  updateAcousticStageVisibility();
+  postNativeCallState();
 }
 
 async function joinCall() {
@@ -1003,15 +1098,16 @@ async function joinCall() {
   document.getElementById('localLabel').textContent = myName + ' (Вы)';
   document.getElementById('localInitials').textContent = initialsFor(myName);
   document.getElementById('lobby').classList.add('hidden');
-  document.getElementById('statusText').textContent = 'Подключение…';
+  document.getElementById('statusText').textContent = callingName ? ('Зовём ' + callingName + '…') : 'Подключение…';
 
   await loadIceConfig();
-  localStream = await acquireCamera(facingMode);
+  localStream = await acquireCamera(facingMode, camOff);
   if (localStream) {
     const lv = document.getElementById('localVideo');
     lv.srcObject = localStream; lv.play().catch(() => {});
     if (!localStream.getVideoTracks().length) camOff = true;
     if (!localStream.getAudioTracks().length) micMuted = true;
+    attachLocalAnalyser(localStream);
   } else { camOff = true; micMuted = true; }
   applyLocalMediaState();
 
@@ -1143,9 +1239,11 @@ function createPeerEntry(remoteId, remoteName) {
   }
 
   pc.ontrack = (ev) => {
-    if (ev.streams && ev.streams[0]) videoEl.srcObject = ev.streams[0];
-    else if (ev.track) { remoteStream.addTrack(ev.track); videoEl.srcObject = remoteStream; }
+    const stream = (ev.streams && ev.streams[0]) ? ev.streams[0] : remoteStream;
+    if (!ev.streams || !ev.streams[0]) { if (ev.track) remoteStream.addTrack(ev.track); }
+    videoEl.srcObject = stream;
     badgeEl.classList.add('hidden');
+    if (ev.track && ev.track.kind === 'audio') attachRemoteAnalyser(entry, stream);
     videoEl.play().catch(() => {
       videoEl.muted = true; videoEl.play().catch(() => {});
       unmuteBtn.classList.remove('hidden');
@@ -1195,6 +1293,11 @@ async function handleSignal(sig) {
     stopScreenShare();
     const info = JSON.parse(sig.payload || '{}');
     showToast((info.by || 'Организатор') + ' перехватил показ экрана');
+    return;
+  }
+  if (sig.type === 'reaction') {
+    const info = JSON.parse(sig.payload || '{}');
+    if (info.emoji) spawnWhisperEmoji(info.emoji);
     return;
   }
   const entry = createPeerEntry(sig.from, 'Участник');
@@ -1259,12 +1362,69 @@ async function syncPeers(remoteList, waitingList, serverHostId, wrEnabled) {
   if (pbc) pbc.textContent = String(total);
   document.getElementById('localLabel').textContent = myName + (hostPeerId === myPeerId ? ' (Вы • Хозяин)' : ' (Вы)');
   const modeSuffix = hostPeerId === null && total > 1 ? ' • Равные права' : '';
-  document.getElementById('statusText').textContent = total === 1 ? 'Ожидание собеседника…' : `В звонке: ${total}${modeSuffix}`;
+  document.getElementById('statusText').textContent = total === 1
+    ? (callingName ? ('Зовём ' + callingName + '…') : 'Ожидание собеседника…')
+    : (isAcousticMode() ? `В голосе: ${total}${modeSuffix}` : `В звонке: ${total}${modeSuffix}`);
   renderParticipants();
+  updateAcousticStageVisibility();
+  postNativeCallState();
 }
 
-function toggleMic() { micMuted = !micMuted; applyLocalMediaState(); syncMyStatus({ micMuted }); }
-function toggleCam() { camOff = !camOff; applyLocalMediaState(); syncMyStatus({ camOff }); }
+function toggleMic() { micMuted = !micMuted; pttActive = false; applyLocalMediaState(); syncMyStatus({ micMuted }); }
+
+// Seamless 0ms Voice <-> Video toggle (acquires camera on demand & renegotiates without dropping audio!)
+async function toggleCam() {
+  if (camOff) {
+    const existing = localStream?.getVideoTracks().find(t => t.readyState === 'live');
+    if (!existing) {
+      try {
+        const camStream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode, width: { ideal: 1280 }, height: { ideal: 720 } },
+          audio: false
+        });
+        const vTrack = camStream.getVideoTracks()[0];
+        if (!localStream) localStream = new MediaStream();
+        localStream.addTrack(vTrack);
+        const lv = document.getElementById('localVideo');
+        lv.srcObject = localStream; lv.classList.toggle('mirrored', facingMode === 'user');
+        lv.play().catch(() => {});
+        for (const [remoteId, entry] of peers.entries()) {
+          const sender = entry.pc.getSenders().find(s => s.track && s.track.kind === 'video');
+          if (sender) {
+            await sender.replaceTrack(vTrack).catch(() => {});
+          } else {
+            entry.pc.addTrack(vTrack, localStream);
+            try {
+              entry.makingOffer = true;
+              const offer = await entry.pc.createOffer();
+              await entry.pc.setLocalDescription(offer);
+              await sendSignal(remoteId, 'offer', JSON.stringify(entry.pc.localDescription));
+            } catch (_) {} finally { entry.makingOffer = false; }
+          }
+        }
+      } catch (_) {
+        showToast('Нет доступа к камере');
+        return;
+      }
+    }
+    camOff = false;
+  } else {
+    camOff = true;
+    // Stop camera hardware so macOS green LED turns off cleanly in voice mode!
+    if (localStream) {
+      for (const vt of localStream.getVideoTracks()) {
+        vt.stop();
+        localStream.removeTrack(vt);
+      }
+      for (const entry of peers.values()) {
+        const sender = entry.pc.getSenders().find(s => s.track && s.track.kind === 'video');
+        if (sender) sender.replaceTrack(null).catch(() => {});
+      }
+    }
+  }
+  applyLocalMediaState();
+  syncMyStatus({ camOff });
+}
 
 async function switchCamera() {
   if (!localStream) return;
@@ -1485,6 +1645,8 @@ async function executeLeave(endForAll) {
 }
 function finishCleanup(showEnded, title, desc) {
   joined = false; isWaiting = false; clearTimeout(pollTimer); clearInterval(secTimer); clearTimeout(hudTimer); secTimer = null;
+  if (acousticAnimId) { cancelAnimationFrame(acousticAnimId); acousticAnimId = null; }
+  const acEl = document.getElementById('acousticStage'); if (acEl) acEl.classList.add('hidden');
   stageRoot.classList.remove('hud-idle');
   for (const entry of peers.values()) { entry.pc.close(); entry.tileEl.remove(); }
   peers.clear(); latestPeers = []; latestWaiting = [];
@@ -1557,6 +1719,302 @@ window.addEventListener('beforeunload', () => {
   if (joined) navigator.sendBeacon('/api/room/' + encodeURIComponent(room) + '/leave', JSON.stringify({ peerId: myPeerId, endForAll: false }));
 });
 function escapeHtml(s) { return String(s).replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c])); }
+
+// === Seamless Acoustic Stage Engine (Web Audio Analyser + 3D Stereo Panning + Silk Wave) ===
+let audioCtx = null, localAnalyser = null, localAudioData = null;
+let acousticAnimId = null, acousticTime = 0, localEnergy = 0.05;
+const spatialPositions = new Map(); // peerId -> { x, y }
+let draggingPeerId = null;
+const acousticColors = ['#38BDF8', '#A78BFA', '#F59E0B', '#F472B6', '#34D399', '#60A5FA'];
+
+function ensureAudioCtx() {
+  if (!audioCtx) {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (AC) audioCtx = new AC();
+  }
+  if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+  return audioCtx;
+}
+
+function attachLocalAnalyser(stream) {
+  try {
+    if (!stream || !stream.getAudioTracks().length) return;
+    const ac = ensureAudioCtx(); if (!ac) return;
+    const src = ac.createMediaStreamSource(stream);
+    localAnalyser = ac.createAnalyser();
+    localAnalyser.fftSize = 256;
+    src.connect(localAnalyser);
+    localAudioData = new Uint8Array(localAnalyser.frequencyBinCount);
+  } catch (_) {}
+}
+
+function attachRemoteAnalyser(entry, stream) {
+  try {
+    if (!stream || !stream.getAudioTracks().length || entry.analyser) return;
+    const ac = ensureAudioCtx(); if (!ac) return;
+    const src = ac.createMediaStreamSource(stream);
+    const analyser = ac.createAnalyser();
+    analyser.fftSize = 256;
+    entry.analyser = analyser;
+    entry.audioData = new Uint8Array(analyser.frequencyBinCount);
+    if (typeof ac.createStereoPanner === 'function') {
+      const panner = ac.createStereoPanner();
+      panner.pan.value = 0;
+      src.connect(analyser);
+      analyser.connect(panner);
+      panner.connect(ac.destination);
+      entry.panNode = panner;
+      entry.videoEl.muted = true;
+    } else {
+      src.connect(analyser);
+    }
+  } catch (_) {}
+}
+
+function measureEnergy(analyser, buf) {
+  if (!analyser || !buf) return 0.05;
+  analyser.getByteTimeDomainData(buf);
+  let sum = 0;
+  for (let i = 0; i < buf.length; i++) {
+    const v = (buf[i] - 128) / 128;
+    sum += v * v;
+  }
+  const rms = Math.sqrt(sum / buf.length);
+  return Math.max(0.05, Math.min(1, rms * 5.2));
+}
+
+function isAcousticMode() {
+  if (!joined || isWaiting) return false;
+  if (screenStream || !camOff) return false;
+  for (const p of latestPeers) {
+    if (p.peerId !== myPeerId && (!p.camOff || p.sharingScreen)) return false;
+  }
+  return true;
+}
+
+function updateAcousticStageVisibility() {
+  const show = isAcousticMode();
+  const el = document.getElementById('acousticStage');
+  if (!el) return;
+  el.classList.toggle('hidden', !show);
+  const hint = document.getElementById('acousticSpatialHint');
+  if (hint) hint.classList.toggle('hidden', !(show && peers.size >= 2));
+  if (show && !acousticAnimId) startAcousticLoop();
+  if (!show && acousticAnimId) { cancelAnimationFrame(acousticAnimId); acousticAnimId = null; }
+}
+
+function resizeAcousticCanvas() {
+  const c = document.getElementById('acousticCanvas');
+  if (!c) return;
+  const r = stageRoot.getBoundingClientRect();
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  c.width = Math.max(1, Math.floor(r.width * dpr));
+  c.height = Math.max(1, Math.floor(r.height * dpr));
+  c.getContext('2d').setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+window.addEventListener('resize', resizeAcousticCanvas);
+
+function drawAcousticOrb(cctx, x, y, baseR, energy, color, initials, label, sublabel) {
+  for (let r = 3; r >= 1; r--) {
+    const rad = baseR + r * (13 + energy * 28) + Math.sin(acousticTime * 2.4 + r) * 3;
+    cctx.beginPath(); cctx.arc(x, y, rad, 0, Math.PI * 2);
+    cctx.strokeStyle = color + (r === 1 ? '48' : r === 2 ? '28' : '14');
+    cctx.lineWidth = r === 1 ? 1.8 : 1.1; cctx.stroke();
+  }
+  const glow = cctx.createRadialGradient(x, y, baseR * 0.35, x, y, baseR + 50 + energy * 45);
+  glow.addColorStop(0, color + '44'); glow.addColorStop(1, color + '00');
+  cctx.fillStyle = glow;
+  cctx.beginPath(); cctx.arc(x, y, baseR + 50 + energy * 45, 0, Math.PI * 2); cctx.fill();
+
+  const cg = cctx.createRadialGradient(x - baseR * 0.3, y - baseR * 0.3, 4, x, y, baseR);
+  cg.addColorStop(0, color); cg.addColorStop(1, '#111827');
+  cctx.beginPath(); cctx.arc(x, y, baseR + energy * 4, 0, Math.PI * 2);
+  cctx.fillStyle = cg; cctx.fill();
+  cctx.lineWidth = 1.5; cctx.strokeStyle = 'rgba(255,255,255,0.28)'; cctx.stroke();
+
+  cctx.fillStyle = '#FFFFFF';
+  cctx.font = '600 15px -apple-system, BlinkMacSystemFont, sans-serif';
+  cctx.textAlign = 'center'; cctx.textBaseline = 'middle';
+  cctx.fillText(initials, x, y);
+
+  cctx.fillStyle = 'rgba(244,246,250,0.92)';
+  cctx.font = '500 13px -apple-system, BlinkMacSystemFont, sans-serif';
+  cctx.fillText(label, x, y + baseR + 24);
+  if (sublabel) {
+    cctx.fillStyle = 'rgba(244,246,250,0.52)';
+    cctx.font = '400 11.5px -apple-system, BlinkMacSystemFont, sans-serif';
+    cctx.fillText(sublabel, x, y + baseR + 40);
+  }
+}
+
+function startAcousticLoop() {
+  resizeAcousticCanvas();
+  const c = document.getElementById('acousticCanvas');
+  const cctx = c.getContext('2d');
+  function frame() {
+    if (!isAcousticMode()) { acousticAnimId = null; return; }
+    acousticTime += 0.016;
+    const w = stageRoot.clientWidth, h = stageRoot.clientHeight;
+    cctx.clearRect(0, 0, w, h);
+
+    const rawMe = (!micMuted || pttActive) ? measureEnergy(localAnalyser, localAudioData) : 0.04;
+    localEnergy = localEnergy * 0.72 + rawMe * 0.28;
+    const remoteEntries = Array.from(peers.entries());
+
+    if (remoteEntries.length <= 1) {
+      const cy = h * 0.49;
+      const leftX = w * 0.27, rightX = w * 0.73;
+      const hasRemote = remoteEntries.length === 1;
+      const peerEntry = hasRemote ? remoteEntries[0][1] : null;
+      const peerName = hasRemote ? peerEntry.name : (callingName || 'Ожидание собеседника');
+      let peerE = 0.06;
+      if (peerEntry) {
+        const rawP = measureEnergy(peerEntry.analyser, peerEntry.audioData);
+        peerEntry.energy = (peerEntry.energy || 0.06) * 0.72 + rawP * 0.28;
+        peerE = peerEntry.energy;
+      } else {
+        peerE = 0.14 + 0.10 * Math.sin(acousticTime * 2.6);
+      }
+
+      for (let s = 0; s < 4; s++) {
+        cctx.beginPath();
+        const steps = 84;
+        for (let i = 0; i <= steps; i++) {
+          const u = i / steps;
+          const x = leftX + (rightX - leftX) * u;
+          const env = Math.sin(u * Math.PI);
+          const localE = peerE * (1 - u) + localEnergy * u;
+          const wave1 = Math.sin(u * Math.PI * (3 + s) - acousticTime * (3.1 + s * 0.7)) * (6 + localE * 46);
+          const wave2 = Math.cos(u * Math.PI * 7 + acousticTime * 5.0) * (localE * 14);
+          const y = cy + (wave1 + wave2) * env * (1 - s * 0.16);
+          if (i === 0) cctx.moveTo(x, y); else cctx.lineTo(x, y);
+        }
+        const grad = cctx.createLinearGradient(leftX, cy, rightX, cy);
+        grad.addColorStop(0, `rgba(56, 189, 248, ${0.72 - s * 0.14})`);
+        grad.addColorStop(0.5, `rgba(167, 139, 250, ${0.55 - s * 0.1})`);
+        grad.addColorStop(1, `rgba(52, 211, 153, ${0.72 - s * 0.14})`);
+        cctx.strokeStyle = grad; cctx.lineWidth = s === 0 ? 2.4 : 1.3; cctx.stroke();
+      }
+
+      drawAcousticOrb(cctx, leftX, cy, 36, peerE, '#38BDF8', initialsFor(peerName), peerName,
+        hasRemote ? (peerE > 0.16 ? 'говорит…' : 'в эфире') : (callingName ? 'вызов…' : 'подключите по ссылке'));
+      drawAcousticOrb(cctx, rightX, cy, 36, localEnergy, '#34D399', initialsFor(myName), myName + ' (Вы)',
+        pttActive ? 'рация (Space)' : (micMuted ? 'выкл · держи Space' : (localEnergy > 0.16 ? 'говорите…' : 'в эфире')));
+    } else {
+      const cx = w * 0.5, cy = h * 0.49;
+      const rx = Math.min(w * 0.34, 280), ry = Math.min(h * 0.28, 150);
+      cctx.beginPath(); cctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+      cctx.fillStyle = 'rgba(255,255,255,0.03)'; cctx.fill();
+      cctx.strokeStyle = 'rgba(255,255,255,0.09)'; cctx.lineWidth = 1.2; cctx.stroke();
+
+      const all = [{ id: myPeerId, name: myName + ' (Вы)', isMe: true, entry: null }]
+        .concat(remoteEntries.map(([id, entry]) => ({ id, name: entry.name, isMe: false, entry })));
+
+      all.forEach((item, idx) => {
+        if (!spatialPositions.has(item.id)) {
+          const ang = (idx / all.length) * Math.PI * 2 - Math.PI / 2;
+          spatialPositions.set(item.id, { x: 0.5 + Math.cos(ang) * 0.28, y: 0.49 + Math.sin(ang) * 0.24 });
+        }
+        const pos = spatialPositions.get(item.id);
+        const nx = pos.x * w, ny = pos.y * h;
+        const col = item.isMe ? '#34D399' : acousticColors[idx % acousticColors.length];
+        let e = localEnergy;
+        if (!item.isMe && item.entry) {
+          const rawP = measureEnergy(item.entry.analyser, item.entry.audioData);
+          item.entry.energy = (item.entry.energy || 0.06) * 0.72 + rawP * 0.28;
+          e = item.entry.energy;
+          if (item.entry.panNode) {
+            const pan = Math.max(-1, Math.min(1, (pos.x - 0.5) * 2.4));
+            item.entry.panNode.pan.value = pan;
+          }
+        }
+        if (e > 0.16) {
+          const g = cctx.createLinearGradient(nx, ny, cx, cy);
+          g.addColorStop(0, col + '66'); g.addColorStop(1, col + '00');
+          cctx.beginPath(); cctx.moveTo(nx, ny); cctx.lineTo(cx, cy);
+          cctx.strokeStyle = g; cctx.lineWidth = 2 + e * 3; cctx.stroke();
+        }
+        const panPct = Math.round((pos.x - 0.5) * 200);
+        const sub = item.isMe ? (micMuted && !pttActive ? 'выкл' : 'в эфире')
+          : (Math.abs(panPct) < 8 ? 'Центр' : (panPct < 0 ? `L ${Math.abs(panPct)}%` : `R ${panPct}%`));
+        drawAcousticOrb(cctx, nx, ny, 28, e, col, initialsFor(item.name), item.name, sub);
+      });
+    }
+    acousticAnimId = requestAnimationFrame(frame);
+  }
+  acousticAnimId = requestAnimationFrame(frame);
+}
+
+(() => {
+  const c = document.getElementById('acousticCanvas');
+  if (!c) return;
+  c.addEventListener('pointerdown', (e) => {
+    if (peers.size < 2) return;
+    const r = c.getBoundingClientRect();
+    const px = e.clientX - r.left, py = e.clientY - r.top;
+    for (const [id, pos] of spatialPositions.entries()) {
+      if (Math.hypot(px - pos.x * r.width, py - pos.y * r.height) < 42) {
+        draggingPeerId = id; c.setPointerCapture(e.pointerId); break;
+      }
+    }
+  });
+  c.addEventListener('pointermove', (e) => {
+    if (!draggingPeerId) return;
+    const r = c.getBoundingClientRect();
+    spatialPositions.set(draggingPeerId, {
+      x: Math.max(0.12, Math.min(0.88, (e.clientX - r.left) / r.width)),
+      y: Math.max(0.18, Math.min(0.76, (e.clientY - r.top) / r.height))
+    });
+  });
+  c.addEventListener('pointerup', () => { draggingPeerId = null; });
+})();
+
+function spawnWhisperEmoji(emoji) {
+  const layer = document.getElementById('whisperLayer');
+  if (!layer) return;
+  const el = document.createElement('div');
+  el.className = 'whisper-emoji';
+  el.textContent = emoji;
+  el.style.left = (35 + Math.random() * 30) + '%';
+  el.style.bottom = '88px';
+  layer.appendChild(el);
+  setTimeout(() => el.remove(), 1750);
+}
+
+function sendWhisper(emoji) {
+  spawnWhisperEmoji(emoji);
+  for (const remoteId of peers.keys()) {
+    sendSignal(remoteId, 'reaction', JSON.stringify({ emoji }));
+  }
+}
+
+function collapseToCapsule() {
+  try {
+    window.webkit?.messageHandlers?.com42?.postMessage({
+      type: 'collapse_capsule',
+      muted: micMuted,
+      camOff,
+      acoustic: isAcousticMode(),
+      peers: latestPeers.length
+    });
+  } catch (_) {}
+}
+
+function postNativeCallState() {
+  try {
+    window.webkit?.messageHandlers?.com42?.postMessage({
+      type: 'call_state',
+      muted: micMuted && !pttActive,
+      camOff,
+      acoustic: isAcousticMode(),
+      peers: latestPeers.length
+    });
+  } catch (_) {}
+}
+
+window.com42ToggleMic = () => { toggleMic(); };
+window.com42ToggleCam = () => { toggleCam(); };
+window.com42Leave = () => { executeLeave(peers.size === 0); };
 
 if (params.get('autojoin') === '1') {
   stageRoot.classList.add('native-mac');

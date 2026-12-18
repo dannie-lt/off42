@@ -21,6 +21,14 @@ final class ComAppState: ObservableObject {
     @Published var messages: [ComChatMessage] = []
     @Published var activeCounts: [String: Int] = [:]
     @Published var inCallRoomSlug: String? = nil
+    @Published var inCallAudioOnly: Bool = false
+    @Published var inCallCallingName: String? = nil
+    @Published var isCallCollapsed: Bool = false
+    @Published var callMicMuted: Bool = false
+    @Published var callIsAcoustic: Bool = true
+    @Published var callPeerCount: Int = 1
+    @Published var incomingCall: ComIncomingCall? = nil
+    @Published var onlineUserIds: Set<String> = []
     @Published var showNewRoomSheet = false
     @Published var showJoinLinkSheet = false
     @Published var showProfileSheet = false
@@ -39,6 +47,11 @@ final class ComAppState: ObservableObject {
 
     private var chatSyncTimer: Timer?
     private var directoryTimer: Timer?
+    private var presenceTimer: Timer?
+    private var outgoingRingTimer: Timer?
+    var activeOutgoingCallId: String? = nil
+    var activeOutgoingTargetId: String? = nil
+    weak var activeCallWebView: WKWebView? = nil
 
     init() {
         syncFromStore()
@@ -65,8 +78,169 @@ final class ComAppState: ObservableObject {
             ComRelayClient.shared.sendHeartbeat()
             ComRelayClient.shared.matchContacts()
         }
+        presenceTimer = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: true) { [weak self] _ in
+            self?.pollPresenceAndCalls()
+        }
         ComRelayClient.shared.sendHeartbeat()
         ComRelayClient.shared.matchContacts()
+        refreshOnlinePresence()
+    }
+
+    private var presenceTick = 0
+    private func pollPresenceAndCalls() {
+        guard !ComStore.shared.config.myUserId.isEmpty else { return }
+        presenceTick += 1
+        if presenceTick % 5 == 0 { refreshOnlinePresence() }
+        ComRelayClient.shared.pollCallEvents(inCallRoom: inCallRoomSlug) { [weak self] events in
+            guard let self else { return }
+            var foundRing: ComIncomingCall? = nil
+            for ev in events {
+                let type = (ev["type"] as? String) ?? ""
+                let cid = (ev["id"] as? String) ?? ""
+                let slug = (ev["roomSlug"] as? String) ?? ""
+                if type == "call_ring" {
+                    let fromId = (ev["fromUserId"] as? String) ?? ""
+                    let fromName = (ev["fromName"] as? String) ?? "Собеседник"
+                    let audioOnly = (ev["audioOnly"] as? Bool) ?? true
+                    if self.inCallRoomSlug == slug { continue }
+                    foundRing = ComIncomingCall(id: cid, fromUserId: fromId, fromName: fromName, roomSlug: slug, audioOnly: audioOnly)
+                } else if type == "call_decline" {
+                    if self.activeOutgoingCallId == cid {
+                        let qt = (ev["quickText"] as? String) ?? ""
+                        self.showToast(qt.isEmpty ? "Собеседник отклонил вызов" : "Ответ: \(qt)")
+                        self.endActiveCall(sendCancel: false)
+                    }
+                } else if type == "call_accept" {
+                    if self.activeOutgoingCallId == cid {
+                        self.outgoingRingTimer?.invalidate()
+                        self.activeOutgoingCallId = nil
+                    }
+                } else if type == "call_cancel" {
+                    if self.incomingCall?.id == cid {
+                        self.incomingCall = nil
+                    }
+                }
+            }
+            if let ring = foundRing {
+                if self.incomingCall?.id != ring.id {
+                    self.incomingCall = ring
+                    NSSound(named: "Glass")?.play()
+                    NSApp.requestUserAttention(.informationalRequest)
+                }
+            } else if self.incomingCall != nil {
+                if Date().timeIntervalSince(self.incomingCall!.receivedAt) > 38 {
+                    self.incomingCall = nil
+                }
+            }
+        }
+    }
+
+    func refreshOnlinePresence() {
+        var ids = ComStore.shared.rooms.compactMap(\.peerUserId)
+        ids.append(contentsOf: OFF42ContactStore.shared.contacts.compactMap(\.registeredUserId))
+        ComRelayClient.shared.fetchPresence(userIds: ids) { [weak self] map in
+            guard let self else { return }
+            self.onlineUserIds = Set(map.filter { $0.value }.keys)
+        }
+    }
+
+    func isPeerOnline(_ userId: String?) -> Bool {
+        guard let uid = userId, !uid.isEmpty else { return false }
+        return onlineUserIds.contains(uid)
+    }
+
+    func startCall(in room: ComRoom, audioOnly: Bool) {
+        selectedRoomId = room.id
+        inCallAudioOnly = audioOnly
+        inCallCallingName = (room.kind == .direct) ? room.title : nil
+        isCallCollapsed = false
+        callIsAcoustic = audioOnly
+        callMicMuted = false
+        inCallRoomSlug = room.slug
+        ComRelayClient.shared.setInCall(roomSlug: room.slug)
+
+        if room.kind == .direct {
+            let token = room.hostToken ?? UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
+            ComStore.shared.registerRoomOnRelay(slug: room.slug, hostToken: token, waitingRoom: false)
+        }
+        if let peerUid = room.peerUserId, !peerUid.isEmpty {
+            ComRelayClient.shared.sendCallInvite(toUserId: peerUid, roomSlug: room.slug, audioOnly: audioOnly) { [weak self] callId, online, busy in
+                guard let self else { return }
+                self.activeOutgoingCallId = callId
+                self.activeOutgoingTargetId = peerUid
+                if busy {
+                    self.showToast("\(room.title) сейчас в другом звонке")
+                } else if !online {
+                    self.showToast("\(room.title) не в сети — отправили приглашение в чат")
+                    let kindLabel = audioOnly ? "Голосовой звонок" : "Видеозвонок"
+                    let link = ComStore.shared.inviteLink(for: room)
+                    let m = ComStore.shared.addMessage(roomSlug: room.slug, sender: ComStore.shared.config.displayName, body: "📞 \(kindLabel): \(link)")
+                    ComRelayClient.shared.sendMessage(room: room, messageId: m.id, body: m.body)
+                } else {
+                    NSSound(named: "Tink")?.play()
+                    self.outgoingRingTimer?.invalidate()
+                    self.outgoingRingTimer = Timer.scheduledTimer(withTimeInterval: 35.0, repeats: false) { [weak self] _ in
+                        guard let self, self.activeOutgoingCallId == callId, self.callPeerCount <= 1 else { return }
+                        self.showToast("\(room.title) не отвечает")
+                        let m = ComStore.shared.addMessage(roomSlug: room.slug, sender: "COM42", body: "Пропущенный \(audioOnly ? "голосовой" : "видео")звонок", isSystem: true)
+                        ComRelayClient.shared.sendMessage(room: room, messageId: m.id, body: m.body)
+                        self.endActiveCall(sendCancel: true)
+                    }
+                }
+            }
+        }
+    }
+
+    func acceptIncomingCall(withVideo: Bool) {
+        guard let call = incomingCall else { return }
+        incomingCall = nil
+        ComRelayClient.shared.respondToCall(callId: call.id, toUserId: call.fromUserId, roomSlug: call.roomSlug, action: "accept")
+        let room = ComStore.shared.ensureRoom(slug: call.roomSlug, title: call.fromName, kind: .direct, asHost: false)
+        selectedRoomId = room.id
+        inCallAudioOnly = !withVideo
+        inCallCallingName = nil
+        isCallCollapsed = false
+        callIsAcoustic = !withVideo
+        callMicMuted = false
+        inCallRoomSlug = room.slug
+        ComRelayClient.shared.setInCall(roomSlug: room.slug)
+    }
+
+    func declineIncomingCall(quickText: String? = nil) {
+        guard let call = incomingCall else { return }
+        incomingCall = nil
+        ComRelayClient.shared.respondToCall(callId: call.id, toUserId: call.fromUserId, roomSlug: call.roomSlug, action: "decline", quickText: quickText)
+        if let qt = quickText, !qt.isEmpty {
+            let room = ComStore.shared.ensureRoom(slug: call.roomSlug, title: call.fromName, kind: .direct, asHost: false)
+            let m = ComStore.shared.addMessage(roomSlug: room.slug, sender: ComStore.shared.config.displayName, body: qt)
+            ComRelayClient.shared.sendMessage(room: room, messageId: m.id, body: qt)
+        }
+    }
+
+    func endActiveCall(sendCancel: Bool = true) {
+        outgoingRingTimer?.invalidate()
+        outgoingRingTimer = nil
+        if sendCancel, let cid = activeOutgoingCallId, let tid = activeOutgoingTargetId, let slug = inCallRoomSlug {
+            ComRelayClient.shared.respondToCall(callId: cid, toUserId: tid, roomSlug: slug, action: "cancel")
+        }
+        activeOutgoingCallId = nil
+        activeOutgoingTargetId = nil
+        inCallRoomSlug = nil
+        inCallCallingName = nil
+        isCallCollapsed = false
+        activeCallWebView = nil
+        ComRelayClient.shared.setInCall(roomSlug: nil)
+    }
+
+    func toggleCallMicFromCapsule() {
+        activeCallWebView?.evaluateJavaScript("window.com42ToggleMic && window.com42ToggleMic()")
+    }
+
+    func leaveCallFromCapsule() {
+        activeCallWebView?.evaluateJavaScript("window.com42Leave && window.com42Leave()")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
+            self?.endActiveCall(sendCancel: true)
+        }
     }
 
     func syncFromStore() {
@@ -122,12 +296,12 @@ final class ComAppState: ObservableObject {
         selectedRoomId = r.id
     }
 
-    func openChat(with contact: OFF42Contact, startCall: Bool = false) {
+    func openChat(with contact: OFF42Contact, startCall: Bool = false, audioOnly: Bool = false) {
         let r = ComStore.shared.openDirectChat(with: contact)
         sidebarTab = .chats
         selectedRoomId = r.id
         if startCall {
-            inCallRoomSlug = r.slug
+            self.startCall(in: r, audioOnly: audioOnly)
         }
     }
 
@@ -161,15 +335,31 @@ final class ComAppState: ObservableObject {
 struct CallWebView: NSViewRepresentable {
     let url: URL
     var onCallEnded: (() -> Void)? = nil
+    var onCollapseCapsule: (() -> Void)? = nil
+    var onCallState: ((Bool, Bool, Int) -> Void)? = nil
 
     final class Coordinator: NSObject, WKUIDelegate, WKScriptMessageHandler {
         var onCallEnded: (() -> Void)?
+        var onCollapseCapsule: (() -> Void)?
+        var onCallState: ((Bool, Bool, Int) -> Void)?
+        var loadedURL: URL?
+
         func webView(_ webView: WKWebView, requestMediaCapturePermissionFor origin: WKSecurityOrigin, initiatedByFrame frame: WKFrameInfo, type: WKMediaCaptureType, decisionHandler: @escaping (WKPermissionDecision) -> Void) {
             decisionHandler(.grant)
         }
         func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
-            if let dict = message.body as? [String: Any], (dict["type"] as? String) == "call_ended" {
-                DispatchQueue.main.async { self.onCallEnded?() }
+            guard let dict = message.body as? [String: Any], let type = dict["type"] as? String else { return }
+            DispatchQueue.main.async {
+                if type == "call_ended" {
+                    self.onCallEnded?()
+                } else if type == "collapse_capsule" {
+                    self.onCollapseCapsule?()
+                } else if type == "call_state" {
+                    let muted = (dict["muted"] as? Bool) ?? false
+                    let acoustic = (dict["acoustic"] as? Bool) ?? true
+                    let peers = (dict["peers"] as? Int) ?? 1
+                    self.onCallState?(muted, acoustic, peers)
+                }
             }
         }
     }
@@ -177,6 +367,8 @@ struct CallWebView: NSViewRepresentable {
     func makeCoordinator() -> Coordinator {
         let c = Coordinator()
         c.onCallEnded = onCallEnded
+        c.onCollapseCapsule = onCollapseCapsule
+        c.onCallState = onCallState
         return c
     }
 
@@ -186,13 +378,19 @@ struct CallWebView: NSViewRepresentable {
         cfg.userContentController.add(context.coordinator, name: "com42")
         let wv = WKWebView(frame: .zero, configuration: cfg)
         wv.uiDelegate = context.coordinator
+        context.coordinator.loadedURL = url
+        ComAppState.shared.activeCallWebView = wv
         wv.load(URLRequest(url: url))
         return wv
     }
 
     func updateNSView(_ nsView: WKWebView, context: Context) {
         context.coordinator.onCallEnded = onCallEnded
-        if nsView.url != url {
+        context.coordinator.onCollapseCapsule = onCollapseCapsule
+        context.coordinator.onCallState = onCallState
+        ComAppState.shared.activeCallWebView = nsView
+        if context.coordinator.loadedURL != url {
+            context.coordinator.loadedURL = url
             nsView.load(URLRequest(url: url))
         }
     }
@@ -312,46 +510,89 @@ struct ComRootView: View {
                     .shadow(color: .black.opacity(0.12), radius: 16, y: 4)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if let slug = state.inCallRoomSlug,
-               let room = state.rooms.first(where: { $0.slug == slug }),
-               let url = ComStore.shared.embedCallURL(for: room) {
-                // Pure 100% Full-Window Cinema Call — zero sidebar, zero duplicate white header!
-                CallWebView(url: url, onCallEnded: {
-                    state.inCallRoomSlug = nil
-                })
-                .ignoresSafeArea()
             } else {
-                NavigationSplitView {
-                    sidebarView
-                        .navigationSplitViewColumnWidth(min: 250, ideal: 280, max: 340)
-                } detail: {
-                    if let room = state.selectedRoom {
-                        chatDetailView(room)
-                    } else {
-                        welcomeView
+                ZStack(alignment: .top) {
+                    if state.inCallRoomSlug == nil || state.isCallCollapsed {
+                        NavigationSplitView {
+                            sidebarView
+                                .navigationSplitViewColumnWidth(min: 250, ideal: 280, max: 340)
+                        } detail: {
+                            if let room = state.selectedRoom {
+                                chatDetailView(room)
+                            } else {
+                                welcomeView
+                            }
+                        }
+                        .toolbar {
+                            ToolbarItemGroup(placement: .primaryAction) {
+                                Button {
+                                    let r = ComStore.shared.createQuickMeeting()
+                                    state.startCall(in: r, audioOnly: true)
+                                    state.copyInvite(for: r)
+                                } label: {
+                                    Label("Голосовой звонок", systemImage: "waveform")
+                                }
+                                .disabled(!accountStore.account.callsAllowed)
+                                .help(accountStore.account.callsAllowed ? "Создать голосовой звонок по ссылке" : "Сервис звонков недоступен в вашей локации")
+
+                                Button {
+                                    let r = ComStore.shared.createQuickMeeting()
+                                    state.startCall(in: r, audioOnly: false)
+                                    state.copyInvite(for: r)
+                                } label: {
+                                    Label("Видеозвонок", systemImage: "video.badge.plus")
+                                }
+                                .disabled(!accountStore.account.callsAllowed)
+                                .help(accountStore.account.callsAllowed ? "Создать звонок по ссылке" : "Сервис звонков недоступен в вашей локации")
+
+                                Button { state.showJoinLinkSheet = true } label: {
+                                    Label("Войти по ссылке", systemImage: "link")
+                                }
+                                .disabled(!accountStore.account.callsAllowed)
+                                .help(accountStore.account.callsAllowed ? "Войти по ссылке-приглашению" : "Сервис звонков недоступен в вашей локации")
+
+                                Button { state.showAddContactSheet = true } label: {
+                                    Label("Новый контакт", systemImage: "person.badge.plus")
+                                }
+                                .help("Найти или добавить контакт")
+                            }
+                        }
                     }
-                }
-                .toolbar {
-                    ToolbarItemGroup(placement: .primaryAction) {
-                        Button {
-                            let r = ComStore.shared.createQuickMeeting()
-                            state.selectedRoomId = r.id
-                            state.inCallRoomSlug = r.slug
-                            state.copyInvite(for: r)
-                        } label: {
-                            Label("Быстрый звонок", systemImage: "video.badge.plus")
-                        }
-                        .help("Создать звонок по ссылке")
 
-                        Button { state.showJoinLinkSheet = true } label: {
-                            Label("Войти по ссылке", systemImage: "link")
-                        }
-                        .help("Войти по ссылке-приглашению")
+                    // Keep CallWebView alive when collapsed so WebRTC audio NEVER drops!
+                    if let slug = state.inCallRoomSlug,
+                       let room = state.rooms.first(where: { $0.slug == slug }),
+                       let url = ComStore.shared.embedCallURL(for: room, audioOnly: state.inCallAudioOnly, callingName: state.inCallCallingName) {
+                        CallWebView(
+                            url: url,
+                            onCallEnded: { state.endActiveCall(sendCancel: true) },
+                            onCollapseCapsule: { withAnimation(.spring(duration: 0.28)) { state.isCallCollapsed = true } },
+                            onCallState: { muted, acoustic, peers in
+                                state.callMicMuted = muted
+                                state.callIsAcoustic = acoustic
+                                state.callPeerCount = peers
+                                if peers > 1 { state.activeOutgoingCallId = nil }
+                            }
+                        )
+                        .ignoresSafeArea()
+                        .frame(maxWidth: state.isCallCollapsed ? 1 : .infinity, maxHeight: state.isCallCollapsed ? 1 : .infinity)
+                        .opacity(state.isCallCollapsed ? 0.001 : 1)
+                        .allowsHitTesting(!state.isCallCollapsed)
 
-                        Button { state.showAddContactSheet = true } label: {
-                            Label("Новый контакт", systemImage: "person.badge.plus")
+                        if state.isCallCollapsed {
+                            floatingCallCapsule(room: room)
+                                .padding(.top, 12)
+                                .transition(.move(edge: .top).combined(with: .opacity))
+                                .zIndex(20)
                         }
-                        .help("Найти или добавить контакт")
+                    }
+
+                    // Non-intrusive Frosted Glass Incoming Call Capsule
+                    if let call = state.incomingCall {
+                        incomingCallCapsule(call)
+                            .padding(.top, 12)
+                            .transition(.move(edge: .top).combined(with: .opacity))
+                            .zIndex(30)
                     }
                 }
             }
@@ -547,7 +788,7 @@ struct ComRootView: View {
                     .fill(registered ? accent.opacity(0.18) : Color.secondary.opacity(0.14))
                     .frame(width: 30, height: 30)
                     .overlay(Text(c.displayInitials).font(.system(size: 11, weight: .semibold)).foregroundStyle(registered ? accent : .secondary))
-                if registered && c.isOnline == true {
+                if registered && (c.isOnline == true || state.isPeerOnline(c.registeredUserId)) {
                     Circle().fill(Color.green).frame(width: 8, height: 8)
                         .overlay(Circle().stroke(Color(nsColor: .windowBackgroundColor), lineWidth: 1.5))
                 }
@@ -567,7 +808,13 @@ struct ComRootView: View {
                 .buttonStyle(.borderless)
                 .help("Написать")
 
-                Button { state.openChat(with: c, startCall: true) } label: {
+                Button { state.openChat(with: c, startCall: true, audioOnly: true) } label: {
+                    Image(systemName: "waveform").font(.system(size: 11.5, weight: .semibold)).foregroundStyle(.green)
+                }
+                .buttonStyle(.borderless)
+                .help("Голосовой звонок")
+
+                Button { state.openChat(with: c, startCall: true, audioOnly: false) } label: {
                     Image(systemName: "video.fill").font(.system(size: 11.5)).foregroundStyle(accent)
                 }
                 .buttonStyle(.borderless)
@@ -627,13 +874,20 @@ struct ComRootView: View {
     @ViewBuilder
     private func roomRow(_ room: ComRoom, isLive: Bool) -> some View {
         HStack(spacing: 10) {
-            ZStack {
+            ZStack(alignment: .bottomTrailing) {
                 RoundedRectangle(cornerRadius: 8)
                     .fill(isLive ? Color.green.opacity(0.18) : accent.opacity(0.14))
                     .frame(width: 34, height: 34)
-                Image(systemName: room.kind == .direct ? "person.fill" : (room.kind == .saved ? "bookmark.fill" : "video.fill"))
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(isLive ? Color.green : accent)
+                    .overlay(
+                        Image(systemName: room.kind == .direct ? "person.fill" : (room.kind == .saved ? "bookmark.fill" : "video.fill"))
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(isLive ? Color.green : accent)
+                    )
+                if room.kind == .direct && state.isPeerOnline(room.peerUserId) {
+                    Circle().fill(Color.green).frame(width: 9, height: 9)
+                        .overlay(Circle().stroke(Color(nsColor: .windowBackgroundColor), lineWidth: 1.5))
+                        .offset(x: 2, y: 2)
+                }
             }
             VStack(alignment: .leading, spacing: 2) {
                 HStack {
@@ -672,6 +926,135 @@ struct ComRootView: View {
         }
         .padding(.vertical, 3)
         .onHover { inside in hoveredRoomId = inside ? room.id : nil }
+    }
+
+    // MARK: - Floating Acoustic Capsule (Over Chat) & Incoming Call Glass Capsule
+
+    @ViewBuilder
+    private func floatingCallCapsule(room: ComRoom) -> some View {
+        HStack(spacing: 12) {
+            ZStack {
+                Circle()
+                    .fill(LinearGradient(colors: [.cyan, .green], startPoint: .topLeading, endPoint: .bottomTrailing))
+                    .frame(width: 32, height: 32)
+                Image(systemName: state.callIsAcoustic ? "waveform" : "video.fill")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(.white)
+            }
+            VStack(alignment: .leading, spacing: 1) {
+                Text(room.title)
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .lineLimit(1)
+                Text(state.callMicMuted ? "Микрофон выкл · \(state.callPeerCount) участн." : (state.callIsAcoustic ? "В голосе · \(state.callPeerCount) участн." : "Видеозвонок · \(state.callPeerCount) участн."))
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 8)
+            Button { state.toggleCallMicFromCapsule() } label: {
+                Image(systemName: state.callMicMuted ? "mic.slash.fill" : "mic.fill")
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundStyle(state.callMicMuted ? .red : .primary)
+                    .frame(width: 30, height: 30)
+                    .background(state.callMicMuted ? Color.red.opacity(0.18) : Color.primary.opacity(0.08))
+                    .clipShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .help(state.callMicMuted ? "Включить микрофон" : "Выключить микрофон")
+
+            Button {
+                withAnimation(.spring(duration: 0.28)) { state.isCallCollapsed = false }
+            } label: {
+                Image(systemName: "arrow.up.left.and.arrow.down.right")
+                    .font(.system(size: 12, weight: .semibold))
+                    .frame(width: 30, height: 30)
+                    .background(Color.primary.opacity(0.08))
+                    .clipShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .help("Развернуть сцену звонка")
+
+            Button { state.leaveCallFromCapsule() } label: {
+                Image(systemName: "phone.down.fill")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 30, height: 30)
+                    .background(Color.red)
+                    .clipShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .help("Завершить звонок")
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+        .frame(maxWidth: 420)
+        .background(.ultraThinMaterial)
+        .clipShape(Capsule())
+        .overlay(Capsule().stroke(Color.white.opacity(0.16), lineWidth: 1))
+        .shadow(color: .black.opacity(0.28), radius: 18, y: 8)
+    }
+
+    @ViewBuilder
+    private func incomingCallCapsule(_ call: ComIncomingCall) -> some View {
+        HStack(spacing: 12) {
+            ZStack {
+                Circle()
+                    .fill(LinearGradient(colors: [.cyan, accent], startPoint: .topLeading, endPoint: .bottomTrailing))
+                    .frame(width: 38, height: 38)
+                Image(systemName: call.audioOnly ? "waveform" : "video.fill")
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundStyle(.white)
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(call.fromName)
+                    .font(.system(size: 13.5, weight: .bold))
+                    .lineLimit(1)
+                Text(call.audioOnly ? "Голосовой звонок · COM42" : "Видеозвонок · COM42")
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 10)
+            Button { state.acceptIncomingCall(withVideo: false) } label: {
+                Label("Голосом", systemImage: "waveform")
+                    .font(.system(size: 12, weight: .semibold))
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(.green)
+            .controlSize(.small)
+
+            Button { state.acceptIncomingCall(withVideo: true) } label: {
+                Image(systemName: "video.fill")
+                    .font(.system(size: 12, weight: .semibold))
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(accent)
+            .controlSize(.small)
+            .help("Ответить с видео")
+
+            Button { state.declineIncomingCall(quickText: "Сейчас занят, перезвоню чуть позже") } label: {
+                Text("Занят")
+                    .font(.system(size: 11.5))
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+
+            Button { state.declineIncomingCall(quickText: nil) } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 11.5, weight: .bold))
+                    .foregroundStyle(.white)
+                    .frame(width: 26, height: 26)
+                    .background(Color.red)
+                    .clipShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .help("Отклонить")
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .frame(maxWidth: 520)
+        .background(.ultraThinMaterial)
+        .clipShape(Capsule())
+        .overlay(Capsule().stroke(Color.cyan.opacity(0.45), lineWidth: 1.2))
+        .shadow(color: .black.opacity(0.32), radius: 22, y: 10)
     }
 
     // MARK: - Welcome Empty State
@@ -758,18 +1141,31 @@ struct ComRootView: View {
 
                 if room.kind != .saved {
                     Button { state.copyInvite(for: room) } label: {
-                        Label("Ссылка", systemImage: "doc.on.doc")
+                        Image(systemName: "doc.on.doc")
                     }
                     .buttonStyle(.bordered)
+                    .help("Скопировать ссылку на комнату")
 
                     Button {
-                        state.inCallRoomSlug = room.slug
+                        state.startCall(in: room, audioOnly: true)
                     } label: {
-                        Label(livePeers > 0 ? "Присоединиться" : "Видеозвонок", systemImage: "video.fill")
+                        Label("Голос", systemImage: "waveform")
                             .fontWeight(.semibold)
                     }
                     .buttonStyle(.borderedProminent)
-                    .tint(livePeers > 0 ? .green : accent)
+                    .tint(.green)
+                    .disabled(!accountStore.account.callsAllowed)
+                    .help("Голосовой звонок (камера выключена, можно включить в любой момент)")
+
+                    Button {
+                        state.startCall(in: room, audioOnly: false)
+                    } label: {
+                        Label(livePeers > 0 ? "Войти" : "Видео", systemImage: "video.fill")
+                            .fontWeight(.semibold)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(accent)
+                    .disabled(!accountStore.account.callsAllowed)
                 }
             }
             .padding(.horizontal, 18)

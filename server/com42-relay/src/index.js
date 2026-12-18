@@ -53,6 +53,8 @@ export class UserDirectory extends DurableObject {
     this.userIdByHash = new Map();   // phoneHash or emailHash -> userId
     this.sessions = new Map();       // sessionToken -> userId
     this.pendingCodes = new Map();   // "email:<addr>" -> { code, expiresAt, purpose, userId? }
+    this.pendingEvents = new Map();  // userId -> [CallEvent] (TTL 45s)
+    this.activeCalls = new Map();    // userId -> { roomSlug, updatedAt }
   }
 
   async ensureLoaded() {
@@ -532,10 +534,141 @@ export class UserDirectory extends DurableObject {
     const u = this.usersById.get(userId);
     if (u) {
       u.lastSeen = Date.now();
-      await this.persist();
       return { ok: true };
     }
     return { ok: false };
+  }
+
+  isUserOnline(userId) {
+    const u = this.usersById.get(userId);
+    if (!u) return false;
+    return (Date.now() - (u.lastSeen || 0)) < 45000;
+  }
+
+  pruneCallState() {
+    const now = Date.now();
+    for (const [uid, evs] of this.pendingEvents.entries()) {
+      const fresh = evs.filter(e => (now - (e.createdAt || 0)) < 45000);
+      if (fresh.length) this.pendingEvents.set(uid, fresh);
+      else this.pendingEvents.delete(uid);
+    }
+    for (const [uid, ac] of this.activeCalls.entries()) {
+      if (now - (ac.updatedAt || 0) > 60000) this.activeCalls.delete(uid);
+    }
+  }
+
+  async getPresence(userIds) {
+    await this.ensureLoaded();
+    this.pruneCallState();
+    const out = {};
+    for (const raw of (Array.isArray(userIds) ? userIds.slice(0, 200) : [])) {
+      const uid = String(raw || "").trim();
+      if (!uid) continue;
+      const u = this.usersById.get(uid);
+      out[uid] = {
+        online: this.isUserOnline(uid),
+        lastSeen: u?.lastSeen || 0,
+        inCall: this.activeCalls.has(uid),
+      };
+    }
+    return { ok: true, presence: out };
+  }
+
+  async setInCall({ userId, roomSlug }) {
+    const uid = String(userId || "").trim();
+    if (!uid) return { ok: false };
+    if (roomSlug) this.activeCalls.set(uid, { roomSlug: String(roomSlug).slice(0, 80), updatedAt: Date.now() });
+    else this.activeCalls.delete(uid);
+    return { ok: true };
+  }
+
+  async sendCallInvite({ fromUserId, fromName, toUserId, roomSlug, audioOnly }) {
+    await this.ensureLoaded();
+    this.pruneCallState();
+    const fromId = String(fromUserId || "").trim();
+    const toId = String(toUserId || "").trim();
+    const slug = String(roomSlug || "").trim().slice(0, 80);
+    if (!fromId || !toId || !slug) return { ok: false, status: 400, error: "Некорректные параметры вызова" };
+
+    const targetOnline = this.isUserOnline(toId);
+    const targetBusy = this.activeCalls.has(toId);
+    const callId = crypto.randomUUID();
+    const ev = {
+      id: callId,
+      type: "call_ring",
+      fromUserId: fromId,
+      fromName: String(fromName || "Собеседник").slice(0, 64),
+      toUserId: toId,
+      roomSlug: slug,
+      audioOnly: audioOnly !== false,
+      createdAt: Date.now(),
+    };
+    const q = this.pendingEvents.get(toId) || [];
+    q.push(ev);
+    this.pendingEvents.set(toId, q);
+    this.activeCalls.set(fromId, { roomSlug: slug, updatedAt: Date.now() });
+    return { ok: true, callId, targetOnline, targetBusy };
+  }
+
+  async respondCall({ callId, fromUserId, toUserId, roomSlug, action, quickText }) {
+    await this.ensureLoaded();
+    this.pruneCallState();
+    const act = String(action || "").trim();
+    const cid = String(callId || "").trim();
+    const fromId = String(fromUserId || "").trim();
+    const toId = String(toUserId || "").trim();
+    if (!cid || !act) return { ok: false, status: 400 };
+
+    // Remove the ring event for the callee so other devices stop ringing
+    if (fromId && this.pendingEvents.has(fromId)) {
+      const filtered = this.pendingEvents.get(fromId).filter(e => e.id !== cid);
+      if (filtered.length) this.pendingEvents.set(fromId, filtered);
+      else this.pendingEvents.delete(fromId);
+    }
+    if (toId && act === "cancel" && this.pendingEvents.has(toId)) {
+      const filtered = this.pendingEvents.get(toId).filter(e => e.id !== cid);
+      if (filtered.length) this.pendingEvents.set(toId, filtered);
+      else this.pendingEvents.delete(toId);
+    }
+
+    if (act === "accept" && fromId && roomSlug) {
+      this.activeCalls.set(fromId, { roomSlug: String(roomSlug).slice(0, 80), updatedAt: Date.now() });
+    } else if (act === "cancel" && fromId) {
+      this.activeCalls.delete(fromId);
+    }
+
+    if (toId) {
+      const q = this.pendingEvents.get(toId) || [];
+      q.push({
+        id: cid,
+        type: `call_${act}`,
+        fromUserId: fromId,
+        roomSlug: String(roomSlug || "").slice(0, 80),
+        quickText: quickText ? String(quickText).slice(0, 160) : "",
+        createdAt: Date.now(),
+      });
+      this.pendingEvents.set(toId, q);
+    }
+    return { ok: true };
+  }
+
+  async pollEvents(userId, inCallRoom) {
+    await this.ensureLoaded();
+    this.pruneCallState();
+    const uid = String(userId || "").trim();
+    if (!uid) return { ok: true, events: [] };
+    const u = this.usersById.get(uid);
+    if (u) u.lastSeen = Date.now();
+    if (inCallRoom) {
+      this.activeCalls.set(uid, { roomSlug: String(inCallRoom).slice(0, 80), updatedAt: Date.now() });
+    }
+    const q = this.pendingEvents.get(uid) || [];
+    // Keep active rings until responded or expired, drain response/cancel notifications once delivered
+    const toReturn = q.slice();
+    const remaining = q.filter(e => e.type === "call_ring");
+    if (remaining.length) this.pendingEvents.set(uid, remaining);
+    else this.pendingEvents.delete(uid);
+    return { ok: true, events: toReturn };
   }
 }
 
@@ -1218,6 +1351,29 @@ export default {
       if (request.method === "POST" && action === "heartbeat") {
         const body = await request.json().catch(() => ({}));
         return jsonResponse(await dir.heartbeat(body.userId));
+      }
+      if (request.method === "POST" && action === "presence") {
+        const body = await request.json().catch(() => ({}));
+        return jsonResponse(await dir.getPresence(body.userIds || []));
+      }
+      if (request.method === "POST" && action === "in-call") {
+        const body = await request.json().catch(() => ({}));
+        return jsonResponse(await dir.setInCall(body));
+      }
+      if (request.method === "POST" && action === "call-invite") {
+        const body = await request.json().catch(() => ({}));
+        const res = await dir.sendCallInvite(body);
+        return jsonResponse(res, res.status || 200);
+      }
+      if (request.method === "POST" && action === "call-respond") {
+        const body = await request.json().catch(() => ({}));
+        const res = await dir.respondCall(body);
+        return jsonResponse(res, res.status || 200);
+      }
+      if (request.method === "GET" && action === "events") {
+        const uid = url.searchParams.get("userId") || "";
+        const inCall = url.searchParams.get("inCall") || "";
+        return jsonResponse(await dir.pollEvents(uid, inCall));
       }
     }
 

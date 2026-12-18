@@ -29,6 +29,15 @@ struct ComChatMessage: Codable, Equatable, Identifiable {
     var reactions: [String: [String]]? = nil
 }
 
+struct ComIncomingCall: Equatable, Identifiable {
+    var id: String
+    var fromUserId: String
+    var fromName: String
+    var roomSlug: String
+    var audioOnly: Bool
+    var receivedAt: Date = Date()
+}
+
 struct ComRoom: Codable, Equatable, Identifiable {
     var id: String
     var slug: String
@@ -159,7 +168,7 @@ final class ComStore {
         return room
     }
 
-    func registerRoomOnRelay(slug: String, hostToken: String) {
+    func registerRoomOnRelay(slug: String, hostToken: String, waitingRoom: Bool = true) {
         let base = config.publicBaseURL.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
         guard let url = URL(string: "\(base)/api/room/\(slug)/create") else { return }
         var req = URLRequest(url: url)
@@ -169,7 +178,7 @@ final class ComStore {
         let payload: [String: Any] = [
             "hostToken": hostToken,
             "hostName": config.displayName,
-            "waitingRoom": true
+            "waitingRoom": waitingRoom
         ]
         req.httpBody = try? JSONSerialization.data(withJSONObject: payload)
         URLSession.shared.dataTask(with: req).resume()
@@ -292,13 +301,19 @@ final class ComStore {
         return "\(base)/join/\(room.slug)"
     }
 
-    func embedCallURL(for room: ComRoom) -> URL? {
+    func embedCallURL(for room: ComRoom, audioOnly: Bool = false, callingName: String? = nil) -> URL? {
         let base = inviteLink(for: room)
         var comps = URLComponents(string: base)
         var items = [
             URLQueryItem(name: "autojoin", value: "1"),
             URLQueryItem(name: "name", value: config.displayName)
         ]
+        if audioOnly {
+            items.append(URLQueryItem(name: "audioOnly", value: "1"))
+        }
+        if let cn = callingName, !cn.isEmpty {
+            items.append(URLQueryItem(name: "callingName", value: cn))
+        }
         if let token = room.hostToken, !token.isEmpty {
             items.append(URLQueryItem(name: "hostToken", value: token))
         }
@@ -601,5 +616,93 @@ final class ComRelayClient {
             "messageId": messageId,
         ]) else { return }
         URLSession.shared.dataTask(with: req).resume()
+    }
+
+    // MARK: - Live Presence & Direct Call Signaling
+
+    func fetchPresence(userIds: [String], completion: @escaping ([String: Bool]) -> Void) {
+        let clean = Array(Set(userIds.filter { !$0.isEmpty }))
+        guard !clean.isEmpty,
+              let req = makeRequest("/api/users/presence", method: "POST", body: ["userIds": clean]) else {
+            DispatchQueue.main.async { completion([:]) }
+            return
+        }
+        URLSession.shared.dataTask(with: req) { data, _, _ in
+            var map: [String: Bool] = [:]
+            if let data,
+               let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+               let pres = obj["presence"] as? [String: [String: Any]] {
+                for (uid, info) in pres {
+                    map[uid] = (info["online"] as? Bool) == true
+                }
+            }
+            DispatchQueue.main.async { completion(map) }
+        }.resume()
+    }
+
+    func setInCall(roomSlug: String?) {
+        let uid = ComStore.shared.config.myUserId
+        guard !uid.isEmpty,
+              let req = makeRequest("/api/users/in-call", method: "POST", body: [
+                "userId": uid,
+                "roomSlug": roomSlug ?? "",
+              ]) else { return }
+        URLSession.shared.dataTask(with: req).resume()
+    }
+
+    func sendCallInvite(toUserId: String, roomSlug: String, audioOnly: Bool, completion: @escaping (String?, Bool, Bool) -> Void) {
+        let myUid = ComStore.shared.config.myUserId
+        guard !myUid.isEmpty, !toUserId.isEmpty,
+              let req = makeRequest("/api/users/call-invite", method: "POST", body: [
+                "fromUserId": myUid,
+                "fromName": ComStore.shared.config.displayName,
+                "toUserId": toUserId,
+                "roomSlug": roomSlug,
+                "audioOnly": audioOnly,
+              ]) else {
+            DispatchQueue.main.async { completion(nil, false, false) }
+            return
+        }
+        URLSession.shared.dataTask(with: req) { data, _, _ in
+            guard let data,
+                  let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  (obj["ok"] as? Bool) == true else {
+                DispatchQueue.main.async { completion(nil, false, false) }
+                return
+            }
+            let cid = obj["callId"] as? String
+            let online = (obj["targetOnline"] as? Bool) == true
+            let busy = (obj["targetBusy"] as? Bool) == true
+            DispatchQueue.main.async { completion(cid, online, busy) }
+        }.resume()
+    }
+
+    func respondToCall(callId: String, toUserId: String, roomSlug: String, action: String, quickText: String? = nil) {
+        let myUid = ComStore.shared.config.myUserId
+        guard !myUid.isEmpty, !callId.isEmpty else { return }
+        var body: [String: Any] = [
+            "callId": callId,
+            "fromUserId": myUid,
+            "toUserId": toUserId,
+            "roomSlug": roomSlug,
+            "action": action,
+        ]
+        if let q = quickText, !q.isEmpty { body["quickText"] = q }
+        guard let req = makeRequest("/api/users/call-respond", method: "POST", body: body) else { return }
+        URLSession.shared.dataTask(with: req).resume()
+    }
+
+    func pollCallEvents(inCallRoom: String?, completion: @escaping ([[String: Any]]) -> Void) {
+        let uid = ComStore.shared.config.myUserId
+        guard !uid.isEmpty else { return }
+        let encUid = uid.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? uid
+        let encRoom = (inCallRoom ?? "").addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""
+        guard let req = makeRequest("/api/users/events?userId=\(encUid)&inCall=\(encRoom)") else { return }
+        URLSession.shared.dataTask(with: req) { data, _, _ in
+            guard let data,
+                  let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let evs = obj["events"] as? [[String: Any]] else { return }
+            DispatchQueue.main.async { completion(evs) }
+        }.resume()
     }
 }
