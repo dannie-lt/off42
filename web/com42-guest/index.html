@@ -227,20 +227,25 @@
     display: flex; align-items: center; justify-content: center; gap: 4px;
   }
   .ctrl-btn {
-    height: 38px; padding: 0 12px; border-radius: 10px;
+    width: 42px; height: 40px; padding: 0; border-radius: 11px;
     border: 1px solid transparent; background: transparent;
     color: var(--text); font-size: 12.5px; font-weight: 500; cursor: pointer;
-    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    display: inline-flex; align-items: center; justify-content: center; gap: 5px;
     transition: background .14s var(--ease), border-color .14s var(--ease), color .14s var(--ease), transform .1s var(--ease);
     position: relative; white-space: nowrap; flex-shrink: 0;
   }
+  .ctrl-btn span { display: none; }
+  .ctrl-btn.has-count { width: auto; padding: 0 11px; }
+  .ctrl-btn.has-count span { display: inline; font-size: 12px; font-variant-numeric: tabular-nums; }
   .ctrl-btn:hover { background: var(--surface-hover); border-color: rgba(255, 255, 255, 0.08); }
-  .ctrl-btn:active { transform: scale(0.95); }
+  .ctrl-btn:active { transform: scale(0.94); }
 
   /* Hardware-style ON/OFF Media Toggle Buttons (fixed width, zero jump) */
+  .ctrl-btn.media-toggle { width: 46px; }
   .ctrl-btn.media-toggle .state-dot {
+    position: absolute; top: 6px; right: 6px;
     width: 6px; height: 6px; border-radius: 50%; background: var(--green); flex-shrink: 0;
-    box-shadow: 0 0 6px rgba(34, 197, 94, 0.65); transition: background .15s, box-shadow .15s;
+    box-shadow: 0 0 6px rgba(34, 197, 94, 0.75); transition: background .15s, box-shadow .15s;
   }
   .ctrl-btn.media-toggle.off {
     background: rgba(225, 45, 68, 0.24); border-color: rgba(225, 45, 68, 0.55); color: #FECACA;
@@ -256,9 +261,11 @@
   .ctrl-btn.active .ico-on { display: none; }
   .ctrl-btn.active .ico-off { display: block; }
   .ctrl-btn.hangup {
+    width: auto; padding: 0 14px;
     background: var(--danger); border-color: rgba(255, 255, 255, 0.14); color: #fff; margin-left: 3px;
     box-shadow: 0 4px 16px rgba(225, 45, 68, 0.42);
   }
+  .ctrl-btn.hangup span { display: inline; }
   .ctrl-btn.hangup:hover { background: var(--danger-hover); }
   .ctrl-btn.mobile-only { display: none; }
   .sep { width: 1px; height: 22px; background: rgba(255, 255, 255, 0.11); margin: 0 3px; flex-shrink: 0; }
@@ -380,7 +387,8 @@
   .card input[type="text"], .card input:not([type]) { width: 100%; height: 40px; padding: 0 12px; margin-bottom: 12px; border-radius: 9px; border: 1px solid var(--border); background: var(--desk); color: var(--text); font-size: 15px; outline: none; }
   .card input:focus { border-color: var(--accent); }
   .pre-toggles { display: flex; gap: 8px; margin-bottom: 14px; }
-  .pre-toggles .ctrl-btn { flex: 1; height: 38px; border: 1px solid var(--border); background: rgba(255,255,255,0.03); }
+  .pre-toggles .ctrl-btn { flex: 1; width: auto; height: 38px; padding: 0 12px; border: 1px solid var(--border); background: rgba(255,255,255,0.03); }
+  .pre-toggles .ctrl-btn span { display: inline; }
   .btn-row { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
   .btn-primary { height: 38px; padding: 0 16px; border-radius: 9px; border: none; background: var(--accent); color: #fff; font-size: 14px; font-weight: 600; cursor: pointer; }
   .btn-primary:hover { background: var(--accent-hover); }
@@ -606,9 +614,9 @@
           <svg class="ico" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1.5 1.5"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1.5-1.5"/></svg>
           <span>Ссылка</span>
         </button>
-        <button id="peopleToggleBtn" class="ctrl-btn desktop-only" title="Участники (P)" onclick="openSidePanel('people')">
+        <button id="peopleToggleBtn" class="ctrl-btn has-count desktop-only" title="Участники (P)" onclick="openSidePanel('people')">
           <svg class="ico" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"/><path d="M3 19a6 6 0 0 1 12 0"/><circle cx="17" cy="9" r="2.5"/><path d="M16 19a5 5 0 0 1 5-4"/></svg>
-          <span>Люди (<b id="peopleBtnCount" style="font-weight:600">1</b>)</span>
+          <span id="peopleBtnCount">1</span>
           <span id="waitDot" class="badge-dot warn"></span>
         </button>
         <button id="chatToggleBtn" class="ctrl-btn" title="Чат (C)" onclick="openSidePanel('chat')">
@@ -1496,6 +1504,7 @@ function finishCleanup(showEnded, title, desc) {
     if (desc) document.getElementById('endedDesc').textContent = desc;
     document.getElementById('endedModal').classList.remove('hidden');
   } else document.getElementById('lobby').classList.remove('hidden');
+  try { window.webkit?.messageHandlers?.com42?.postMessage({ type: 'call_ended' }); } catch (_) {}
 }
 
 async function sendChat(ev) {

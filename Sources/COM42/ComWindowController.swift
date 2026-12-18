@@ -74,18 +74,30 @@ final class ComAppState: ObservableObject {
 
 struct CallWebView: NSViewRepresentable {
     let url: URL
+    var onCallEnded: (() -> Void)? = nil
 
-    final class Coordinator: NSObject, WKUIDelegate {
+    final class Coordinator: NSObject, WKUIDelegate, WKScriptMessageHandler {
+        var onCallEnded: (() -> Void)?
         func webView(_ webView: WKWebView, requestMediaCapturePermissionFor origin: WKSecurityOrigin, initiatedByFrame frame: WKFrameInfo, type: WKMediaCaptureType, decisionHandler: @escaping (WKPermissionDecision) -> Void) {
             decisionHandler(.grant)
         }
+        func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+            if let dict = message.body as? [String: Any], (dict["type"] as? String) == "call_ended" {
+                DispatchQueue.main.async { self.onCallEnded?() }
+            }
+        }
     }
 
-    func makeCoordinator() -> Coordinator { Coordinator() }
+    func makeCoordinator() -> Coordinator {
+        let c = Coordinator()
+        c.onCallEnded = onCallEnded
+        return c
+    }
 
     func makeNSView(context: Context) -> WKWebView {
         let cfg = WKWebViewConfiguration()
         cfg.mediaTypesRequiringUserActionForPlayback = []
+        cfg.userContentController.add(context.coordinator, name: "com42")
         let wv = WKWebView(frame: .zero, configuration: cfg)
         wv.uiDelegate = context.coordinator
         wv.load(URLRequest(url: url))
@@ -93,6 +105,7 @@ struct CallWebView: NSViewRepresentable {
     }
 
     func updateNSView(_ nsView: WKWebView, context: Context) {
+        context.coordinator.onCallEnded = onCallEnded
         if nsView.url != url {
             nsView.load(URLRequest(url: url))
         }
@@ -121,7 +134,17 @@ struct ComRootView: View {
     }
 
     var body: some View {
-        NavigationSplitView {
+        Group {
+            if let slug = state.inCallRoomSlug,
+               let room = state.rooms.first(where: { $0.slug == slug }),
+               let url = ComStore.shared.embedCallURL(for: room) {
+                // Pure 100% Full-Window Cinema Call — zero sidebar, zero duplicate white header!
+                CallWebView(url: url, onCallEnded: {
+                    state.inCallRoomSlug = nil
+                })
+                .ignoresSafeArea()
+            } else {
+                NavigationSplitView {
             List(selection: $state.selectedRoomId) {
                 if !activeRooms.isEmpty {
                     Section("ИДУТ СЕЙЧАС") {
@@ -237,12 +260,16 @@ struct ComRootView: View {
         }
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
-                Button { state.showNewRoomSheet = true } label: {
-                    Label("Новая встреча", systemImage: "plus.circle.fill")
+                if state.inCallRoomSlug == nil {
+                    Button { state.showNewRoomSheet = true } label: {
+                        Label("Новая встреча", systemImage: "plus.circle.fill")
+                    }
+                    Button { state.showJoinLinkSheet = true } label: {
+                        Label("Войти по ссылке", systemImage: "link.badge.plus")
+                    }
                 }
-                Button { state.showJoinLinkSheet = true } label: {
-                    Label("Войти по ссылке", systemImage: "link.badge.plus")
-                }
+            }
+        }
             }
         }
         .sheet(isPresented: $state.showNewRoomSheet) { NewRoomSheet() }
@@ -559,6 +586,7 @@ final class ComWindowController: NSWindowController {
             defer: false
         )
         win.title = "COM42"
+        win.titlebarAppearsTransparent = true
         win.toolbarStyle = .unified
         win.minSize = NSSize(width: 860, height: 560)
         win.contentViewController = NSHostingController(rootView: ComRootView())
