@@ -10,7 +10,7 @@ enum ComSelfTest {
         }
         check(ComStore.parseInviteSlug("https://meet.off42.app/join/team-42") == "team-42", "Web invite URL parsed")
         check(ComStore.parseInviteSlug("com42://join/standup_1?guest=1") == "standup_1", "Deep link com42:// parsed")
-        let room = ComStore.shared.ensureRoom(slug: "selftest-room", title: "SelfTest")
+        let room = ComRoom(id: "room-selftest", slug: "selftest-room", title: "SelfTest", kind: .meeting, participants: [])
         check(ComStore.shared.inviteLink(for: room).hasSuffix("/join/selftest-room"), "Invite link formatted cleanly")
         print("COM42 self-test: \(passed)/\(passed + failed) passed")
         return failed == 0 ? 0 : 1

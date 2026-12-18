@@ -50,7 +50,6 @@ final class ComStore {
 
     init() {
         load()
-        if rooms.isEmpty { seedDefaults() }
     }
 
     func load() {
@@ -110,6 +109,24 @@ final class ComStore {
         return "\(base)/join/\(room.slug)"
     }
 
+    func embedCallURL(for room: ComRoom) -> URL? {
+        let base = inviteLink(for: room)
+        var comps = URLComponents(string: base)
+        comps?.queryItems = [
+            URLQueryItem(name: "autojoin", value: "1"),
+            URLQueryItem(name: "name", value: config.displayName)
+        ]
+        return comps?.url
+    }
+
+    func createQuickMeeting() -> ComRoom {
+        let chars = Array("abcdefghjkmnpqrstuvwxyz23456789")
+        let code = String((0..<6).map { _ in chars.randomElement()! })
+        let tf = DateFormatter()
+        tf.dateFormat = "HH:mm"
+        return ensureRoom(slug: "call-\(code)", title: "Звонок \(tf.string(from: Date()))", kind: .meeting)
+    }
+
     func deepLink(for room: ComRoom) -> String {
         "com42://join/\(room.slug)"
     }
@@ -131,10 +148,4 @@ final class ComStore {
         return slug.isEmpty ? nil : slug
     }
 
-    private func seedDefaults() {
-        let standup = ComRoom(id: "room-daily-standup", slug: "daily-standup", title: "Daily Standup", kind: .meeting, participants: [config.displayName])
-        let general = ComRoom(id: "room-general", slug: "general", title: "# General", kind: .channel, participants: [config.displayName])
-        rooms = [standup, general]
-        addMessage(roomSlug: "daily-standup", sender: "COM42", body: "Нажмите «Copy Invite Link» и откройте ссылку в Safari или Chrome — гость подключится к звонку и чату прямо в браузере без установки. В «Server Settings…» можно указать ваш продакшн-домен / LiveKit SFU для звонков 3+ участников.", isSystem: true)
-    }
 }

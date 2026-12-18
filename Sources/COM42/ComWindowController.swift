@@ -131,44 +131,43 @@ struct ComRootView: View {
                         }
                     }
                 }
-                Section("КОМНАТЫ И ЧАТЫ") {
-                    ForEach(filteredRooms, id: \.id) { room in
-                        roomRow(room, isLive: (state.activeCounts[room.slug] ?? 0) > 0)
-                            .tag(room.id)
+                if !filteredRooms.isEmpty {
+                    Section("МОИ ЗВОНКИ") {
+                        ForEach(filteredRooms, id: \.id) { room in
+                            roomRow(room, isLive: (state.activeCounts[room.slug] ?? 0) > 0)
+                                .tag(room.id)
+                        }
                     }
                 }
-                Section("КОНТАКТЫ OFF42") {
-                    ForEach(contactStore.search(searchText)) { c in
-                        HStack(spacing: 8) {
-                            Circle()
-                                .fill(accent.opacity(0.18))
-                                .frame(width: 26, height: 26)
-                                .overlay(Text(c.displayInitials).font(.system(size: 10, weight: .bold)).foregroundStyle(accent))
-                            VStack(alignment: .leading, spacing: 1) {
-                                Text(c.name).font(.system(size: 12.5, weight: .medium)).lineLimit(1)
-                                if !c.email.isEmpty {
-                                    Text(c.email).font(.system(size: 10.5)).foregroundStyle(.secondary).lineLimit(1)
+                if !contactStore.contacts.isEmpty {
+                    Section("КОНТАКТЫ") {
+                        ForEach(contactStore.search(searchText)) { c in
+                            HStack(spacing: 8) {
+                                Circle()
+                                    .fill(accent.opacity(0.18))
+                                    .frame(width: 26, height: 26)
+                                    .overlay(Text(c.displayInitials).font(.system(size: 10, weight: .bold)).foregroundStyle(accent))
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text(c.name).font(.system(size: 12.5, weight: .medium)).lineLimit(1)
+                                    if !c.email.isEmpty {
+                                        Text(c.email).font(.system(size: 10.5)).foregroundStyle(.secondary).lineLimit(1)
+                                    }
                                 }
+                                Spacer()
+                                Button {
+                                    let r = ComStore.shared.ensureRoom(slug: c.directCallSlug, title: c.name, kind: .meeting)
+                                    state.selectedRoomId = r.id
+                                    state.inCallRoomSlug = r.slug
+                                    state.copyInvite(for: r)
+                                } label: {
+                                    Image(systemName: "video.fill").font(.system(size: 11)).foregroundStyle(accent)
+                                }
+                                .buttonStyle(.borderless)
+                                .help("Позвонить \(c.name)")
                             }
-                            Spacer()
-                            Button {
-                                let r = ComStore.shared.ensureRoom(slug: c.directCallSlug, title: c.name, kind: .meeting)
-                                state.selectedRoomId = r.id
-                                state.inCallRoomSlug = r.slug
-                            } label: {
-                                Image(systemName: "video.fill").font(.system(size: 11)).foregroundStyle(accent)
-                            }
-                            .buttonStyle(.borderless)
-                            .help("Позвонить \(c.name)")
+                            .padding(.vertical, 2)
                         }
-                        .padding(.vertical, 2)
                     }
-                    Button { contactStore.importFromMacOSContacts() } label: {
-                        Label("Импорт контактов Mac…", systemImage: "person.crop.circle.badge.plus")
-                            .font(.caption)
-                    }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(.secondary)
                 }
             }
             .listStyle(.sidebar)
@@ -201,7 +200,39 @@ struct ComRootView: View {
             if let room = state.selectedRoom {
                 roomDetail(room)
             } else {
-                ContentUnavailableView("Выберите комнату", systemImage: "video.bubble.left", description: Text("Создайте встречу или войдите по ссылке-приглашению."))
+                VStack(spacing: 16) {
+                    Image(systemName: "video.fill")
+                        .font(.system(size: 38))
+                        .foregroundStyle(accent)
+                    Text("COM42")
+                        .font(.system(size: 22, weight: .bold))
+                    Text("Создайте звонок и отправьте ссылку собеседнику — он подключится прямо в браузере без установки.")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: 360)
+                    HStack(spacing: 10) {
+                        Button {
+                            let r = ComStore.shared.createQuickMeeting()
+                            state.selectedRoomId = r.id
+                            state.inCallRoomSlug = r.slug
+                            state.copyInvite(for: r)
+                        } label: {
+                            Label("Создать звонок", systemImage: "video.fill")
+                                .fontWeight(.semibold)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(accent)
+                        .controlSize(.large)
+
+                        Button { state.showJoinLinkSheet = true } label: {
+                            Label("Войти по ссылке", systemImage: "link")
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.large)
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
         .toolbar {
@@ -339,7 +370,7 @@ struct ComRootView: View {
             Divider()
 
             // Live Video Stage (Full Teams/Meet Cinema View when in call)
-            if isThisCallOpen, let url = URL(string: ComStore.shared.inviteLink(for: room)) {
+            if isThisCallOpen, let url = ComStore.shared.embedCallURL(for: room) {
                 CallWebView(url: url)
                     .frame(minHeight: 380, maxHeight: .infinity)
             } else {

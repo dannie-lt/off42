@@ -44,7 +44,6 @@ final class OFF42ContactStore: ObservableObject {
 
     init() {
         load()
-        if contacts.isEmpty { seedDefaults() }
     }
 
     func load() {
@@ -133,11 +132,4 @@ final class OFF42ContactStore: ObservableObject {
         }
     }
 
-    private func seedDefaults() {
-        contacts = [
-            OFF42Contact(id: "c-team", name: "Команда OFF42", email: "team@off42.app", phone: "", company: "OFF42", com42Slug: "daily-standup", favorite: true, source: "local"),
-            OFF42Contact(id: "c-support", name: "Поддержка OFF42", email: "hello@off42.app", phone: "", company: "OFF42", com42Slug: "general", favorite: false, source: "local"),
-        ]
-        save()
-    }
 }
