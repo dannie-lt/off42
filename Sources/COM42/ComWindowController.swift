@@ -103,6 +103,7 @@ struct CallWebView: NSViewRepresentable {
 
 struct ComRootView: View {
     @ObservedObject var state = ComAppState.shared
+    @ObservedObject private var contactStore = OFF42ContactStore.shared
     @State private var draftText = ""
     @State private var searchText = ""
     @State private var hoveredRoomId: String? = nil
@@ -136,6 +137,39 @@ struct ComRootView: View {
                             .tag(room.id)
                     }
                 }
+                Section("КОНТАКТЫ OFF42") {
+                    ForEach(contactStore.search(searchText)) { c in
+                        HStack(spacing: 8) {
+                            Circle()
+                                .fill(accent.opacity(0.18))
+                                .frame(width: 26, height: 26)
+                                .overlay(Text(c.displayInitials).font(.system(size: 10, weight: .bold)).foregroundStyle(accent))
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(c.name).font(.system(size: 12.5, weight: .medium)).lineLimit(1)
+                                if !c.email.isEmpty {
+                                    Text(c.email).font(.system(size: 10.5)).foregroundStyle(.secondary).lineLimit(1)
+                                }
+                            }
+                            Spacer()
+                            Button {
+                                let r = ComStore.shared.ensureRoom(slug: c.directCallSlug, title: c.name, kind: .meeting)
+                                state.selectedRoomId = r.id
+                                state.inCallRoomSlug = r.slug
+                            } label: {
+                                Image(systemName: "video.fill").font(.system(size: 11)).foregroundStyle(accent)
+                            }
+                            .buttonStyle(.borderless)
+                            .help("Позвонить \(c.name)")
+                        }
+                        .padding(.vertical, 2)
+                    }
+                    Button { contactStore.importFromMacOSContacts() } label: {
+                        Label("Импорт контактов Mac…", systemImage: "person.crop.circle.badge.plus")
+                            .font(.caption)
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.secondary)
+                }
             }
             .listStyle(.sidebar)
             .searchable(text: $searchText, placement: .sidebar, prompt: "Поиск комнат")
@@ -146,9 +180,10 @@ struct ComRootView: View {
                         Circle()
                             .fill(LocalCallServer.shared.isRunning ? Color.green : Color.orange)
                             .frame(width: 8, height: 8)
-                        Text(LocalCallServer.shared.isRunning ? "Сервер :4280 активен" : "Офлайн")
+                        Text(ComStore.shared.config.publicBaseURL.replacingOccurrences(of: "https://", with: ""))
                             .font(.caption)
                             .foregroundStyle(.secondary)
+                            .lineLimit(1)
                         Spacer()
                         Button { state.showSettingsSheet = true } label: {
                             Image(systemName: "gearshape")

@@ -41,6 +41,8 @@
 	<true/>
 	<key>NSHumanReadableCopyright</key>
 	<string>© 2026 UAB DANNIE LT</string>
+	<key>NSContactsUsageDescription</key>
+	<string>COM42 использует контакты для быстрого старта звонков и чатов.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>COM42 uses the microphone for audio and video calls.</string>
 </dict>
