@@ -70,11 +70,18 @@ final class ComAppState: ObservableObject {
     }
 
     func syncFromStore() {
+        let acc = OFF42AccountStore.shared.account
+        if acc.isSignedIn {
+            ComStore.shared.config.myUserId = acc.userId
+            ComStore.shared.config.displayName = acc.displayName
+            ComStore.shared.config.myUsername = acc.username
+            if !acc.phone.isEmpty { ComStore.shared.config.myPhone = acc.phone }
+        }
         rooms = ComStore.shared.rooms
         messages = ComStore.shared.messages
-        isRegistered = ComStore.shared.config.isRegistered
-        myPhone = ComStore.shared.config.myPhone
-        myDisplayName = ComStore.shared.config.displayName
+        isRegistered = acc.isSignedIn || ComStore.shared.config.isRegistered
+        myPhone = acc.isSignedIn ? acc.primaryEmail : ComStore.shared.config.myPhone
+        myDisplayName = acc.isSignedIn ? acc.displayName : ComStore.shared.config.displayName
         if selectedRoomId == nil { selectedRoomId = rooms.first?.id }
     }
 
@@ -335,7 +342,12 @@ struct ComRootView: View {
         }
         .sheet(isPresented: $state.showNewRoomSheet) { NewRoomSheet() }
         .sheet(isPresented: $state.showJoinLinkSheet) { JoinLinkSheet() }
-        .sheet(isPresented: $state.showProfileSheet) { ProfileRegisterSheet() }
+        .sheet(isPresented: $state.showProfileSheet) {
+            OFF42AccountSheet(onChanged: {
+                state.syncFromStore()
+                ComRelayClient.shared.matchContacts()
+            })
+        }
         .sheet(isPresented: $state.showAddContactSheet) { AddContactSheet() }
         .sheet(isPresented: $state.showSettingsSheet) { ServerSettingsSheet() }
         .alert("Файл слишком большой для пересылки через сервер", isPresented: $state.showFileTooLargeAlert) {
@@ -572,10 +584,10 @@ struct ComRootView: View {
                                     .foregroundStyle(state.isRegistered ? Color.green : accent)
                             )
                         VStack(alignment: .leading, spacing: 1) {
-                            Text(state.isRegistered ? state.myDisplayName : "Войти по телефону")
+                            Text(state.isRegistered ? state.myDisplayName : "Войти в OFF42 ID")
                                 .font(.system(size: 12, weight: .medium))
                                 .lineLimit(1)
-                            Text(state.isRegistered ? state.myPhone : "Чтобы найти контакты")
+                            Text(state.isRegistered ? state.myPhone : "Email · единый аккаунт")
                                 .font(.system(size: 10))
                                 .foregroundStyle(.secondary)
                                 .lineLimit(1)
@@ -678,7 +690,7 @@ struct ComRootView: View {
 
                     if !state.isRegistered {
                         Button { state.showProfileSheet = true } label: {
-                            Label("Войти по телефону", systemImage: "phone.fill")
+                            Label("Войти в OFF42 ID", systemImage: "person.crop.circle")
                         }
                         .buttonStyle(.bordered)
                         .controlSize(.large)

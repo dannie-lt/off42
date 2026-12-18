@@ -4,7 +4,7 @@ import guestHtml from "../../../web/com42-guest/index.html";
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-  "Access-Control-Allow-Headers": "Content-Type",
+  "Access-Control-Allow-Headers": "Content-Type, Authorization",
 };
 
 function jsonResponse(data, status = 200) {
@@ -32,28 +32,371 @@ async function sha256Hex(text) {
   return Array.from(new Uint8Array(hash)).map(b => b.toString(16).padStart(2, "0")).join("");
 }
 
+function normalizeEmail(raw) {
+  const e = String(raw || "").trim().toLowerCase();
+  if (!e || !e.includes("@") || !e.includes(".") || e.length > 160) return "";
+  return e;
+}
+
+function randomOtp6() {
+  const arr = new Uint32Array(1);
+  crypto.getRandomValues(arr);
+  return String(100000 + (arr[0] % 900000));
+}
+
 export class UserDirectory extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
     this.loaded = false;
-    this.usersByHash = new Map(); // phoneHash -> { userId, phoneHash, displayName, username, lastSeen, registeredAt }
+    this.usersById = new Map();      // userId -> AccountRecord
+    this.userIdByEmail = new Map();  // email -> userId
+    this.userIdByHash = new Map();   // phoneHash or emailHash -> userId
+    this.sessions = new Map();       // sessionToken -> userId
+    this.pendingCodes = new Map();   // "email:<addr>" -> { code, expiresAt, purpose, userId? }
   }
 
   async ensureLoaded() {
     if (this.loaded) return;
-    const stored = await this.ctx.storage.get("users");
-    if (Array.isArray(stored)) {
-      for (const u of stored) {
-        if (u && u.phoneHash) this.usersByHash.set(u.phoneHash, u);
+    const storedUsers = await this.ctx.storage.get("accounts_v2");
+    if (Array.isArray(storedUsers)) {
+      for (const u of storedUsers) {
+        if (u && u.userId) this.indexUser(u);
+      }
+    }
+    const storedSessions = await this.ctx.storage.get("sessions_v2");
+    if (storedSessions && typeof storedSessions === "object") {
+      for (const [tok, uid] of Object.entries(storedSessions)) {
+        if (this.usersById.has(uid)) this.sessions.set(tok, uid);
+      }
+    }
+    // Migrate legacy v1 users if present
+    const legacy = await this.ctx.storage.get("users");
+    if (Array.isArray(legacy)) {
+      for (const u of legacy) {
+        if (u && u.userId && !this.usersById.has(u.userId)) {
+          this.indexUser({
+            userId: u.userId,
+            displayName: u.displayName || "Пользователь",
+            username: u.username || "",
+            primaryEmail: "",
+            secondaryEmails: [],
+            phone: "",
+            phoneHash: u.phoneHash || "",
+            phoneVerified: false,
+            contactHashes: u.phoneHash ? [u.phoneHash] : [],
+            lastSeen: u.lastSeen || Date.now(),
+            registeredAt: u.registeredAt || Date.now(),
+          });
+        }
       }
     }
     this.loaded = true;
   }
 
-  async persist() {
-    await this.ctx.storage.put("users", Array.from(this.usersByHash.values()));
+  indexUser(u) {
+    this.usersById.set(u.userId, u);
+    if (u.primaryEmail) this.userIdByEmail.set(u.primaryEmail, u.userId);
+    for (const se of (u.secondaryEmails || [])) this.userIdByEmail.set(se, u.userId);
+    if (u.phoneHash) this.userIdByHash.set(u.phoneHash, u.userId);
+    for (const h of (u.contactHashes || [])) this.userIdByHash.set(h, u.userId);
   }
 
+  rebuildIndexes() {
+    this.userIdByEmail.clear();
+    this.userIdByHash.clear();
+    for (const u of this.usersById.values()) this.indexUser(u);
+  }
+
+  async persist() {
+    await this.ctx.storage.put("accounts_v2", Array.from(this.usersById.values()));
+    const sessObj = {};
+    for (const [k, v] of this.sessions.entries()) sessObj[k] = v;
+    await this.ctx.storage.put("sessions_v2", sessObj);
+  }
+
+  publicUser(u) {
+    return {
+      userId: u.userId,
+      displayName: u.displayName,
+      username: u.username || "",
+      primaryEmail: u.primaryEmail || "",
+      secondaryEmails: u.secondaryEmails || [],
+      phone: u.phone || "",
+      phoneVerified: !!u.phoneVerified,
+      lastSeen: u.lastSeen || 0,
+      registeredAt: u.registeredAt || 0,
+    };
+  }
+
+  authUser(token) {
+    if (!token) return null;
+    const uid = this.sessions.get(token);
+    if (!uid) return null;
+    return this.usersById.get(uid) || null;
+  }
+
+  async sendEmailOtp(email, code) {
+    if (this.env && this.env.RESEND_API_KEY) {
+      const from = this.env.AUTH_EMAIL_FROM || "OFF42 ID <auth@off42.cc>";
+      const r = await fetch("https://api.resend.com/emails", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${this.env.RESEND_API_KEY}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          from,
+          to: [email],
+          subject: `Код входа OFF42 ID: ${code}`,
+          text: `Ваш код подтверждения OFF42 ID: ${code}\nКод действует 10 минут.`,
+        }),
+      }).catch(() => null);
+      if (r && r.ok) return { sent: true, mode: "email" };
+    }
+    return { sent: false, mode: "dev_preview", previewCode: code };
+  }
+
+  async requestEmailCode({ email, purpose, token }) {
+    await this.ensureLoaded();
+    const norm = normalizeEmail(email);
+    if (!norm) return { ok: false, status: 400, error: "Укажите корректный email" };
+
+    // For login, if email is a secondary email of an account, guide user to sign in with primary email
+    const existingUid = this.userIdByEmail.get(norm);
+    if ((!purpose || purpose === "login") && existingUid) {
+      const owner = this.usersById.get(existingUid);
+      if (owner && owner.primaryEmail && owner.primaryEmail !== norm) {
+        return {
+          ok: false,
+          status: 400,
+          error: `Этот адрес привязан как дополнительный. Для входа используйте основной email (${owner.primaryEmail}).`,
+        };
+      }
+    }
+    if (purpose === "add_email") {
+      const me = this.authUser(token);
+      if (!me) return { ok: false, status: 401, error: "Требуется вход в OFF42 ID" };
+      if (existingUid && existingUid !== me.userId) {
+        return { ok: false, status: 409, error: "Этот email уже привязан к другому аккаунту OFF42" };
+      }
+    }
+
+    const code = randomOtp6();
+    this.pendingCodes.set(`email:${norm}`, {
+      code,
+      expiresAt: Date.now() + 10 * 60 * 1000,
+      purpose: purpose || "login",
+    });
+    const delivery = await this.sendEmailOtp(norm, code);
+    return {
+      ok: true,
+      email: norm,
+      deliveryMode: delivery.mode,
+      devPreviewCode: delivery.previewCode,
+    };
+  }
+
+  async verifyEmailCode({ email, code, displayName, username }) {
+    await this.ensureLoaded();
+    const norm = normalizeEmail(email);
+    const rec = this.pendingCodes.get(`email:${norm}`);
+    if (!rec || rec.expiresAt < Date.now() || String(code || "").trim() !== rec.code) {
+      return { ok: false, status: 400, error: "Неверный или просроченный код подтверждения" };
+    }
+    this.pendingCodes.delete(`email:${norm}`);
+
+    const emailHash = await sha256Hex(norm);
+    let user = null;
+    const existingUid = this.userIdByEmail.get(norm);
+    if (existingUid) {
+      user = this.usersById.get(existingUid);
+      if (user && user.primaryEmail && user.primaryEmail !== norm) {
+        return { ok: false, status: 403, error: "Вход возможен только по основному email" };
+      }
+    }
+
+    const now = Date.now();
+    if (!user) {
+      const cleanName = String(displayName || norm.split("@")[0]).trim().slice(0, 64) || "Пользователь";
+      const cleanUser = String(username || "").trim().toLowerCase().replace(/^@/, "").replace(/[^a-z0-9_]/g, "").slice(0, 32);
+      user = {
+        userId: "u-" + emailHash.slice(0, 12),
+        displayName: cleanName,
+        username: cleanUser,
+        primaryEmail: norm,
+        secondaryEmails: [],
+        phone: "",
+        phoneHash: "",
+        phoneVerified: false,
+        contactHashes: [emailHash],
+        lastSeen: now,
+        registeredAt: now,
+      };
+      this.indexUser(user);
+    } else {
+      user.lastSeen = now;
+      if (displayName && String(displayName).trim()) user.displayName = String(displayName).trim().slice(0, 64);
+    }
+
+    const sessionToken = crypto.randomUUID().replace(/-/g, "") + crypto.randomUUID().replace(/-/g, "");
+    this.sessions.set(sessionToken, user.userId);
+    await this.persist();
+    return { ok: true, sessionToken, user: this.publicUser(user) };
+  }
+
+  async requestPhoneCode({ phone }) {
+    const norm = normalizePhone(phone);
+    if (!norm) return { ok: false, status: 400, error: "Укажите корректный номер телефона" };
+    if (!this.env || !this.env.SMS_WEBHOOK_URL) {
+      return {
+        ok: false,
+        status: 501,
+        smsAvailable: false,
+        error: "Подтверждение телефона по SMS будет доступно сразу после подключения SMS-шлюза. Сейчас используйте вход и подтверждение по email.",
+      };
+    }
+    return { ok: true, smsAvailable: true };
+  }
+
+  async getMe(token) {
+    await this.ensureLoaded();
+    const u = this.authUser(token);
+    if (!u) return { ok: false, status: 401, error: "Сессия недействительна" };
+    u.lastSeen = Date.now();
+    return { ok: true, user: this.publicUser(u), smsAvailable: Boolean(this.env && this.env.SMS_WEBHOOK_URL) };
+  }
+
+  async updateProfile(token, { displayName, username }) {
+    await this.ensureLoaded();
+    const u = this.authUser(token);
+    if (!u) return { ok: false, status: 401, error: "Требуется вход" };
+    if (typeof displayName === "string" && displayName.trim()) {
+      u.displayName = displayName.trim().slice(0, 64);
+    }
+    if (typeof username === "string") {
+      u.username = username.trim().toLowerCase().replace(/^@/, "").replace(/[^a-z0-9_]/g, "").slice(0, 32);
+    }
+    u.lastSeen = Date.now();
+    await this.persist();
+    return { ok: true, user: this.publicUser(u) };
+  }
+
+  async addVerifiedEmail(token, { email, code, makePrimary }) {
+    await this.ensureLoaded();
+    const u = this.authUser(token);
+    if (!u) return { ok: false, status: 401, error: "Требуется вход" };
+    const norm = normalizeEmail(email);
+    const rec = this.pendingCodes.get(`email:${norm}`);
+    if (!rec || rec.expiresAt < Date.now() || String(code || "").trim() !== rec.code) {
+      return { ok: false, status: 400, error: "Неверный или просроченный код подтверждения" };
+    }
+    const existingUid = this.userIdByEmail.get(norm);
+    if (existingUid && existingUid !== u.userId) {
+      return { ok: false, status: 409, error: "Этот email уже привязан к другому аккаунту" };
+    }
+    this.pendingCodes.delete(`email:${norm}`);
+
+    const emailHash = await sha256Hex(norm);
+    if (!u.contactHashes) u.contactHashes = [];
+    if (!u.contactHashes.includes(emailHash)) u.contactHashes.push(emailHash);
+    if (!u.secondaryEmails) u.secondaryEmails = [];
+
+    if (!u.primaryEmail || makePrimary) {
+      if (u.primaryEmail && u.primaryEmail !== norm && !u.secondaryEmails.includes(u.primaryEmail)) {
+        u.secondaryEmails.push(u.primaryEmail);
+      }
+      u.secondaryEmails = u.secondaryEmails.filter(e => e !== norm);
+      u.primaryEmail = norm;
+    } else if (u.primaryEmail !== norm && !u.secondaryEmails.includes(norm)) {
+      u.secondaryEmails.push(norm);
+    }
+
+    this.rebuildIndexes();
+    await this.persist();
+    return { ok: true, user: this.publicUser(u) };
+  }
+
+  async setPrimaryEmail(token, { email }) {
+    await this.ensureLoaded();
+    const u = this.authUser(token);
+    if (!u) return { ok: false, status: 401, error: "Требуется вход" };
+    const norm = normalizeEmail(email);
+    if (u.primaryEmail === norm) return { ok: true, user: this.publicUser(u) };
+    if (!(u.secondaryEmails || []).includes(norm)) {
+      return { ok: false, status: 400, error: "Сначала привяжите и подтвердите этот email" };
+    }
+    const oldPrimary = u.primaryEmail;
+    u.secondaryEmails = u.secondaryEmails.filter(e => e !== norm);
+    if (oldPrimary) u.secondaryEmails.push(oldPrimary);
+    u.primaryEmail = norm;
+    this.rebuildIndexes();
+    await this.persist();
+    return { ok: true, user: this.publicUser(u) };
+  }
+
+  async removeEmail(token, { email }) {
+    await this.ensureLoaded();
+    const u = this.authUser(token);
+    if (!u) return { ok: false, status: 401, error: "Требуется вход" };
+    const norm = normalizeEmail(email);
+    const isPrimary = u.primaryEmail === norm;
+    const isSecondary = (u.secondaryEmails || []).includes(norm);
+    if (!isPrimary && !isSecondary) return { ok: false, status: 404, error: "Email не найден в аккаунте" };
+
+    if (isPrimary) {
+      const remainingSecondaries = (u.secondaryEmails || []).filter(e => e !== norm);
+      if (remainingSecondaries.length > 0) {
+        u.primaryEmail = remainingSecondaries[0];
+        u.secondaryEmails = remainingSecondaries.slice(1);
+      } else if (u.phoneVerified && u.phone) {
+        u.primaryEmail = "";
+      } else {
+        return { ok: false, status: 400, error: "Нельзя удалить единственный способ входа — сначала привяжите другой email или телефон." };
+      }
+    } else {
+      u.secondaryEmails = (u.secondaryEmails || []).filter(e => e !== norm);
+    }
+
+    const emailHash = await sha256Hex(norm);
+    u.contactHashes = (u.contactHashes || []).filter(h => h !== emailHash);
+    this.rebuildIndexes();
+    await this.persist();
+    return { ok: true, user: this.publicUser(u) };
+  }
+
+  async removePhone(token) {
+    await this.ensureLoaded();
+    const u = this.authUser(token);
+    if (!u) return { ok: false, status: 401, error: "Требуется вход" };
+    if (!u.primaryEmail) {
+      return { ok: false, status: 400, error: "Нельзя удалить телефон — сначала привяжите и подтвердите email." };
+    }
+    if (u.phoneHash) {
+      u.contactHashes = (u.contactHashes || []).filter(h => h !== u.phoneHash);
+    }
+    u.phone = "";
+    u.phoneHash = "";
+    u.phoneVerified = false;
+    this.rebuildIndexes();
+    await this.persist();
+    return { ok: true, user: this.publicUser(u) };
+  }
+
+  async deleteAccount(token) {
+    await this.ensureLoaded();
+    const u = this.authUser(token);
+    if (!u) return { ok: false, status: 401, error: "Требуется вход" };
+    const uid = u.userId;
+    this.usersById.delete(uid);
+    for (const [tok, ownerId] of Array.from(this.sessions.entries())) {
+      if (ownerId === uid) this.sessions.delete(tok);
+    }
+    this.rebuildIndexes();
+    await this.persist();
+    return { ok: true, deletedUserId: uid };
+  }
+
+  // Legacy quick register kept for backwards compatibility with existing clients
   async register({ phone, displayName, username }) {
     await this.ensureLoaded();
     const norm = normalizePhone(phone);
@@ -61,38 +404,46 @@ export class UserDirectory extends DurableObject {
     const phoneHash = await sha256Hex(norm);
     const cleanName = String(displayName || "Пользователь").trim().slice(0, 64) || "Пользователь";
     const cleanUser = String(username || "").trim().toLowerCase().replace(/^@/, "").replace(/[^a-z0-9_]/g, "").slice(0, 32);
-    const existing = this.usersByHash.get(phoneHash);
+    const existingUid = this.userIdByHash.get(phoneHash);
+    const existing = existingUid ? this.usersById.get(existingUid) : null;
     const now = Date.now();
-    const record = {
-      userId: existing?.userId || ("u-" + phoneHash.slice(0, 12)),
-      phoneHash,
+    const record = existing || {
+      userId: "u-" + phoneHash.slice(0, 12),
       displayName: cleanName,
-      username: cleanUser || existing?.username || "",
+      username: cleanUser,
+      primaryEmail: "",
+      secondaryEmails: [],
+      phone: norm,
+      phoneHash,
+      phoneVerified: false,
+      contactHashes: [phoneHash],
       lastSeen: now,
-      registeredAt: existing?.registeredAt || now,
+      registeredAt: now,
     };
-    this.usersByHash.set(phoneHash, record);
+    record.displayName = cleanName;
+    if (cleanUser) record.username = cleanUser;
+    record.lastSeen = now;
+    this.indexUser(record);
     await this.persist();
-    return {
-      ok: true,
-      user: record,
-      smsVerificationRequired: false, // Ready for future SMS gateway hook
-    };
+    return { ok: true, user: { ...this.publicUser(record), phoneHash }, smsVerificationRequired: false };
   }
 
   async matchContacts(hashes) {
     await this.ensureLoaded();
     const now = Date.now();
     const matches = [];
+    const seen = new Set();
     for (const h of (Array.isArray(hashes) ? hashes.slice(0, 2000) : [])) {
       const key = String(h || "").toLowerCase();
-      const u = this.usersByHash.get(key);
-      if (u) {
+      const uid = this.userIdByHash.get(key);
+      const u = uid ? this.usersById.get(uid) : null;
+      if (u && !seen.has(key)) {
+        seen.add(key);
         matches.push({
           userId: u.userId,
-          phoneHash: u.phoneHash,
+          phoneHash: key,
           displayName: u.displayName,
-          username: u.username,
+          username: u.username || "",
           online: (now - (u.lastSeen || 0)) < 60000,
           lastSeen: u.lastSeen || 0,
         });
@@ -106,17 +457,21 @@ export class UserDirectory extends DurableObject {
     const q = String(query || "").trim();
     if (!q) return { ok: true, matches: [] };
     const now = Date.now();
-    const norm = normalizePhone(q);
-    const qHash = norm ? await sha256Hex(norm) : "";
+    const normP = normalizePhone(q);
+    const normE = normalizeEmail(q);
+    const qHash = normP ? await sha256Hex(normP) : (normE ? await sha256Hex(normE) : "");
     const qUser = q.toLowerCase().replace(/^@/, "");
     const out = [];
-    for (const u of this.usersByHash.values()) {
-      if ((qHash && u.phoneHash === qHash) || (qUser && u.username && u.username === qUser)) {
+    for (const u of this.usersById.values()) {
+      const matchHash = qHash && (u.phoneHash === qHash || (u.contactHashes || []).includes(qHash));
+      const matchEmail = normE && (u.primaryEmail === normE || (u.secondaryEmails || []).includes(normE));
+      const matchUser = qUser && u.username && u.username === qUser;
+      if (matchHash || matchEmail || matchUser) {
         out.push({
           userId: u.userId,
-          phoneHash: u.phoneHash,
+          phoneHash: u.phoneHash || "",
           displayName: u.displayName,
-          username: u.username,
+          username: u.username || "",
           online: (now - (u.lastSeen || 0)) < 60000,
           lastSeen: u.lastSeen || 0,
         });
@@ -127,12 +482,11 @@ export class UserDirectory extends DurableObject {
 
   async heartbeat(userId) {
     await this.ensureLoaded();
-    for (const u of this.usersByHash.values()) {
-      if (u.userId === userId) {
-        u.lastSeen = Date.now();
-        await this.persist();
-        return { ok: true };
-      }
+    const u = this.usersById.get(userId);
+    if (u) {
+      u.lastSeen = Date.now();
+      await this.persist();
+      return { ok: true };
     }
     return { ok: false };
   }
@@ -733,6 +1087,60 @@ export default {
           "Cache-Control": "no-cache",
         },
       });
+    }
+
+    const bearer = (request.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "").trim();
+
+    if (path.startsWith("/api/auth/")) {
+      const action = path.slice("/api/auth/".length);
+      const dir = env.USER_DIRECTORY.getByName("global");
+      const body = request.method === "POST" ? await request.json().catch(() => ({})) : {};
+      if (request.method === "POST" && action === "request-email-code") {
+        const res = await dir.requestEmailCode({ ...body, token: bearer });
+        return jsonResponse(res, res.status || 200);
+      }
+      if (request.method === "POST" && action === "verify-email-code") {
+        const res = await dir.verifyEmailCode(body);
+        return jsonResponse(res, res.status || 200);
+      }
+      if (request.method === "POST" && action === "request-phone-code") {
+        const res = await dir.requestPhoneCode(body);
+        return jsonResponse(res, res.status || 200);
+      }
+    }
+
+    if (path.startsWith("/api/account/")) {
+      const action = path.slice("/api/account/".length);
+      const dir = env.USER_DIRECTORY.getByName("global");
+      const body = request.method === "POST" ? await request.json().catch(() => ({})) : {};
+      if (request.method === "GET" && action === "me") {
+        const res = await dir.getMe(bearer);
+        return jsonResponse(res, res.status || 200);
+      }
+      if (request.method === "POST" && action === "profile") {
+        const res = await dir.updateProfile(bearer, body);
+        return jsonResponse(res, res.status || 200);
+      }
+      if (request.method === "POST" && action === "email/add") {
+        const res = await dir.addVerifiedEmail(bearer, body);
+        return jsonResponse(res, res.status || 200);
+      }
+      if (request.method === "POST" && action === "email/set-primary") {
+        const res = await dir.setPrimaryEmail(bearer, body);
+        return jsonResponse(res, res.status || 200);
+      }
+      if (request.method === "POST" && action === "email/remove") {
+        const res = await dir.removeEmail(bearer, body);
+        return jsonResponse(res, res.status || 200);
+      }
+      if (request.method === "POST" && action === "phone/remove") {
+        const res = await dir.removePhone(bearer);
+        return jsonResponse(res, res.status || 200);
+      }
+      if (request.method === "POST" && action === "delete") {
+        const res = await dir.deleteAccount(bearer);
+        return jsonResponse(res, res.status || 200);
+      }
     }
 
     if (path.startsWith("/api/users/")) {
