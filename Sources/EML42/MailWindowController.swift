@@ -382,7 +382,7 @@ struct MailRootView: View {
                 }
                 .background(.ultraThinMaterial)
             }
-            .navigationSplitViewColumnWidth(min: 205, ideal: 228, max: 270)
+            .navigationSplitViewColumnWidth(min: 175, ideal: 190, max: 225)
         } content: {
             VStack(spacing: 0) {
                 // Crisp Flat Filter Bar (ZERO pills!)
@@ -464,12 +464,14 @@ struct MailRootView: View {
                 }
             }
             .searchable(text: $state.searchText, prompt: "Поиск писем…")
-            .navigationSplitViewColumnWidth(min: 310, ideal: 350, max: 440)
+            .navigationSplitViewColumnWidth(min: 255, ideal: 285, max: 340)
         } detail: {
             if let msg = state.selectedMessage {
                 readingPane(msg)
+                    .frame(minWidth: 460)
             } else {
                 emptyDetailView
+                    .frame(minWidth: 460)
             }
         }
         .toolbar {
@@ -534,19 +536,20 @@ struct MailRootView: View {
     @ViewBuilder
     private func messageRow(_ msg: MailMessage) -> some View {
         let avColor = senderAvatarColor(for: msg.senderDisplayName)
+        let isSelected = state.selectedMessageId == msg.id
         HStack(alignment: .top, spacing: 10) {
             ZStack(alignment: .topLeading) {
                 RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .fill(avColor.opacity(0.16))
+                    .fill(isSelected ? Color.white.opacity(0.22) : avColor.opacity(0.16))
                     .frame(width: 32, height: 32)
                     .overlay(
                         Text(senderInitials(for: msg.senderDisplayName))
                             .font(.system(size: 11.5, weight: .bold))
-                            .foregroundStyle(avColor)
+                            .foregroundStyle(isSelected ? Color.white : avColor)
                     )
                 if !msg.isRead {
                     RoundedRectangle(cornerRadius: 2)
-                        .fill(accent)
+                        .fill(isSelected ? Color.white : accent)
                         .frame(width: 7, height: 7)
                         .offset(x: -2, y: -2)
                 }
@@ -635,39 +638,15 @@ struct MailRootView: View {
                 Divider()
             }
 
-            // Crisp Reading Header
-            VStack(alignment: .leading, spacing: 12) {
-                HStack(alignment: .top, spacing: 12) {
-                    Text(msg.subject)
-                        .font(.system(size: 20, weight: .bold))
-                        .textSelection(.enabled)
-                    Spacer()
-                    // Subtle Flat Action Strip (ZERO pills!)
-                    HStack(spacing: 4) {
-                        headerActionButton("Ответить", icon: "arrowshape.turn.up.left") {
-                            state.composeContext = .init(replyTo: msg, forward: false)
-                        }
-                        headerActionButton("Переслать", icon: "arrowshape.turn.up.right") {
-                            state.composeContext = .init(replyTo: msg, forward: true)
-                        }
-                        headerIconButton(msg.isStarred ? "star.fill" : "star", help: "В избранные", tint: msg.isStarred ? .orange : .secondary) {
-                            state.toggleStar(msg)
-                        }
-                        headerIconButton("envelope.badge", help: "Отметить непрочитанным") {
-                            state.markRead(msg, read: false)
-                        }
-                        headerIconButton("square.and.arrow.down", help: "Сохранить как .eml") {
-                            saveAsEML(msg)
-                        }
-                        headerIconButton("video", help: "Позвонить отправителю в COM42", tint: .indigo) {
-                            let slug = msg.senderDisplayName.lowercased().filter { $0.isASCII && ($0.isLetter || $0.isNumber) }
-                            let room = slug.isEmpty ? "mail-\(Int.random(in: 1000...9999))" : "call-\(String(slug.prefix(20)))"
-                            if let u = URL(string: "com42://join/\(room)") { NSWorkspace.shared.open(u) }
-                        }
-                    }
-                }
+            // Crisp Reading Header (Subject full-width on Row 1, Sender on Row 2, Actions on Row 3 — NEVER squeezes!)
+            VStack(alignment: .leading, spacing: 10) {
+                Text(msg.subject)
+                    .font(.system(size: 19, weight: .bold))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .textSelection(.enabled)
 
-                HStack(spacing: 10) {
+                HStack(alignment: .center, spacing: 10) {
                     RoundedRectangle(cornerRadius: 7, style: .continuous)
                         .fill(avColor.opacity(0.16))
                         .frame(width: 34, height: 34)
@@ -678,8 +657,13 @@ struct MailRootView: View {
                         )
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(spacing: 6) {
-                            Text(msg.senderDisplayName).font(.system(size: 13.5, weight: .semibold))
-                            Text(msg.from).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1)
+                            Text(msg.senderDisplayName)
+                                .font(.system(size: 13.5, weight: .semibold))
+                                .lineLimit(1)
+                            Text(msg.from)
+                                .font(.system(size: 12))
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
                         }
                         if !msg.to.isEmpty {
                             Text("Кому: \(msg.to)" + (msg.cc.isEmpty ? "" : " · Копия: \(msg.cc)"))
@@ -688,10 +672,38 @@ struct MailRootView: View {
                                 .lineLimit(1)
                         }
                     }
-                    Spacer()
+                    Spacer(minLength: 8)
                     Text(msg.dateISO)
                         .font(.system(size: 11.5))
                         .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .fixedSize()
+                }
+
+                // Clean Single-Row Action Strip (every button fixedSize, zero vertical wrapping!)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        headerActionButton("Ответить", icon: "arrowshape.turn.up.left") {
+                            state.composeContext = .init(replyTo: msg, forward: false)
+                        }
+                        headerActionButton("Переслать", icon: "arrowshape.turn.up.right") {
+                            state.composeContext = .init(replyTo: msg, forward: true)
+                        }
+                        headerActionButton(msg.isStarred ? "В избранных" : "Звезда", icon: msg.isStarred ? "star.fill" : "star", tint: msg.isStarred ? .orange : .primary) {
+                            state.toggleStar(msg)
+                        }
+                        headerActionButton("Непрочитано", icon: "envelope.badge") {
+                            state.markRead(msg, read: false)
+                        }
+                        headerActionButton("Сохранить .eml", icon: "square.and.arrow.down") {
+                            saveAsEML(msg)
+                        }
+                        headerActionButton("Позвонить", icon: "video", tint: .indigo) {
+                            let slug = msg.senderDisplayName.lowercased().filter { $0.isASCII && ($0.isLetter || $0.isNumber) }
+                            let room = slug.isEmpty ? "mail-\(Int.random(in: 1000...9999))" : "call-\(String(slug.prefix(20)))"
+                            if let u = URL(string: "com42://join/\(room)") { NSWorkspace.shared.open(u) }
+                        }
+                    }
                 }
 
                 // Attachments Row (native icons + Open & Save)
@@ -778,15 +790,17 @@ struct MailRootView: View {
     }
 
     @ViewBuilder
-    private func headerActionButton(_ title: String, icon: String, action: @escaping () -> Void) -> some View {
+    private func headerActionButton(_ title: String, icon: String, tint: Color = .primary, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 5) {
                 Image(systemName: icon).font(.system(size: 11.5))
-                Text(title).font(.system(size: 11.5, weight: .medium))
+                Text(title).font(.system(size: 11.5, weight: .medium)).lineLimit(1)
             }
+            .foregroundStyle(tint)
             .padding(.horizontal, 9)
             .padding(.vertical, 5)
             .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .fixedSize()
         }
         .buttonStyle(.plain)
     }
@@ -1189,7 +1203,7 @@ final class MailWindowController: NSWindowController {
                            backing: .buffered, defer: false)
         win.title = "EML42"
         win.toolbarStyle = .unified
-        win.minSize = NSSize(width: 900, height: 580)
+        win.minSize = NSSize(width: 960, height: 600)
         win.contentViewController = NSHostingController(rootView: MailRootView())
         win.center()
         super.init(window: win)
