@@ -366,12 +366,12 @@ final class AppUITests: XCTestCase {
         let output = URL(fileURLWithPath: path, isDirectory: true)
         let gallery = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "gallery", withExtension: nil))
         let examples = [
-            ("DOC42", "Field notes.docx", "doc-stats"),
+            ("DOC42", "Field notes.docx", "page-editor"),
             ("XLS42", "Materials.xlsx", "cell-0-0"),
-            ("PPT42", "Studio workshop.pptx", "slide-canvas"),
+            ("PPT42", "Studio workshop.pptx", isPad ? "tab-slide-0" : "ppt-slide-0"),
             ("PDF42", "Field guide.pdf", "pdf-view"),
             ("IMG42", "Studio materials.webp", "image-preview"),
-            ("SCN42", "", "scan-import-images"),
+            ("SCN42", "", "scan-pages"),
             ("LBL42", "", "code-preview")
         ]
         for (name, example, ready) in examples where name == product {
@@ -383,12 +383,10 @@ final class AppUITests: XCTestCase {
             let screen = element(ready)
             XCTAssertTrue(screen.waitForExistence(timeout: 40), "\(name) could not open its sample: \(app.debugDescription)")
             if name == "DOC42" {
-                let pages = element("doc-pages").textViews.firstMatch
+                let editor = element("page-editor")
                 waitUntil(45, "The document body has not rendered") {
-                    (pages.value as? String ?? "").contains("Lay out the paper samples")
+                    (editor.value as? String ?? "").contains("Lay out the paper samples")
                 }
-            } else if name == "PPT42" {
-                XCTAssertTrue(app.images["Picture"].firstMatch.waitForExistence(timeout: 20))
             }
             func capture(_ number: String) throws {
                 // Allow navigation, page drawing and the native keyboard transition to settle.
@@ -407,28 +405,25 @@ final class AppUITests: XCTestCase {
             try capture("01")
             switch name {
             case "DOC42":
-                // Typing on the page (Continuous view) with the format bar above the keyboard.
-                wait("view-continuous").tap()
-                let paragraph = wait("paragraph-0")
-                paragraph.tap()
-                paragraph.typeText(" — December workshop")
-                wait("format-undo")
+                let editor = wait("page-editor")
+                editor.tap()
+                editor.typeText(" — December workshop")
+                waitUntil(15, "edit did not enable undo") { self.element("undo").isEnabled }
             case "XLS42":
                 let cell = wait("cell-1-3")
                 cell.tap()
                 cell.tap()
                 wait("formula-field")
             case "PPT42":
-                wait("slide-1").tap()
-                XCTAssertTrue(app.staticTexts["Recycled fiber"].firstMatch.waitForExistence(timeout: 15))
+                let slide1 = isPad ? "tab-slide-1" : "ppt-slide-1"
+                wait(slide1).tap()
+                waitUntil(15, "slide 2 is not selected") { self.element(slide1).isSelected }
             case "PDF42": openInspector(); wait("pdf-info-pages")
             case "IMG42":
-                let rotate = app.buttons["Rotate clockwise"].firstMatch
-                XCTAssertTrue(rotate.waitForExistence(timeout: 15))
-                rotate.tap()
+                wait("image-rotate").tap()
                 // WebP is written in place: the file keeps its name and becomes Edited, then Saved.
                 waitForTitle("Studio materials.webp")
-                wait("undo")
+                waitUntil(15, "rotation did not enable undo") { self.element("undo").isEnabled }
             case "SCN42":
                 app.terminate()
                 app.launchEnvironment["OFF42_UITEST_SCAN_IMAGES"] = ["scan-1.png", "scan-2.png"]

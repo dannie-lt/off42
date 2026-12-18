@@ -1033,8 +1033,13 @@ impl Host {
                 }
                 return;
             }
-            let button = egui::Button::new(RichText::new(&action).color(Color32::WHITE)).fill(self.info.accent).corner_radius(6).min_size(Vec2::new(0.0, 30.0));
-            let response = ui.add(button);
+            let max_action = (ui.available_width() - 76.0).max(80.0);
+            let button = egui::Button::new(RichText::new(&action).color(Color32::WHITE))
+                .truncate()
+                .fill(self.info.accent)
+                .corner_radius(6)
+                .min_size(Vec2::new(0.0, 30.0));
+            let response = ui.add_sized(Vec2::new(max_action.min(ui.available_width()), 30.0), button);
             let label = action.clone();
             response.widget_info(|| WidgetInfo::labeled(Role::Button, true, &label));
             if response.clicked() {

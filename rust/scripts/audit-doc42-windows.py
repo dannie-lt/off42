@@ -245,7 +245,11 @@ def audit_print_layout(binary, output):
         original = ui.text(edit)
         baseline = output / "doc-print-layout-before.rtf"
         save(process, main, baseline, RTF_FORMAT, b"{\\rtf")
-        assert desk_window(process, main) is None, "Print Layout is off by default"
+        wait_sheets(process, main, lambda s: s == (1, count),
+                    f"Print Layout is on by default with {count} sheets, editor on sheet 1")
+        assert u.GetMenuState(ui.window_menu(main), PRINT_LAYOUT, 0) & 8, "Print Layout menu item checked by default"
+        ui.command(main, PRINT_LAYOUT)
+        ui.wait_for(lambda: desk_window(process, main) is None, "toggling Print Layout off hides the sheets", process)
         ui.command(main, PRINT_LAYOUT)
         wait_sheets(process, main, lambda s: s == (1, count), f"Print Layout with {count} sheets, editor on sheet 1")
         assert u.GetMenuState(ui.window_menu(main), PRINT_LAYOUT, 0) & 8, "Print Layout menu item checked"
