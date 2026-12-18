@@ -87,7 +87,7 @@ final class NoteStore: ObservableObject {
             let key = u.lastPathComponent
             return Self.parseNote(
                 url: u, text: text, modified: mod,
-                icon: prefs.icons[key] ?? "📝",
+                icon: prefs.icons[key] ?? "doc.text",
                 tint: prefs.tints[key] ?? .none,
                 isPinned: prefs.pinned.contains(key)
             )
@@ -97,7 +97,7 @@ final class NoteStore: ObservableObject {
         }
     }
 
-    static func parseNote(url: URL, text: String, modified: Date, icon: String = "📝", tint: NoteTint = .none, isPinned: Bool = false) -> NoteItem {
+    static func parseNote(url: URL, text: String, modified: Date, icon: String = "doc.text", tint: NoteTint = .none, isPinned: Bool = false) -> NoteItem {
         var title = url.deletingPathExtension().lastPathComponent
         var tagSet = Set<String>()
         var openT = 0, doneT = 0
@@ -116,7 +116,7 @@ final class NoteStore: ObservableObject {
         return NoteItem(url: url, title: title, body: text, icon: icon, tint: tint, isPinned: isPinned, tags: tagSet.sorted(), openTasks: openT, doneTasks: doneT, modified: modified)
     }
 
-    func createNote(title: String = "Новая заметка", body: String? = nil, icon: String = "📝", tint: NoteTint = .none) -> NoteItem {
+    func createNote(title: String = "Новая заметка", body: String? = nil, icon: String = "doc.text", tint: NoteTint = .none) -> NoteItem {
         let stem = title.lowercased().filter { $0.isLetter || $0.isNumber || $0 == "-" || $0 == " " }.replacingOccurrences(of: " ", with: "-")
         let url = folderURL.appendingPathComponent((stem.isEmpty ? "note" : stem) + "-\(Int(Date().timeIntervalSince1970)).md")
         let content = body ?? "# \(title)\n\n"
@@ -180,7 +180,7 @@ final class NoteStore: ObservableObject {
         - [x] Многопользовательские звонки в COM42
         - [ ] Проверить синхронизацию почты в EML42
         - [ ] Добавить общие теги и быстрые карточки #off42 #план
-        """, icon: "🚀", tint: .amber)
+        """, icon: "paperplane", tint: .amber)
 
         _ = createNote(title: "Идеи по продуктам", body: """
         # Идеи по продуктам
@@ -190,7 +190,7 @@ final class NoteStore: ObservableObject {
         - Мгновенный переход из заметки в DOC42 для печати
 
         #идеи #дизайн
-        """, icon: "💡", tint: .sky)
+        """, icon: "lightbulb", tint: .sky)
     }
 }
 
@@ -211,7 +211,7 @@ struct NotRootView: View {
     @State private var editingText = ""
 
     private let accent = Color(red: 0.85, green: 0.47, blue: 0.02)
-    private let emojiChoices = ["📝", "💡", "🚀", "📌", "✅", "🔥", "📚", "🎯", "🧠", "🗓"]
+    private let symbolChoices = ["doc.text", "lightbulb", "paperplane", "pin", "checkmark.circle", "flame", "book", "calendar", "folder", "star"]
 
     var filteredNotes: [NoteItem] {
         let q = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -315,8 +315,11 @@ struct NotRootView: View {
     private func noteCard(_ note: NoteItem) -> some View {
         let lines = note.body.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
         VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .top) {
-                Text(note.icon).font(.system(size: 22))
+            HStack(alignment: .top, spacing: 8) {
+                Image(systemName: note.icon.contains(".") || note.icon.allSatisfy(\.isASCII) ? note.icon : "doc.text")
+                    .font(.system(size: 17, weight: .medium))
+                    .foregroundStyle(note.tint == .none ? accent : note.tint.dot)
+                    .frame(width: 22, height: 22)
                 Text(note.title)
                     .font(.system(size: 16, weight: .bold))
                     .lineLimit(2)
@@ -403,7 +406,10 @@ struct NotRootView: View {
             List(selection: $selectedNoteURL) {
                 ForEach(filteredNotes) { n in
                     HStack(spacing: 10) {
-                        Text(n.icon).font(.system(size: 18))
+                        Image(systemName: n.icon.contains(".") || n.icon.allSatisfy(\.isASCII) ? n.icon : "doc.text")
+                            .font(.system(size: 15, weight: .medium))
+                            .foregroundStyle(n.tint == .none ? accent : n.tint.dot)
+                            .frame(width: 20)
                         VStack(alignment: .leading, spacing: 2) {
                             HStack(spacing: 4) {
                                 if n.isPinned { Image(systemName: "pin.fill").font(.caption2).foregroundStyle(accent) }
@@ -428,20 +434,22 @@ struct NotRootView: View {
                 VStack(spacing: 0) {
                     // Notion-style Block Formatting Toolbar
                     HStack(spacing: 8) {
-                        Menu(note.icon) {
-                            ForEach(emojiChoices, id: \.self) { em in
-                                Button(em) { store.setIcon(note, icon: em) }
+                        Menu {
+                            ForEach(symbolChoices, id: \.self) { sym in
+                                Button { store.setIcon(note, icon: sym) } label: { Label(sym, systemImage: sym) }
                             }
+                        } label: {
+                            Image(systemName: note.icon.contains(".") || note.icon.allSatisfy(\.isASCII) ? note.icon : "doc.text")
                         }
                         .menuStyle(.borderlessButton)
-                        .frame(width: 34)
+                        .frame(width: 30)
 
                         Button("H1") { insertBlock("\n# Заголовок\n") }
                         Button("H2") { insertBlock("\n## Подзаголовок\n") }
-                        Button("☑ Задача") { insertBlock("\n- [ ] Новая задача") }
-                        Button("• Список") { insertBlock("\n- Пункт") }
-                        Button("«Цитата»") { insertBlock("\n> Важная мысль") }
-                        Button("</> Код") { insertBlock("\n```\nкод\n```\n") }
+                        Button { insertBlock("\n- [ ] Новая задача") } label: { Label("Задача", systemImage: "checkmark.square") }
+                        Button { insertBlock("\n- Пункт") } label: { Label("Список", systemImage: "list.bullet") }
+                        Button { insertBlock("\n> Важная мысль") } label: { Label("Цитата", systemImage: "text.quote") }
+                        Button { insertBlock("\n```\nкод\n```\n") } label: { Label("Код", systemImage: "chevron.left.forwardslash.chevron.right") }
 
                         Spacer()
 
