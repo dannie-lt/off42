@@ -29,6 +29,17 @@ final class LocalCallServer {
     private var signalQueues: [String: [SignalMessage]] = [:]
     private var activeCallSlugs: Set<String> = []
     private var closedCallSlugs: Set<String> = []
+    private var roomStrokes: [String: [AnnotationStroke]] = [:]
+
+    struct AnnotationStroke: Codable {
+        let id: String
+        let x1: Double
+        let y1: Double
+        let x2: Double
+        let y2: Double
+        let color: String
+        let width: Double
+    }
 
     var onActiveCallsChanged: (([String: Int]) -> Void)?
 
@@ -186,6 +197,19 @@ final class LocalCallServer {
                 return httpResponse(status: "200 OK", contentType: "application/json", body: Data("{\"ok\":true}".utf8))
             }
 
+            if method == "POST" && action == "annotate" {
+                struct Req: Codable { let clear: Bool?; let stroke: AnnotationStroke? }
+                if let r = try? JSONDecoder().decode(Req.self, from: Data(bodyStr.utf8)) {
+                    if r.clear == true {
+                        roomStrokes[slug] = []
+                    } else if let st = r.stroke {
+                        roomStrokes[slug, default: []].append(st)
+                        if (roomStrokes[slug]?.count ?? 0) > 2000 { roomStrokes[slug]?.removeFirst(500) }
+                    }
+                }
+                return httpResponse(status: "200 OK", contentType: "application/json", body: Data("{\"ok\":true}".utf8))
+            }
+
             if method == "GET" && (action == "poll" || action == "state") {
                 let peerId = queryParam(query, name: "peerId") ?? ""
                 if !peerId.isEmpty, let idx = roomPeers[slug]?.firstIndex(where: { $0.peerId == peerId }) {
@@ -198,9 +222,10 @@ final class LocalCallServer {
                     let peers: [PeerInfo]
                     let signals: [SignalMessage]
                     let messages: [ComChatMessage]
+                    let strokes: [AnnotationStroke]
                     let closed: Bool
                 }
-                let payload = PollResp(peers: peers, signals: sigs, messages: store.messages(for: room.id), closed: closedCallSlugs.contains(slug))
+                let payload = PollResp(peers: peers, signals: sigs, messages: store.messages(for: room.id), strokes: roomStrokes[slug] ?? [], closed: closedCallSlugs.contains(slug))
                 let json = (try? JSONEncoder().encode(payload)) ?? Data("{}".utf8)
                 return httpResponse(status: "200 OK", contentType: "application/json", body: json)
             }
