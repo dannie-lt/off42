@@ -7,13 +7,13 @@ enum MailboxKind: String, CaseIterable, Codable {
 
     var title: String {
         switch self {
-        case .inbox: return "Inbox"
-        case .starred: return "Starred"
-        case .sent: return "Sent"
-        case .drafts: return "Drafts"
-        case .outbox: return "Outbox"
-        case .archive: return "Archive"
-        case .trash: return "Trash"
+        case .inbox: return "Входящие"
+        case .starred: return "Избранные"
+        case .sent: return "Отправленные"
+        case .drafts: return "Черновики"
+        case .outbox: return "Исходящие"
+        case .archive: return "Архив"
+        case .trash: return "Корзина"
         }
     }
 
