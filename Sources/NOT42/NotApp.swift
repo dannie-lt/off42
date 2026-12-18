@@ -49,8 +49,8 @@ final class NoteStore: ObservableObject {
 
     @Published var notes: [NoteItem] = []
     let folderURL: URL = {
-        let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
-            .appendingPathComponent("NOT42", isDirectory: true)
+        let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
+            .appendingPathComponent("NOT42/Notes", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir
     }()
@@ -252,7 +252,7 @@ struct NotRootView: View {
                     } label: {
                         HStack {
                             Image(systemName: "folder")
-                            Text("~/Documents/NOT42").font(.caption)
+                            Text("Открыть папку заметок").font(.caption)
                             Spacer()
                         }
                         .padding(12)
