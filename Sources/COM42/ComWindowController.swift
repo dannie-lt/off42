@@ -308,7 +308,7 @@ struct ComRootView: View {
                             .foregroundStyle(accent)
                         Text("Вход в COM42")
                             .font(.system(size: 22, weight: .bold))
-                        Text("Офлайн-приложения OFF42 работают без регистрации. Для мессенджера, видеозвонков и AI-агента войдите в единый Dannie ID (по email, телефону или DN-ID).")
+                        Text("Офлайн-приложения OFF42 работают без регистрации. Для мессенджера, видеозвонков и AI-агента войдите в единый Dannie ID (по email, телефону или DNN ID).")
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                             .multilineTextAlignment(.center)
@@ -1288,10 +1288,10 @@ private struct AddContactSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Добавить контакт").font(.title3.bold())
-            Text("Найти пользователя можно тремя способами: по OFF42 ID, по номеру телефона или по основному email.").font(.caption).foregroundStyle(.secondary)
+            Text("Найти пользователя можно тремя способами: по DNN ID (DNN + 10 цифр), по номеру телефона или по основному email.").font(.caption).foregroundStyle(.secondary)
             TextField("Имя контакта (необязательно)", text: $name).textFieldStyle(.roundedBorder)
             HStack {
-                TextField("OFF42 ID (u-…), телефон или основной email", text: $phoneOrUser).textFieldStyle(.roundedBorder)
+                TextField("DNN-1234567890, телефон или основной email", text: $phoneOrUser).textFieldStyle(.roundedBorder)
                 Button("Найти") {
                     ComRelayClient.shared.lookupUser(phoneOrUser) { arr in
                         foundMatches = arr

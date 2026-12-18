@@ -11,7 +11,7 @@ import SwiftUI
 /// Persisted once at `~/Library/Application Support/OFF42/account.json` so signing in once unlocks all OFF42 apps.
 struct OFF42Account: Codable, Equatable {
     var userId: String = ""           // OIDC `sub` (immutable UUID)
-    var dnccId: String = ""           // Short ID `DN-XXXXXX` from `dncc_id` claim
+    var dnccId: String = ""           // Short ID `DNN-XXXXXXXXXX` (DNN + 10 digits) from `dncc_id` / `dnn_id` claim
     var sessionToken: String = ""     // OIDC / DNN access_token
     var refreshToken: String = ""     // OIDC refresh_token
     var displayName: String = NSFullUserName().isEmpty ? "User" : NSFullUserName()
@@ -219,7 +219,7 @@ final class OFF42AccountStore: ObservableObject {
                 let idToken = (obj["id_token"] as? String) ?? access
                 let claims = Self.decodeJWTPayload(idToken) ?? Self.decodeJWTPayload(access) ?? [:]
                 self.account.userId = (claims["sub"] as? String) ?? self.account.userId
-                self.account.dnccId = (claims["dncc_id"] as? String) ?? ""
+                self.account.dnccId = (claims["dnn_id"] as? String) ?? (claims["dncc_id"] as? String) ?? ""
                 self.account.sessionToken = access
                 self.account.refreshToken = (obj["refresh_token"] as? String) ?? ""
                 self.account.primaryEmail = ((claims["email"] as? String) ?? "").lowercased()
@@ -302,7 +302,7 @@ final class OFF42AccountStore: ObservableObject {
         let email = (user["email"] as? String) ?? account.primaryEmail
 
         account.userId = uid.isEmpty ? ("dnn-" + email.lowercased()) : uid
-        account.dnccId = (user["dncc_id"] as? String) ?? (user["dnccId"] as? String) ?? account.dnccId
+        account.dnccId = (user["dnn_id"] as? String) ?? (user["dnnId"] as? String) ?? (user["dncc_id"] as? String) ?? (user["dnccId"] as? String) ?? account.dnccId
         account.sessionToken = accessToken
         account.firstName = fn
         account.lastName = ln
@@ -491,7 +491,7 @@ struct OFF42AccountSheet: View {
             } label: {
                 HStack {
                     Image(systemName: "person.badge.shield.checkmark.fill")
-                    Text(store.busy ? "Ожидание входа в браузере…" : "Войти через login.dannie.cc (Email · Телефон · DN-ID)")
+                    Text(store.busy ? "Ожидание входа в браузере…" : "Войти через login.dannie.cc (Email · Телефон · DNN ID)")
                         .fontWeight(.semibold)
                 }
                 .frame(maxWidth: .infinity)
