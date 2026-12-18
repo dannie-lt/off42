@@ -22,11 +22,17 @@ function nowTime() {
 export class CallRoom extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
-    this.peers = new Map();       // peerId -> { peerId, name, lastSeen, sharingScreen, micMuted }
+    this.peers = new Map();       // peerId -> { peerId, name, lastSeen, sharingScreen, micMuted, camOff }
+    this.waiting = new Map();     // peerId -> { peerId, name, lastSeen, requestedAt }
+    this.rejected = new Set();    // peerId rejected by host
     this.signals = new Map();     // peerId -> [Signal]
     this.messages = [];           // ChatMessage[]
     this.strokes = [];            // AnnotationStroke[]
-    this.hostPeerId = null;       // First joiner is host; null = horizontal (equal rights) mode
+    this.hostToken = null;        // Secret token of room creator (never in guest invite URL)
+    this.hostName = null;
+    this.hostPeerId = null;       // Active host peerId; null = horizontal mode (after host leaves)
+    this.hostHasJoined = false;   // True once organizer has entered at least once
+    this.waitingRoom = false;     // True when organizer requires admission approval
     this.wasActive = false;
     this.closed = false;
   }
@@ -44,7 +50,7 @@ export class CallRoom extends DurableObject {
 
   canModerate(actorId) {
     if (!actorId || !this.peers.has(actorId)) return false;
-    // Host has moderation rights; when hostPeerId === null (horizontal mode), everyone has equal rights
+    // Host always has rights; if hostPeerId === null (horizontal mode), everyone in room has equal rights
     return this.hostPeerId === null || this.hostPeerId === actorId;
   }
 
@@ -59,13 +65,18 @@ export class CallRoom extends DurableObject {
         this.signals.delete(id);
       }
     }
+    for (const [id, w] of this.waiting.entries()) {
+      if (now - w.lastSeen > 15000) {
+        this.waiting.delete(id);
+      }
+    }
     if (hostTimedOut) {
       this.hostPeerId = null;
       if (this.peers.size > 0) {
         this.pushSystem("Хозяин вышел — встреча перешла в горизонтальный режим (у всех равные права).");
       }
     }
-    if (before > 0 && this.peers.size === 0 && this.wasActive) {
+    if (before > 0 && this.peers.size === 0 && this.waiting.size === 0 && this.wasActive) {
       this.wasActive = false;
       this.closed = true;
       this.hostPeerId = null;
@@ -74,31 +85,142 @@ export class CallRoom extends DurableObject {
     }
   }
 
-  async joinPeer(peerId, sender) {
+  async createRoom(hostToken, hostName, waitingRoom) {
+    if (hostToken && (!this.hostToken || this.hostToken === hostToken)) {
+      this.hostToken = String(hostToken).slice(0, 128);
+      this.hostName = String(hostName || "Организатор").slice(0, 64);
+      this.waitingRoom = waitingRoom !== false; // default true for organized meetings
+      this.closed = false;
+    }
+    return { ok: true, waitingRoom: this.waitingRoom };
+  }
+
+  async joinPeer(peerId, sender, hostToken, micMuted, camOff) {
     this.pruneStale();
-    const wasEmpty = this.peers.size === 0;
+    const name = (sender || "Гость").slice(0, 64);
+    const isCreator = Boolean(hostToken && this.hostToken && hostToken === this.hostToken);
+    const claimNewHost = Boolean(hostToken && !this.hostToken && this.peers.size === 0);
+
+    if (claimNewHost) {
+      this.hostToken = String(hostToken).slice(0, 128);
+      this.hostName = name;
+      this.waitingRoom = true;
+    }
+
+    const isHost = isCreator || claimNewHost || (!this.hostToken && this.peers.size === 0);
+
+    // If waiting room is enabled (or organizer hasn't arrived yet) and this is a guest -> Waiting Room!
+    const hostNotYetArrived = Boolean(this.hostToken && !this.hostHasJoined && !isHost);
+    const requiresApproval = !isHost && (hostNotYetArrived || this.waitingRoom);
+
+    if (requiresApproval) {
+      this.rejected.delete(peerId);
+      this.waiting.set(peerId, {
+        peerId,
+        name,
+        lastSeen: Date.now(),
+        requestedAt: Date.now(),
+        micMuted: !!micMuted,
+        camOff: !!camOff,
+      });
+      return {
+        status: "waiting",
+        hostPresent: this.hostPeerId !== null,
+        hostName: this.hostName,
+        waitingRoom: this.waitingRoom,
+      };
+    }
+
+    // Admitted directly (Host, or waiting room is disabled)
     this.closed = false;
     this.wasActive = true;
-    const name = (sender || "Гость").slice(0, 64);
-    if (wasEmpty) {
+    this.waiting.delete(peerId);
+    this.rejected.delete(peerId);
+
+    if (isHost) {
       this.hostPeerId = peerId;
+      this.hostHasJoined = true;
+      this.hostName = name;
     }
+
     this.peers.set(peerId, {
       peerId,
       name,
       lastSeen: Date.now(),
       sharingScreen: false,
-      micMuted: false,
+      micMuted: !!micMuted,
+      camOff: !!camOff,
     });
     this.pushSystem(
       this.hostPeerId === peerId
-        ? `${name} создал встречу (хозяин)`
+        ? `${name} вошёл как хозяин встречи`
         : `${name} подключился к звонку`
     );
     return {
+      status: "admitted",
       peers: Array.from(this.peers.values()),
+      waiting: this.canModerate(peerId) ? Array.from(this.waiting.values()) : [],
       hostPeerId: this.hostPeerId,
+      waitingRoom: this.waitingRoom,
     };
+  }
+
+  async admitGuest(actorId, targetId, allow, admitAll) {
+    this.pruneStale();
+    if (!this.canModerate(actorId)) {
+      return { ok: false, status: 403, error: "Только хозяин может одобрять вход" };
+    }
+    const actor = this.peers.get(actorId);
+    if (admitAll) {
+      let count = 0;
+      for (const [id, w] of Array.from(this.waiting.entries())) {
+        this.waiting.delete(id);
+        this.peers.set(id, {
+          peerId: id,
+          name: w.name,
+          lastSeen: Date.now(),
+          sharingScreen: false,
+          micMuted: !!w.micMuted,
+          camOff: !!w.camOff,
+        });
+        count++;
+      }
+      if (count > 0) this.pushSystem(`${actor.name} впустил всех ожидающих (${count}).`);
+      return { ok: true, admitted: count };
+    }
+    const w = this.waiting.get(targetId);
+    if (!w) return { ok: false, status: 404, error: "Гость уже не в комнате ожидания" };
+    this.waiting.delete(targetId);
+    if (allow) {
+      this.peers.set(targetId, {
+        peerId: targetId,
+        name: w.name,
+        lastSeen: Date.now(),
+        sharingScreen: false,
+        micMuted: !!w.micMuted,
+        camOff: !!w.camOff,
+      });
+      this.pushSystem(`${actor.name} одобрил вход для ${w.name}.`);
+    } else {
+      this.rejected.add(targetId);
+      this.pushSystem(`${actor.name} отклонил запрос на вход от ${w.name}.`);
+    }
+    return { ok: true };
+  }
+
+  async setWaitingRoom(actorId, enabled) {
+    this.pruneStale();
+    if (!this.canModerate(actorId)) {
+      return { ok: false, status: 403, error: "Нет прав" };
+    }
+    this.waitingRoom = !!enabled;
+    const actor = this.peers.get(actorId);
+    this.pushSystem(
+      this.waitingRoom
+        ? `${actor.name} включил комнату ожидания (вход по одобрению).`
+        : `${actor.name} отключил комнату ожидания (свободный вход).`
+    );
+    return { ok: true, waitingRoom: this.waitingRoom };
   }
 
   async updatePeerStatus(peerId, status) {
@@ -107,6 +229,7 @@ export class CallRoom extends DurableObject {
     p.lastSeen = Date.now();
     if (typeof status.sharingScreen === "boolean") p.sharingScreen = status.sharingScreen;
     if (typeof status.micMuted === "boolean") p.micMuted = status.micMuted;
+    if (typeof status.camOff === "boolean") p.camOff = status.camOff;
     return { ok: true };
   }
 
@@ -147,6 +270,10 @@ export class CallRoom extends DurableObject {
   }
 
   async leavePeer(peerId, endForAll) {
+    if (this.waiting.has(peerId)) {
+      this.waiting.delete(peerId);
+      return { ok: true, hostPeerId: this.hostPeerId };
+    }
     const leaver = this.peers.get(peerId)?.name || "Участник";
     const allowEndForAll = endForAll && (this.hostPeerId === null || this.hostPeerId === peerId);
     if (allowEndForAll) {
@@ -157,7 +284,11 @@ export class CallRoom extends DurableObject {
           this.signals.set(id, q);
         }
       }
+      for (const [id] of this.waiting.entries()) {
+        this.rejected.add(id);
+      }
       this.peers.clear();
+      this.waiting.clear();
       this.hostPeerId = null;
       this.wasActive = false;
       this.closed = true;
@@ -168,7 +299,7 @@ export class CallRoom extends DurableObject {
       this.peers.delete(peerId);
       this.signals.delete(peerId);
       if (wasHost) this.hostPeerId = null;
-      if (this.peers.size === 0 && this.wasActive) {
+      if (this.peers.size === 0 && this.waiting.size === 0 && this.wasActive) {
         this.wasActive = false;
         this.closed = true;
         this.hostPeerId = null;
@@ -185,13 +316,15 @@ export class CallRoom extends DurableObject {
 
   async enqueueSignal(sig) {
     if (!sig || !sig.to || !sig.type) return { ok: false };
+    if (!this.peers.has(sig.from)) return { ok: false };
     const q = this.signals.get(sig.to) || [];
     q.push(sig);
     this.signals.set(sig.to, q);
     return { ok: true };
   }
 
-  async addChat(sender, body) {
+  async addChat(peerId, sender, body) {
+    if (peerId && !this.peers.has(peerId)) return { ok: false };
     const text = String(body || "").trim().slice(0, 2000);
     if (!text) return { ok: false };
     this.messages.push({
@@ -218,13 +351,56 @@ export class CallRoom extends DurableObject {
   async poll(peerId) {
     if (peerId && this.peers.has(peerId)) {
       this.peers.get(peerId).lastSeen = Date.now();
+    } else if (peerId && this.waiting.has(peerId)) {
+      this.waiting.get(peerId).lastSeen = Date.now();
     }
     this.pruneStale();
+
+    // If this peer was rejected from waiting room -> return rejected status with zero room data!
+    if (peerId && this.rejected.has(peerId)) {
+      this.rejected.delete(peerId);
+      return { status: "rejected", peers: [], signals: [], messages: [], strokes: [], closed: this.closed };
+    }
+
+    // If this peer is still waiting -> NEVER leak peers, signals, chat, or strokes!
+    if (peerId && this.waiting.has(peerId)) {
+      return {
+        status: "waiting",
+        hostPresent: this.hostPeerId !== null,
+        hostName: this.hostName,
+        waitingRoom: this.waitingRoom,
+        peers: [],
+        signals: [],
+        messages: [],
+        strokes: [],
+        closed: this.closed,
+      };
+    }
+
     const sigs = peerId ? (this.signals.get(peerId) || []) : [];
     if (peerId) this.signals.delete(peerId);
+
+    // If peer is neither in peers nor waiting (e.g. kicked), only return their pending signals (e.g. 'kicked')
+    if (peerId && !this.peers.has(peerId)) {
+      return {
+        status: "removed",
+        peers: [],
+        waiting: [],
+        hostPeerId: this.hostPeerId,
+        waitingRoom: this.waitingRoom,
+        signals: sigs,
+        messages: [],
+        strokes: [],
+        closed: this.closed,
+      };
+    }
+
     return {
+      status: "admitted",
       peers: Array.from(this.peers.values()),
+      waiting: this.canModerate(peerId) ? Array.from(this.waiting.values()) : [],
       hostPeerId: this.hostPeerId,
+      waitingRoom: this.waitingRoom,
       signals: sigs,
       messages: this.messages,
       strokes: this.strokes,
@@ -292,9 +468,23 @@ export default {
       const action = rest[1];
       const stub = env.CALL_ROOM.getByName(slug);
 
+      if (request.method === "POST" && action === "create") {
+        const body = await request.json().catch(() => ({}));
+        return jsonResponse(await stub.createRoom(body.hostToken, body.hostName, body.waitingRoom));
+      }
       if (request.method === "POST" && action === "join") {
         const body = await request.json().catch(() => ({}));
-        return jsonResponse(await stub.joinPeer(body.peerId, body.sender));
+        return jsonResponse(await stub.joinPeer(body.peerId, body.sender, body.hostToken, body.micMuted, body.camOff));
+      }
+      if (request.method === "POST" && action === "admit") {
+        const body = await request.json().catch(() => ({}));
+        const res = await stub.admitGuest(body.actorId, body.targetId, body.allow !== false, !!body.admitAll);
+        return jsonResponse(res, res.status || 200);
+      }
+      if (request.method === "POST" && action === "waiting-room") {
+        const body = await request.json().catch(() => ({}));
+        const res = await stub.setWaitingRoom(body.actorId, body.enabled);
+        return jsonResponse(res, res.status || 200);
       }
       if (request.method === "POST" && action === "leave") {
         const body = await request.json().catch(() => ({}));
@@ -315,7 +505,7 @@ export default {
       }
       if (request.method === "POST" && action === "send") {
         const body = await request.json().catch(() => ({}));
-        return jsonResponse(await stub.addChat(body.sender, body.body));
+        return jsonResponse(await stub.addChat(body.peerId, body.sender, body.body));
       }
       if (request.method === "POST" && action === "annotate") {
         const body = await request.json().catch(() => ({}));

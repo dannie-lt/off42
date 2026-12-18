@@ -19,6 +19,7 @@ struct ComRoom: Codable, Equatable {
     var title: String
     var kind: ComRoomKind
     var participants: [String]
+    var hostToken: String? = nil
 }
 
 struct ComServerConfig: Codable, Equatable {
@@ -67,20 +68,39 @@ final class ComStore {
         }
     }
 
-    func ensureRoom(slug rawSlug: String, title: String? = nil, kind: ComRoomKind = .meeting) -> ComRoom {
+    func ensureRoom(slug rawSlug: String, title: String? = nil, kind: ComRoomKind = .meeting, asHost: Bool = true) -> ComRoom {
         let slug = sanitizeSlug(rawSlug)
         if let existing = rooms.first(where: { $0.slug == slug }) { return existing }
+        let token = asHost ? UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased() : nil
         let room = ComRoom(
             id: "room-\(slug)",
             slug: slug,
             title: title ?? slug.replacingOccurrences(of: "-", with: " ").capitalized,
             kind: kind,
-            participants: [config.displayName]
+            participants: [config.displayName],
+            hostToken: token
         )
         rooms.insert(room, at: 0)
         save()
+        if let token { registerRoomOnRelay(slug: slug, hostToken: token) }
         DispatchQueue.main.async { self.onChange?() }
         return room
+    }
+
+    func registerRoomOnRelay(slug: String, hostToken: String) {
+        let base = config.publicBaseURL.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        guard let url = URL(string: "\(base)/api/room/\(slug)/create") else { return }
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.setValue("COM42/1.0", forHTTPHeaderField: "User-Agent")
+        let payload: [String: Any] = [
+            "hostToken": hostToken,
+            "hostName": config.displayName,
+            "waitingRoom": true
+        ]
+        req.httpBody = try? JSONSerialization.data(withJSONObject: payload)
+        URLSession.shared.dataTask(with: req).resume()
     }
 
     func addMessage(roomSlug: String, sender: String, body: String, isSystem: Bool = false) {
@@ -112,10 +132,14 @@ final class ComStore {
     func embedCallURL(for room: ComRoom) -> URL? {
         let base = inviteLink(for: room)
         var comps = URLComponents(string: base)
-        comps?.queryItems = [
+        var items = [
             URLQueryItem(name: "autojoin", value: "1"),
             URLQueryItem(name: "name", value: config.displayName)
         ]
+        if let token = room.hostToken, !token.isEmpty {
+            items.append(URLQueryItem(name: "hostToken", value: token))
+        }
+        comps?.queryItems = items
         return comps?.url
     }
 

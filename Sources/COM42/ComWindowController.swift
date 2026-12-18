@@ -494,13 +494,13 @@ private struct JoinLinkSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Войти по приглашению").font(.title3.bold())
-            TextField("https://meet.off42.app/join/… или com42://join/…", text: $link).textFieldStyle(.roundedBorder)
+            TextField("https://com.off42.cc/join/… или com42://join/…", text: $link).textFieldStyle(.roundedBorder)
             HStack {
                 Spacer()
                 Button("Отмена") { dismiss() }
                 Button("Подключиться") {
                     if let slug = ComStore.parseInviteSlug(link) {
-                        let r = ComStore.shared.ensureRoom(slug: slug)
+                        let r = ComStore.shared.ensureRoom(slug: slug, asHost: false)
                         ComAppState.shared.selectedRoomId = r.id
                         ComAppState.shared.inCallRoomSlug = r.slug
                     }
@@ -568,7 +568,7 @@ final class ComWindowController: NSWindowController {
     required init?(coder: NSCoder) { fatalError("init(coder:) not supported") }
 
     func joinRoom(slug: String, autoStartCall: Bool = true) {
-        let r = ComStore.shared.ensureRoom(slug: slug)
+        let r = ComStore.shared.ensureRoom(slug: slug, asHost: false)
         ComAppState.shared.selectedRoomId = r.id
         if autoStartCall { ComAppState.shared.inCallRoomSlug = r.slug }
     }
