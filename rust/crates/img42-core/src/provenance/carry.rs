@@ -287,6 +287,9 @@ fn apply(output: &[u8], change: &Change) -> Result<Vec<u8>, Error> {
                 vp8x.extend(&(height - 1).to_le_bytes()[..3]);
                 chunks.insert(0, (*b"VP8X", vp8x));
             }
+            if chunks[0].1.len() < 10 {
+                return Err(Error::InvalidImage);
+            }
             chunks[0].1[0] |= 0x04;
             chunks.push((*b"XMP ", xmp.as_bytes().to_vec()));
         }
@@ -330,7 +333,7 @@ fn webp_canvas(chunks: &[([u8; 4], Vec<u8>)]) -> Option<(u32, u32, bool)> {
         b"VP8 " if data.len() >= 10 && data[3..6] == [0x9d, 0x01, 0x2a] => {
             let w = u16::from_le_bytes([data[6], data[7]]) & 0x3fff;
             let h = u16::from_le_bytes([data[8], data[9]]) & 0x3fff;
-            Some((u32::from(w), u32::from(h), false))
+            (w > 0 && h > 0).then_some((u32::from(w), u32::from(h), false))
         }
         _ => None,
     }
@@ -496,6 +499,9 @@ pub fn remove_metadata(bytes: &[u8]) -> Result<MetadataRemoval, Error> {
             let end = (at + 8).checked_add(len).filter(|e| *e <= bytes.len()).ok_or(Error::InvalidImage)?;
             let kind = &bytes[at..at + 4];
             if kind == b"VP8X" {
+                if len < 10 {
+                    return Err(Error::InvalidImage);
+                }
                 vp8x_at = Some(out.len());
             }
             if !matches!(kind, b"EXIF" | b"XMP " | b"C2PA") {

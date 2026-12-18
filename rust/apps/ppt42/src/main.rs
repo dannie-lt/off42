@@ -864,7 +864,7 @@ impl suite42_app::App for Ppt {
             if suite42_app::TechnicalElement::from_png(&object.media).is_none() {
                 return Err("Choose a technical object".into());
             }
-            object.media = raster.png;
+            object.media = raster.png.into();
             object.width = raster.width_points;
             object.height = raster.height_points;
             self.deck.update_object(object)?;

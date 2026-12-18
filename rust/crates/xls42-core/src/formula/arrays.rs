@@ -237,6 +237,8 @@ pub(super) fn handles(name: &str) -> bool {
             | "HLOOKUP"
             | "XMATCH"
             | "LOOKUP"
+            | "ARRAYTOTEXT"
+            | "VALUETOTEXT"
             | "TEXTSPLIT"
             | "LINEST"
             | "LOGEST"
@@ -258,6 +260,7 @@ pub(super) fn dynamic(name: &str) -> bool {
             | "SEQUENCE"
             | "RANDARRAY"
             | "TRANSPOSE"
+            | "VALUETOTEXT"
             | "TEXTSPLIT"
             | "MODE.MULT"
             | "LINEST"
@@ -334,12 +337,74 @@ impl Args<'_> {
 pub(super) fn call(name: &str, args: &[Option<Value>], steps: &mut usize) -> Value {
     calculate(name, Args(args), steps).unwrap_or_else(Value::Error)
 }
+fn to_text(name: &str, x: Args<'_>, steps: &mut usize) -> Result<Value> {
+    x.count(1, 2)?;
+    let strict = match x.number(1, Some(0.0))? {
+        0.0 => false,
+        1.0 => true,
+        _ => return Err("#VALUE!"),
+    };
+    let grid = x.grid(0)?;
+    charge(steps, grid.values.len())?;
+    let encode = |v: Value, blank: bool| -> Result<String> {
+        if matches!(v, Value::Error("#LIMIT!")) {
+            return Err("#LIMIT!");
+        }
+        let quote = strict && !blank && matches!(v, Value::Text(_));
+        let mut raw = if blank { String::new() } else { v.display() };
+        if raw.encode_utf16().take(32768).count() > 32767 {
+            return Err("#VALUE!");
+        }
+        if quote {
+            raw = format!("\"{}\"", raw.replace('"', "\"\""));
+            if raw.encode_utf16().count() > 32767 {
+                return Err("#VALUE!");
+            }
+        }
+        Ok(raw)
+    };
+    if name == "VALUETOTEXT" {
+        let mut values = Vec::with_capacity(grid.values.len());
+        for (v, blank) in grid.values.into_iter().zip(grid.blanks) {
+            values.push(encode(v, blank).map(Value::Text).unwrap_or_else(Value::Error));
+        }
+        return Ok(if values.len() == 1 {
+            values.remove(0)
+        } else {
+            Grid::new(grid.rows, grid.cols, values)?.value()
+        });
+    }
+    let mut output = String::new();
+    let mut length = if strict { 2 } else { 0 };
+    if strict {
+        output.push('{');
+    }
+    for (i, (v, blank)) in grid.values.into_iter().zip(grid.blanks).enumerate() {
+        let separator = if i == 0 { "" } else if !strict { ", " }
+            else if i % grid.cols == 0 { ";" } else { "," };
+        let item = encode(v, blank)?;
+        length += separator.len() + item.encode_utf16().count();
+        if length > 32767 {
+            return Err("#VALUE!");
+        }
+        output.push_str(separator);
+        output.push_str(&item);
+    }
+    if strict {
+        output.push('}');
+    }
+    Ok(Value::Text(output))
+}
+
 fn calculate(name: &str, x: Args<'_>, steps: &mut usize) -> Result<Value> {
     if matches!(
         name,
         "REGEX" | "REGEXTEST" | "REGEXEXTRACT" | "REGEXREPLACE"
     ) {
         return text_regex::calculate(name, &x, steps);
+    }
+    if matches!(name, "ARRAYTOTEXT" | "VALUETOTEXT") {
+        return to_text(name, x, steps);
     }
     if name == "TEXTSPLIT" {
         return text_split::calculate(&x, steps);

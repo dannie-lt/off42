@@ -118,3 +118,17 @@ fn inserted_blocks_keep_the_next_line_apart() {
     s.apply(&Command::Image { at: 0, src: "a.png".into(), alt: "".into() }).unwrap();
     assert_eq!(s.source(), "Intro.\n\n![](a.png)\n");
 }
+
+#[test]
+fn short_html_comments_and_data_href_attributes_do_not_panic_or_corrupt() {
+    let s1 = Session::new(Kind::Markdown, "<!-->\n\nHello\n");
+    assert_eq!(s1.blocks().len(), 1);
+    let s2 = Session::new(Kind::Markdown, "<!--->\n\nHello\n");
+    assert_eq!(s2.blocks().len(), 1);
+
+    let mut html = Session::new(Kind::Html, "<p><a data-href=\"keep\" href=\"https://old.example\">Link</a></p>\n");
+    let a = at(&html, "Link");
+    link(&mut html, a, a + 4, "https://new.example", None);
+    assert!(html.source().contains("data-href=\"keep\""), "{}", html.source());
+    assert!(html.source().contains("href=\"https://new.example\""), "{}", html.source());
+}

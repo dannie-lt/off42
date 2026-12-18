@@ -335,7 +335,7 @@ impl PdfDocument {
         {
             return Err("Added attachments exceed 64 MB".into());
         }
-        state.attachments_added.push((name.to_owned(), data.to_vec()));
+        state.attachments_added.push((name.to_owned(), data.into()));
         self.apply_edit(state)
     }
 
@@ -343,7 +343,7 @@ impl PdfDocument {
     pub fn attachment_bytes(&self, name: &str) -> Result<Vec<u8>, String> {
         let state = self.history.current();
         if let Some((_, data)) = state.attachments_added.iter().find(|(n, _)| n == name) {
-            return Ok(data.clone());
+            return Ok(data.to_vec());
         }
         if state.attachments_removed.contains(name) {
             return Err("Attachment not found".into());

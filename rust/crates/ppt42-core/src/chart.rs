@@ -234,7 +234,7 @@ fn hex(c: [u8; 3]) -> String {
 }
 fn parse_hex(v: &str) -> Option<[u8; 3]> {
     let v = v.trim_start_matches('#');
-    if v.len() != 6 {
+    if v.len() != 6 || !v.is_ascii() {
         return None;
     }
     Some([
@@ -740,6 +740,9 @@ fn nice_step(range: f64) -> f64 {
     }
     let raw = range / 5.0;
     let magnitude = 10f64.powf(raw.log10().floor());
+    if magnitude == 0.0 || !magnitude.is_finite() {
+        return 1.0;
+    }
     let normalized = raw / magnitude;
     let nice = if normalized <= 1.0 {
         1.0
@@ -914,11 +917,19 @@ pub fn layout(chart: &Chart, width: f64, height: f64) -> Vec<Mark> {
     let band = if horizontal { ph / n as f64 } else { pw / n as f64 };
     let xpos = |x: f64| left + (x - xlo) / (xhi - xlo) * pw;
     if chart.kind == ChartKind::Scatter {
-        let mut x = xlo;
-        while x <= xhi + xstep * 1e-6 {
-            let p = xpos(x);
-            marks.push(Mark::Text { x: p - 20.0, y: plot_bottom + 1.0, width: 40.0, height: 12.0, text: number((x / xstep).round() * xstep), points: 7.5, bold: false, align: 0 });
-            x += xstep;
+        if xstep > 0.0 && xstep.is_finite() && xlo.is_finite() && xhi.is_finite() {
+            let mut x = xlo;
+            let mut ticks = 0usize;
+            while x <= xhi + xstep * 1e-6 && ticks < 40 {
+                let p = xpos(x);
+                marks.push(Mark::Text { x: p - 20.0, y: plot_bottom + 1.0, width: 40.0, height: 12.0, text: number((x / xstep).round() * xstep), points: 7.5, bold: false, align: 0 });
+                let next = x + xstep;
+                if next <= x {
+                    break;
+                }
+                x = next;
+                ticks += 1;
+            }
         }
     } else {
         let every = ((n as f64 * 30.0) / if horizontal { ph } else { pw }).ceil().max(1.0) as usize;
@@ -1245,5 +1256,18 @@ mod tests {
         assert_eq!(found.len(), 2);
         assert_eq!(found[0], edited);
         assert_eq!(found[1].type_label(), "Column");
+    }
+
+    #[test]
+    fn non_ascii_hex_and_extreme_scatter_axes_do_not_panic_or_loop() {
+        assert_eq!(parse_hex("中文"), None);
+        assert_eq!(parse_hex("#中文"), None);
+        let mut chart = Chart::sample();
+        chart.kind = ChartKind::Scatter;
+        chart.categories = vec!["-1e308".into(), "1e308".into()];
+        chart.series.truncate(1);
+        chart.series[0].values = vec![Some(1.0), Some(2.0)];
+        let marks = layout(&chart, 400.0, 200.0);
+        assert!(!marks.is_empty());
     }
 }

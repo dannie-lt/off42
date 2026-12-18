@@ -112,7 +112,11 @@ pub fn place_image(data: &[u8], index: usize, rect: [f64; 4], width: u32, height
     if signed(&doc) {
         return Err("This PDF is digitally signed; changing its pages would invalidate the signature".into());
     }
-    let page = *doc.get_pages().get(&(index as u32 + 1)).ok_or("No such PDF page")?;
+    let page_num = u32::try_from(index)
+        .ok()
+        .and_then(|i| i.checked_add(1))
+        .ok_or("No such PDF page")?;
+    let page = *doc.get_pages().get(&page_num).ok_or("No such PDF page")?;
     let (x0, x1) = (rect[0].min(rect[2]), rect[0].max(rect[2]));
     let (y0, y1) = (rect[1].min(rect[3]), rect[1].max(rect[3]));
     let (w, h) = (x1 - x0, y1 - y0);

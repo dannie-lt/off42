@@ -545,7 +545,11 @@ impl<'a> Builder<'a> {
         // Comment-only HTML blocks show nothing: they stay in the source between blocks.
         if b.style == Style::Raw {
             let raw = self.src[idx.byte(b.source[0])..idx.byte(b.source[1])].trim();
-            if raw.is_empty() || (raw.starts_with("<!--") && raw.ends_with("-->") && !raw[4..raw.len() - 3].contains("-->")) {
+            if raw.is_empty()
+                || raw == "<!-->"
+                || raw == "<!--->"
+                || (raw.len() >= 7 && raw.starts_with("<!--") && raw.ends_with("-->") && !raw[4..raw.len() - 3].contains("-->"))
+            {
                 return;
             }
         }

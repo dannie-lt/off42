@@ -20,7 +20,8 @@ pub fn images_pdf(width: f64, height: f64, data: &[u8], pages: &str) -> Result<V
     if !(width.is_finite() && height.is_finite() && width > 0.0 && height > 0.0 && width <= 14_400.0 && height <= 14_400.0) {
         return Err("Unsupported PDF slide dimensions".into());
     }
-    if pages.iter().map(|p| p.length).sum::<usize>() != data.len() {
+    let total = pages.iter().try_fold(0usize, |acc, p| acc.checked_add(p.length));
+    if total != Some(data.len()) {
         return Err("The page pictures do not match their lengths".into());
     }
     let mut out: Vec<u8> = b"%PDF-1.7\n%\xE2\xE3\xCF\xD3\n".to_vec();

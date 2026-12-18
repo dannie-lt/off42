@@ -273,32 +273,34 @@ impl Parser<'_, '_> {
         }
     }
     fn comparison(&mut self) -> Value {
-        let left = self.expr();
-        self.space();
-        let remaining = &self.input[self.pos..];
-        let (op, len) = if remaining.starts_with(b"<=") {
-            (0, 2)
-        } else if remaining.starts_with(b">=") {
-            (1, 2)
-        } else if remaining.starts_with(b"<>") {
-            (2, 2)
-        } else if remaining.starts_with(b"=") {
-            (3, 1)
-        } else if remaining.starts_with(b"<") {
-            (4, 1)
-        } else if remaining.starts_with(b">") {
-            (5, 1)
-        } else {
-            return left;
-        };
-        self.pos += len;
-        let right = self.expr();
-        if matches!(left, Value::Array(_)) || matches!(right, Value::Array(_)) {
-            arrays::broadcast(&[left, right], &mut self.eval.steps, |v| {
-                compare_scalar(v[0].clone(), v[1].clone(), op)
-            })
-        } else {
-            compare_scalar(left, right, op)
+        let mut left = self.expr();
+        loop {
+            self.space();
+            let remaining = &self.input[self.pos..];
+            let (op, len) = if remaining.starts_with(b"<=") {
+                (0, 2)
+            } else if remaining.starts_with(b">=") {
+                (1, 2)
+            } else if remaining.starts_with(b"<>") {
+                (2, 2)
+            } else if remaining.starts_with(b"=") {
+                (3, 1)
+            } else if remaining.starts_with(b"<") {
+                (4, 1)
+            } else if remaining.starts_with(b">") {
+                (5, 1)
+            } else {
+                return left;
+            };
+            self.pos += len;
+            let right = self.expr();
+            left = if matches!(left, Value::Array(_)) || matches!(right, Value::Array(_)) {
+                arrays::broadcast(&[left, right], &mut self.eval.steps, |v| {
+                    compare_scalar(v[0].clone(), v[1].clone(), op)
+                })
+            } else {
+                compare_scalar(left, right, op)
+            };
         }
     }
 
@@ -390,7 +392,13 @@ impl Parser<'_, '_> {
     fn primary(&mut self) -> Value {
         self.space();
         if self.take(b'{') {
-            return self.array_literal();
+            if self.depth >= MAX_DEPTH {
+                return Value::Error("#LIMIT!");
+            }
+            self.depth += 1;
+            let v = self.array_literal();
+            self.depth -= 1;
+            return v;
         }
         if self.take(b'(') {
             self.depth += 1;
@@ -603,9 +611,6 @@ impl Parser<'_, '_> {
         }
         if references::handles(name) {
             return self.reference_value(name);
-        }
-        if matches!(name, "XMATCH" | "HLOOKUP") {
-            return self.extended_lookup(name);
         }
         if self.depth > MAX_DEPTH {
             return Value::Error("#LIMIT!");
@@ -1024,13 +1029,12 @@ impl Parser<'_, '_> {
                         .get(&(r.top, col))
                         .is_some_and(|c| c.text.raw().eq_ignore_ascii_case(column))
                     {
-                        return Some((
-                            sheet.id,
-                            r.top + 1,
-                            col,
-                            r.bottom - usize::from(table.total_row),
-                            col,
-                        ));
+                        let top = r.top + 1;
+                        let bottom = r.bottom.checked_sub(usize::from(table.total_row))?;
+                        if top > bottom {
+                            return None;
+                        }
+                        return Some((sheet.id, top, col, bottom, col));
                     }
                 }
             }
@@ -1214,6 +1218,7 @@ impl Parser<'_, '_> {
             None
         };
         let mode = if fallback.is_some() && self.take(b',') {
+            self.space();
             if self.input.get(self.pos) == Some(&b',') || self.input.get(self.pos) == Some(&b')') {
                 0
             } else {
@@ -1226,73 +1231,36 @@ impl Parser<'_, '_> {
         } else {
             0
         };
-        let reverse = if self.take(b',') {
+        let search = if self.take(b',') {
             match self.comparison() {
-                Value::Number(-1.0) => true,
-                Value::Number(1.0) => false,
+                Value::Number(n) if [-2.0, -1.0, 1.0, 2.0].contains(&n) => n as i64,
                 Value::Error(e) => return Value::Error(e),
                 _ => return Value::Error("#VALUE!"),
             }
         } else {
-            false
+            1
         };
         if !self.take(b')') {
             return Value::Error("#ERROR!");
         }
-        let mut best: Option<(usize, Value)> = None;
-        for offset in 0..length {
-            let index = if reverse { length - offset - 1 } else { offset };
-            self.eval.steps += 1;
-            if self.eval.steps > MAX_STEPS {
-                return Value::Error("#LIMIT!");
-            }
-            let value = self.eval.cell(
+        let index = lookup_index(&needle, length, mode as i64, search, |i| {
+            arrays::charge(&mut self.eval.steps, 1)?;
+            let (value, blank) = self.eval.range_value(
                 lookup.0,
-                lookup.1 + if vertical { index } else { 0 },
-                lookup.2 + if vertical { 0 } else { index },
+                lookup.1 + if vertical { i } else { 0 },
+                lookup.2 + if vertical { 0 } else { i },
                 self.depth + 1,
             );
-            if mode == 2 {
-                if let (Value::Text(pattern), Value::Text(text)) = (&needle, &value) {
-                    self.eval.steps = self
-                        .eval
-                        .steps
-                        .saturating_add(pattern.len().saturating_mul(text.len()));
-                    if self.eval.steps > MAX_STEPS {
-                        return Value::Error("#LIMIT!");
-                    }
-                }
+            if blank {
+                return Ok(None);
             }
-            let equal = lookup_equal(&needle, &value)
-                || mode == 2
-                    && matches!((&needle, &value), (Value::Text(pattern), Value::Text(text)) if wildcard(pattern, text));
-            if equal {
-                return self.lookup_result(result, index, vertical);
-            }
-            if mode == -1 || mode == 1 {
-                let valid = lookup_order(&value, &needle).is_some_and(|o| {
-                    if mode == -1 {
-                        o.is_lt()
-                    } else {
-                        o.is_gt()
-                    }
-                });
-                let better = best.as_ref().is_none_or(|(_, old)| {
-                    lookup_order(&value, old).is_some_and(|o| {
-                        if mode == -1 {
-                            o.is_gt()
-                        } else {
-                            o.is_lt()
-                        }
-                    })
-                });
-                if valid && better {
-                    best = Some((index, value));
-                }
-            }
-        }
-        if let Some((index, _)) = best {
-            return self.lookup_result(result, index, vertical);
+            charge_pattern(&mut self.eval.steps, &needle, &value, mode as i64)?;
+            Ok(Some(std::borrow::Cow::Owned(value)))
+        });
+        match index {
+            Ok(Some(index)) => return self.lookup_result(result, index, vertical),
+            Ok(None) => {}
+            Err(e) => return Value::Error(e),
         }
         if let Some(input) = fallback.filter(|input| !input.iter().all(u8::is_ascii_whitespace)) {
             let mut p = Parser {
@@ -2114,6 +2082,76 @@ impl Parser<'_, '_> {
         reference(&self.input[start..self.pos])
     }
 }
+fn charge_pattern(steps: &mut usize, needle: &Value, value: &Value, mode: i64) -> Result<(), &'static str> {
+    if let (2, Value::Text(a), Value::Text(b)) = (mode, needle, value) {
+        arrays::charge(steps, a.len().saturating_mul(b.len()))?;
+    }
+    Ok(())
+}
+
+/// Probe a reference lazily (XLOOKUP) or borrow already evaluated array elements (XMATCH).
+fn lookup_index<'a>(
+    needle: &Value,
+    length: usize,
+    mode: i64,
+    search: i64,
+    mut probe: impl FnMut(usize) -> Result<Option<std::borrow::Cow<'a, Value>>, &'static str>,
+) -> Result<Option<usize>, &'static str> {
+    if let Value::Error(e) = needle {
+        return Err(e);
+    }
+    if ![-1, 0, 1, 2].contains(&mode) || ![-2, -1, 1, 2].contains(&search) {
+        return Err("#VALUE!");
+    }
+    let mut binary = matches!(search, -2 | 2) && mode != 2;
+    let (mut low, mut high) = (0, length);
+    let mut best: Option<(usize, std::borrow::Cow<'a, Value>)> = None;
+    while low < high {
+        let i = if binary {
+            low + (high - low) / 2
+        } else if search < 0 {
+            high -= 1;
+            high
+        } else {
+            low += 1;
+            low - 1
+        };
+        let value = probe(i)?;
+        if matches!(value.as_deref(), Some(Value::Error("#LIMIT!"))) {
+            return Err("#LIMIT!");
+        }
+        let order = value.as_deref().and_then(|v| lookup_order(v, needle));
+        let (Some(value), Some(order)) = (value, order) else {
+            // Blanks and mixed types do not define a partition. Restart in scan order.
+            if binary {
+                binary = false;
+                (low, high) = (0, length);
+                best = None;
+            }
+            continue;
+        };
+        if order.is_eq() || (mode == 2
+            && matches!((needle, value.as_ref()), (Value::Text(a), Value::Text(b)) if wildcard(a, b)))
+        {
+            return Ok(Some(i));
+        }
+        if binary {
+            if order.is_lt() == (search > 0) {
+                low = i + 1;
+            } else {
+                high = i;
+            }
+        }
+        let eligible = (mode < 0 && order.is_lt()) || (mode == 1 && order.is_gt());
+        if eligible && (binary || best.as_ref().is_none_or(|(_, old)| {
+            lookup_order(&value, old).is_some_and(|o| if mode < 0 { o.is_gt() } else { o.is_lt() })
+        })) {
+            best = Some((i, value));
+        }
+    }
+    Ok(best.map(|(index, _)| index))
+}
+
 fn lookup_order(a: &Value, b: &Value) -> Option<std::cmp::Ordering> {
     match (a, b) {
         (Value::Number(a), Value::Number(b)) => a.partial_cmp(b),
@@ -2369,6 +2407,22 @@ pub(super) fn optimization_values_at(book:&Workbook,cells:&[(usize,usize)],now:c
         Value::Number(value)if value.is_finite()=>Some(value),Value::Boolean(value)=>Some(if value{1.}else{0.}),_=>None,
     }).collect()
 }
+impl Workbook {
+    /// A blank display string can still belong to an array. Only evaluate spill
+    /// anchors and their dependencies, without formatting the whole worksheet.
+    pub fn is_empty_destination(&self, row: usize, col: usize) -> bool {
+        if self.cell(row, col) != Some("") {
+            return false;
+        }
+        let sheet = self.active_sheet();
+        let mut eval = Eval::new(self, chrono::Local::now().naive_local());
+        eval.ensure_spills(sheet, 0);
+        eval.steps < MAX_STEPS
+            && eval.spills_done.contains(&sheet)
+            && !eval.spills.contains_key(&(sheet, row, col))
+    }
+}
+
 pub(super) fn calculation_at(book: &Workbook, now: chrono::NaiveDateTime) -> Calculation {
     let sheet = book.active_sheet();
     let mut eval = Eval::new(book, now);
@@ -2445,7 +2499,7 @@ mod common_formula_regression {
             book.set_cell(row, 0, value.to_string()).unwrap();
             book.set_cell(row, 1, (value * 10).to_string()).unwrap();
         }
-        for (row, formula, expected) in [
+        let cases = [
             (3, "=XLOOKUP(4,A1:A3,B1:B3,, -1)", "30"),
             (4, "=XLOOKUP(4,A1:A3,B1:B3,, 1)", "50"),
             (5, "=LOOKUP(4,A1:A3,B1:B3)", "30"),
@@ -2453,9 +2507,54 @@ mod common_formula_regression {
             (7, "=DATE(1900,2,29)", "60"),
             (8, "=DAY(60)", "29"),
             (9, "=CEILING(-2.3,-1)", "-3"),
-        ] {
+        ];
+        for (row, formula, _) in cases {
             book.set_cell(row, 0, formula.into()).unwrap();
-            assert_eq!(book.display_grid()[row][0], expected, "{formula}");
+        }
+        let grid = book.display_grid();
+        for (row, formula, expected) in cases {
+            assert_eq!(grid[row][0], expected, "{formula}");
+        }
+    }
+    #[test]
+    fn sorted_search_probe_count() {
+        for search in [2, -2] {
+            let mut probes = 0;
+            let result = lookup_index(&Value::Number(4094.5), 4096, 1, search, |i| {
+                probes += 1;
+                let n = if search > 0 { i } else { 4095 - i };
+                Ok(Some(std::borrow::Cow::Owned(Value::Number(n as f64))))
+            });
+            assert_eq!(result, Ok(Some(if search > 0 { 4095 } else { 0 })));
+            assert!(probes <= 13, "{probes} probes");
+        }
+    }
+    #[test]
+    fn sorted_lookup_modes_and_boundaries() {
+        let mut book = Workbook::new(16, 6).unwrap();
+        for i in 0..5 {
+            book.set_cell(i, 0, (i + 1).to_string()).unwrap();
+            book.set_cell(i, 1, ((i + 1) * 10).to_string()).unwrap();
+            book.set_cell(15, i + 1, (5 - i).to_string()).unwrap();
+        }
+        let cases = [
+            ("=XLOOKUP(3.5,A1:A5,B1:B5,,1,2)", "40"),
+            ("=XLOOKUP(0,A1:A5,B1:B5,77,-1,2)", "77"),
+            ("=XLOOKUP(1,B16:F16,B16:F16,1/0,0,-2)", "1"),
+            ("=XLOOKUP(7,B16:F16,B16:F16,,1,-2)", "#N/A"),
+            ("=XMATCH(3.5,B16:F16,-1,-2)", "3"),
+            ("=XMATCH(3.5,B16:F16,1,-2)", "2"),
+            ("=XMATCH(5,A1:A5,0,2)", "5"),
+            ("=XMATCH(0,A1:A5,-1,2)", "#N/A"),
+            ("=XLOOKUP(1,A1:A5,B1:B5,,0,3)", "#VALUE!"),
+            ("=XLOOKUP(1/0,A1:A5,B1:B5,77)", "#DIV/0!"),
+        ];
+        for (i, (formula, _)) in cases.iter().enumerate() {
+            book.set_cell(i + 1, 2, (*formula).into()).unwrap();
+        }
+        let grid = book.display_grid();
+        for (i, (formula, expected)) in cases.into_iter().enumerate() {
+            assert_eq!(grid[i + 1][2], expected, "{formula}");
         }
     }
     #[test]
@@ -2509,7 +2608,7 @@ mod common_formula_regression {
             book.set_cell(row, 1, region.into()).unwrap();
             book.set_cell(row, 2, amount.into()).unwrap();
         }
-        for (row, formula, expected) in [
+        let cases = [
             (3, "=SUMIFS(C1:C3,A1:A3,\"apple\",B1:B3,\"east\")", "10"),
             (4, "=COUNTIFS(A1:A3,\"a*\",C1:C3,\">10\")", "1"),
             (5, "=AVERAGEIF(A1:A3,\"apple\",C1:C3)", "15"),
@@ -2526,9 +2625,13 @@ mod common_formula_regression {
             (16, "=TEXT(1.234,\"0.00\")", "1.23"),
             (17, "=VALUE(\"25%\")", "0.25"),
             (18, "=DATEVALUE(\"2024-01-01\")", "45292"),
-        ] {
+        ];
+        for (row, formula, _) in cases {
             book.set_cell(row, 0, formula.into()).unwrap();
-            assert_eq!(book.display_grid()[row][0], expected, "{formula}");
+        }
+        let grid = book.display_grid();
+        for (row, formula, expected) in cases {
+            assert_eq!(grid[row][0], expected, "{formula}");
         }
     }
 }

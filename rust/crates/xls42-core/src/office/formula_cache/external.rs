@@ -199,6 +199,10 @@ pub(super) fn xlsx(
             Some(formula::Value::Error(e)) => ("e", Some(escape_xml(cache_error(e)))),
             None | Some(formula::Value::Array(_)) => ("", None),
         };
+        let raw_cell = &source[cell.range()];
+        let open_end = super::super::dynamic_arrays::xml_nodes::opening(raw_cell)?;
+        let self_closing = raw_cell.as_bytes().get(open_end.wrapping_sub(1)) == Some(&b'/');
+        let has_t = cell.attribute_node("t").is_some();
         if let Some(t) = cell.attribute_node("t") {
             edits.push((
                 t.range().start,
@@ -209,11 +213,8 @@ pub(super) fn xlsx(
                     format!("t=\"{kind}\"")
                 },
             ));
-        } else if !kind.is_empty() {
-            let at = cell.range().start
-                + source[cell.range()]
-                    .find('>')
-                    .ok_or(Error::Invalid("Invalid formula cell"))?;
+        } else if !kind.is_empty() && !(self_closing && cached.is_some()) {
+            let at = cell.range().start + if self_closing { open_end - 1 } else { open_end };
             edits.push((at, at, format!(" t=\"{kind}\"")));
         }
         for old in cell
@@ -223,10 +224,24 @@ pub(super) fn xlsx(
             edits.push((old.range().start, old.range().end, String::new()));
         }
         if let Some(value) = cached {
-            let at = formulas.first().map(|f| f.range().end).unwrap_or_else(|| {
-                cell.range().start + source[cell.range()].find('>').unwrap() + 1
-            });
-            edits.push((at, at, format!("<{p}v>{value}</{p}v>")));
+            if self_closing {
+                let extra_t = if !has_t && !kind.is_empty() {
+                    format!(" t=\"{kind}\"")
+                } else {
+                    String::new()
+                };
+                edits.push((
+                    cell.range().start + open_end - 1,
+                    cell.range().start + open_end + 1,
+                    format!("{extra_t}><{p}v>{value}</{p}v></{p}c>"),
+                ));
+            } else {
+                let at = formulas
+                    .first()
+                    .map(|f| f.range().end)
+                    .unwrap_or(cell.range().start + open_end + 1);
+                edits.push((at, at, format!("<{p}v>{value}</{p}v>")));
+            }
         }
     }
     Ok(apply_edits(source.into(), edits))

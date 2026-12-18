@@ -25,7 +25,7 @@ impl Workbook {
         sheet.cols = sheet.cols.max(range.right + 1);
         state.selection = range;
         let mut trial = Workbook {
-            history: SnapshotHistory::new(state.clone(), 0),
+            history: SnapshotHistory::new(state, 0),
             snapshots: Default::default(),
             next_revision: 1,
             external_source: self.external_source.clone(),
@@ -33,9 +33,10 @@ impl Workbook {
             external_format: self.external_format.clone(),
             external_cache: self.external_cache.clone(),
         };
+        let initial = trial.history.fork(0);
         let result = edit(&mut trial)?;
-        if trial.history.current() != &state {
-            let next = trial.history.current().clone();
+        if trial.history.current() != initial.current() {
+            let next = trial.history.into_current();
             self.validate_external_table_edit(&next)?;
             self.history.apply(next);
         }

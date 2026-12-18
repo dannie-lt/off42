@@ -139,6 +139,15 @@ pub fn install_from_dir(source: &Path, dir: &Path) -> Result<usize, String> {
     install(dir, |name| read_limited(&source.join(name)))
 }
 
+fn sibling_dir(dir: &Path, suffix: &str) -> PathBuf {
+    let mut name = dir
+        .file_name()
+        .map(|n| n.to_os_string())
+        .unwrap_or_else(|| std::ffi::OsString::from("fonts"));
+    name.push(suffix);
+    dir.with_file_name(name)
+}
+
 /// Downloads the pack from `base_url` (ending in `/`, https only) with the system's `curl`, then installs it as
 /// [`install_from_dir`] does.
 #[cfg(not(target_arch = "wasm32"))]
@@ -146,7 +155,7 @@ pub fn download(base_url: &str, dir: &Path) -> Result<usize, String> {
     if !base_url.starts_with("https://") || !base_url.ends_with('/') {
         return Err("The font pack address must be an https:// folder.".into());
     }
-    let staging = dir.with_extension("download");
+    let staging = sibling_dir(dir, ".download");
     let _ = std::fs::remove_dir_all(&staging);
     std::fs::create_dir_all(&staging).map_err(|e| e.to_string())?;
     let fetch = |name: &str| -> Result<Vec<u8>, String> {
@@ -172,7 +181,7 @@ fn install(dir: &Path, read: impl Fn(&str) -> Result<Vec<u8>, String>) -> Result
     let manifest = Manifest::parse(&manifest_data)?;
     let parent = dir.parent().ok_or("The font folder has no parent folder.")?;
     std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-    let staging = dir.with_extension("new");
+    let staging = sibling_dir(dir, ".new");
     let _ = std::fs::remove_dir_all(&staging);
     let mut faces = 0;
     let write = |name: &str, data: &[u8]| -> Result<(), String> {
@@ -197,12 +206,22 @@ fn install(dir: &Path, read: impl Fn(&str) -> Result<Vec<u8>, String>) -> Result
         let _ = std::fs::remove_dir_all(&staging);
         return Err(e);
     }
-    let old = dir.with_extension("old");
+    let old = sibling_dir(dir, ".old");
     let _ = std::fs::remove_dir_all(&old);
-    if dir.exists() {
-        std::fs::rename(dir, &old).map_err(|e| e.to_string())?;
+    let had_old = dir.exists();
+    if had_old {
+        std::fs::rename(dir, &old).map_err(|e| {
+            let _ = std::fs::remove_dir_all(&staging);
+            e.to_string()
+        })?;
     }
-    std::fs::rename(&staging, dir).map_err(|e| e.to_string())?;
+    if let Err(e) = std::fs::rename(&staging, dir) {
+        if had_old {
+            let _ = std::fs::rename(&old, dir);
+        }
+        let _ = std::fs::remove_dir_all(&staging);
+        return Err(e.to_string());
+    }
     let _ = std::fs::remove_dir_all(&old);
     Ok(faces)
 }

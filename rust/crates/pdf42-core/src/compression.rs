@@ -122,7 +122,9 @@ fn drawn_sizes(
                             .and_then(|o| doc.dereference(o).ok())
                             .and_then(|(_, o)| o.as_dict().ok())
                             .or(resources);
-                        let data = stream.decompressed_content().unwrap_or_else(|_| stream.content.clone());
+                        let data = stream
+                            .decompressed_content_with_limit(32 * 1024 * 1024)
+                            .unwrap_or_else(|_| stream.content.clone());
                         drawn_sizes(doc, &data, inner, mul(&matrix, &ctm), depth + 1, sizes);
                     }
                     _ => {}
@@ -166,13 +168,20 @@ fn samples(doc: &Document, stream: &Stream) -> Option<(u32, u32, u8, Vec<u8>, bo
         return None;
     }
     let n = components(doc, d)?;
-    let filters: Vec<&[u8]> = match d.get(b"Filter").ok() {
+    let filters: Vec<&[u8]> = match d.get(b"Filter").ok().and_then(|o| doc.dereference(o).ok()).map(|(_, o)| o) {
         None => Vec::new(),
         Some(Object::Name(f)) => vec![f.as_slice()],
-        Some(Object::Array(a)) => a.iter().filter_map(|o| o.as_name().ok()).collect(),
+        Some(Object::Array(a)) => {
+            let mut list = Vec::with_capacity(a.len());
+            for item in a {
+                let name = doc.dereference(item).ok()?.1.as_name().ok()?;
+                list.push(name);
+            }
+            list
+        }
         Some(_) => return None,
     };
-    let expected = width as usize * height as usize * n as usize;
+    let expected = (width as usize).checked_mul(height as usize)?.checked_mul(n as usize)?;
     match filters.as_slice() {
         [b"DCTDecode"] => {
             let image = image::load_from_memory_with_format(&stream.content, image::ImageFormat::Jpeg).ok()?;
@@ -183,7 +192,11 @@ fn samples(doc: &Document, stream: &Stream) -> Option<(u32, u32, u8, Vec<u8>, bo
             Some((width, height, n, data, true))
         }
         [] | [b"FlateDecode"] => {
-            let data = if filters.is_empty() { stream.content.clone() } else { stream.decompressed_content().ok()? };
+            let data = if filters.is_empty() {
+                stream.content.clone()
+            } else {
+                stream.decompressed_content_with_limit(expected.saturating_add(1)).ok()?
+            };
             (data.len() == expected).then_some((width, height, n, data, false))
         }
         _ => None,

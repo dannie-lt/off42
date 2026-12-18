@@ -99,9 +99,12 @@ impl<'a> Font<'a> {
                         let Some(first) = number(&w[i]) else { break };
                         match w.get(i + 1).and_then(|o| deref(doc, o)) {
                             Some(Object::Array(list)) => {
-                                for (k, v) in list.iter().enumerate() {
-                                    if let Some(v) = number(v) {
-                                        widths.insert(first as u32 + k as u32, v);
+                                if first.is_finite() && first >= 0.0 && first <= u32::MAX as f64 {
+                                    let base = first as u32;
+                                    for (k, v) in list.iter().enumerate() {
+                                        if let (Some(v), Some(code)) = (number(v), u32::try_from(k).ok().and_then(|k| base.checked_add(k))) {
+                                            widths.insert(code, v);
+                                        }
                                     }
                                 }
                                 i += 2;
@@ -123,11 +126,14 @@ impl<'a> Font<'a> {
             }
             (dw, descendant.and_then(|d| dict_of(doc, d, b"FontDescriptor")))
         } else {
-            let first = num_of(doc, font, b"FirstChar").unwrap_or(0.) as u32;
-            if let Some(w) = array_of(doc, font, b"Widths") {
-                for (k, v) in w.iter().enumerate() {
-                    if let Some(v) = deref(doc, v).and_then(number) {
-                        widths.insert(first + k as u32, v);
+            let first_raw = num_of(doc, font, b"FirstChar").unwrap_or(0.);
+            if first_raw.is_finite() && first_raw >= 0.0 && first_raw <= u32::MAX as f64 {
+                let first = first_raw as u32;
+                if let Some(w) = array_of(doc, font, b"Widths") {
+                    for (k, v) in w.iter().enumerate() {
+                        if let (Some(v), Some(code)) = (deref(doc, v).and_then(number), u32::try_from(k).ok().and_then(|k| first.checked_add(k))) {
+                            widths.insert(code, v);
+                        }
                     }
                 }
             }
@@ -350,7 +356,9 @@ impl<'a> Walker<'a> {
                         .filter(|v| v.len() == 6)
                         .map(|v| [v[0], v[1], v[2], v[3], v[4], v[5]])
                         .unwrap_or(IDENTITY);
-                    let data = stream.decompressed_content().unwrap_or_else(|_| stream.content.clone());
+                    let data = stream
+                        .decompressed_content_with_limit(32 * 1024 * 1024)
+                        .unwrap_or_else(|_| stream.content.clone());
                     let inner = dict_of(self.doc, &stream.dict, b"Resources").or(resources);
                     let result = self.walk(&data, inner, mul(&matrix, &ctm), depth + 1, stack);
                     stack.remove(id);

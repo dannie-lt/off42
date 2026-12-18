@@ -45,19 +45,8 @@ pub(super) fn link(s: &mut Session, from: usize, to: usize, href: &str, text: Op
             edits.push((sp.close, format!("]({})", markdown_href(href))));
         } else {
             let open = s.slice(sp.open).to_owned();
-            let lower = open.to_ascii_lowercase();
-            let new = match lower.find("href") {
-                Some(k) => {
-                    let rest = &open[k + 4..];
-                    let eq = rest.find('=').ok_or(Error::Unsupported("this link"))?;
-                    let after = rest[eq + 1..].trim_start();
-                    let skip = open.len() - after.len();
-                    let end = match after.chars().next() {
-                        Some(q @ ('"' | '\'')) => after[1..].find(q).map(|n| skip + n + 2).unwrap_or(open.len() - 1),
-                        _ => skip + after.find(|c: char| c.is_whitespace() || c == '>').unwrap_or(after.len()),
-                    };
-                    format!("{}href=\"{}\"{}", &open[..k], attribute(href), &open[end..])
-                }
+            let new = match find_html_attr(&open, "href") {
+                Some((k, end)) => format!("{}href=\"{}\"{}", &open[..k], attribute(href), &open[end..]),
                 None => format!("{} href=\"{}\">", open.trim_end_matches('>'), attribute(href)),
             };
             edits.push((sp.open, new));
@@ -277,4 +266,57 @@ pub(super) fn table_row(s: &mut Session, b: &Block, at: usize) -> Result<usize, 
             Ok(pos + 1 + u16_len(&indent) + "<tr><td>".len())
         }
     }
+}
+
+/// Finds an attribute by ASCII case-insensitive name in an HTML opening tag, returning its byte range.
+fn find_html_attr(open: &str, name: &str) -> Option<(usize, usize)> {
+    let bytes = open.as_bytes();
+    let mut i = bytes.iter().position(|&b| b == b'<')? + 1;
+    while i < bytes.len() && !bytes[i].is_ascii_whitespace() && bytes[i] != b'>' && bytes[i] != b'/' {
+        i += 1;
+    }
+    while i < bytes.len() {
+        while i < bytes.len() && bytes[i].is_ascii_whitespace() {
+            i += 1;
+        }
+        if i >= bytes.len() || bytes[i] == b'>' || bytes[i] == b'/' {
+            break;
+        }
+        let attr_start = i;
+        while i < bytes.len() && !bytes[i].is_ascii_whitespace() && bytes[i] != b'=' && bytes[i] != b'>' && bytes[i] != b'/' {
+            i += 1;
+        }
+        let attr_name = &open[attr_start..i];
+        while i < bytes.len() && bytes[i].is_ascii_whitespace() {
+            i += 1;
+        }
+        let attr_end = if i < bytes.len() && bytes[i] == b'=' {
+            i += 1;
+            while i < bytes.len() && bytes[i].is_ascii_whitespace() {
+                i += 1;
+            }
+            if i < bytes.len() && matches!(bytes[i], b'"' | b'\'') {
+                let q = bytes[i];
+                i += 1;
+                while i < bytes.len() && bytes[i] != q {
+                    i += 1;
+                }
+                if i < bytes.len() {
+                    i += 1;
+                }
+                i
+            } else {
+                while i < bytes.len() && !bytes[i].is_ascii_whitespace() && bytes[i] != b'>' {
+                    i += 1;
+                }
+                i
+            }
+        } else {
+            attr_start + attr_name.len()
+        };
+        if attr_name.eq_ignore_ascii_case(name) {
+            return Some((attr_start, attr_end));
+        }
+    }
+    None
 }

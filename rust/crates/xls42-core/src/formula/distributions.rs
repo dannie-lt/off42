@@ -972,7 +972,7 @@ mod tests {
     #[test]
     fn domains_missing_arguments_and_the_global_work_budget_are_enforced() {
         let mut book = Workbook::new(20, 2).unwrap();
-        for (i, (formula, expected)) in [
+        let cases = [
             ("=NORM.S.INV(0)", "#NUM!"),
             ("=NORM.DIST(1,0,0,TRUE)", "#NUM!"),
             ("=BETA.DIST(2,2,3,TRUE)", "#NUM!"),
@@ -985,12 +985,13 @@ mod tests {
             ("=CONFIDENCE.T(0.05,1,1)", "#DIV/0!"),
             ("=NORM.INV(0.5,0)", "#VALUE!"),
             ("=ERF()", "#VALUE!"),
-        ]
-        .into_iter()
-        .enumerate()
-        {
+        ];
+        for (i, (formula, _)) in cases.into_iter().enumerate() {
             book.set_cell(i, 0, formula.into()).unwrap();
-            assert_eq!(book.display_grid()[i][0], expected, "{formula}");
+        }
+        let grid = book.display_grid();
+        for (i, (formula, expected)) in cases.into_iter().enumerate() {
+            assert_eq!(grid[i][0], expected, "{formula}");
         }
         let args = [
             Arg::Scalar(Value::Number(10.0)),

@@ -22,12 +22,63 @@ impl Default for SanitizeOptions {
 }
 
 fn is_script_action(doc: &Document, object: &Object) -> bool {
-    let Some(action) = doc.dereference(object).ok().and_then(|(_, o)| o.as_dict().ok()) else { return false };
-    action.get(b"JS").is_ok()
-        || matches!(
-            action.get(b"S").ok().and_then(|o| o.as_name().ok()),
-            Some(b"JavaScript" | b"Launch" | b"ImportData" | b"Rendition")
-        )
+    is_script_action_depth(doc, object, 0)
+}
+
+fn is_script_action_depth(doc: &Document, object: &Object, depth: usize) -> bool {
+    if depth > 16 {
+        return false;
+    }
+    let Ok((_, resolved)) = doc.dereference(object) else { return false };
+    match resolved {
+        Object::Dictionary(action) => {
+            action.get(b"JS").is_ok()
+                || matches!(
+                    action.get(b"S").ok().and_then(|o| o.as_name().ok()),
+                    Some(b"JavaScript" | b"Launch" | b"ImportData" | b"Rendition")
+                )
+        }
+        Object::Array(items) => items.iter().any(|item| is_script_action_depth(doc, item, depth + 1)),
+        _ => false,
+    }
+}
+
+fn strip_nested_js(object: &mut Object, depth: usize) -> bool {
+    if depth > 32 {
+        return false;
+    }
+    let mut removed = false;
+    match object {
+        Object::Dictionary(d) => {
+            if d.remove(b"JS").is_some() {
+                removed = true;
+            }
+            for (_, v) in d.iter_mut() {
+                if strip_nested_js(v, depth + 1) {
+                    removed = true;
+                }
+            }
+        }
+        Object::Stream(s) => {
+            if s.dict.remove(b"JS").is_some() {
+                removed = true;
+            }
+            for (_, v) in s.dict.iter_mut() {
+                if strip_nested_js(v, depth + 1) {
+                    removed = true;
+                }
+            }
+        }
+        Object::Array(items) => {
+            for item in items.iter_mut() {
+                if strip_nested_js(item, depth + 1) {
+                    removed = true;
+                }
+            }
+        }
+        _ => {}
+    }
+    removed
 }
 
 fn remove_name_tree(doc: &mut Document, key: &[u8]) -> bool {
@@ -136,10 +187,10 @@ pub fn sanitize_pdf(data: &[u8], options: SanitizeOptions) -> Result<(Vec<u8>, V
             note("JavaScript");
         }
         // Any JavaScript action object left is now unreferenced and is pruned below; one still reachable
-        // (through an unknown key) is neutralised.
+        // (through an unknown key or nested inline dictionary/array) is neutralised.
         for id in &ids {
-            if let Some(Object::Dictionary(d)) = doc.objects.get_mut(id) {
-                if d.remove(b"JS").is_some() {
+            if let Some(obj) = doc.objects.get_mut(id) {
+                if strip_nested_js(obj, 0) {
                     note("JavaScript");
                 }
             }
@@ -200,7 +251,13 @@ pub fn sanitize_pdf(data: &[u8], options: SanitizeOptions) -> Result<(Vec<u8>, V
                 };
                 if let Some(annots) = annots {
                     let before = annots.len();
-                    annots.retain(|a| a.as_reference().map_or(true, |r| !attachment_annots.contains(&r)));
+                    annots.retain(|a| match a {
+                        Object::Reference(r) => !attachment_annots.contains(r),
+                        Object::Dictionary(d) => {
+                            d.get(b"Subtype").ok().and_then(|o| o.as_name().ok()) != Some(b"FileAttachment")
+                        }
+                        _ => true,
+                    });
                     if annots.len() != before {
                         note("attachments");
                     }
@@ -311,5 +368,41 @@ mod tests {
         assert!(!removed.iter().any(|r| r == "JavaScript" || r == "attachments"));
 
         assert!(sanitize_pdf(b"not a pdf", SanitizeOptions::default()).is_err());
+    }
+
+    #[test]
+    fn sanitizes_inline_next_arrays_and_inline_file_attachment_annots() {
+        let mut doc = Document::load_mem(&text_pdf(&["BT /F1 10 Tf 9 9 Td (SAFE) Tj ET"])).unwrap();
+        let page = *doc.get_pages().values().next().unwrap();
+        let inline_next_js = dictionary! {
+            "Type" => "Annot",
+            "Subtype" => "Link",
+            "Rect" => vec![0.into(), 0.into(), 10.into(), 10.into()],
+            "A" => dictionary! {
+                "S" => "URI",
+                "URI" => Object::string_literal("https://example.org"),
+                "Next" => vec![Object::Dictionary(dictionary! {
+                    "S" => "JavaScript",
+                    "JS" => Object::string_literal("app.alert('INLINE_NEXT_JS')")
+                })]
+            }
+        };
+        let inline_attach = dictionary! {
+            "Type" => "Annot",
+            "Subtype" => "FileAttachment",
+            "Rect" => vec![10.into(), 10.into(), 20.into(), 20.into()],
+            "Contents" => Object::string_literal("INLINE_ATTACH_SECRET")
+        };
+        doc.get_dictionary_mut(page)
+            .unwrap()
+            .set("Annots", vec![Object::Dictionary(inline_next_js), Object::Dictionary(inline_attach)]);
+        let mut input = Vec::new();
+        doc.save_to(&mut input).unwrap();
+        let (output, removed) = sanitize_pdf(&input, SanitizeOptions::default()).unwrap();
+        let plain = all_plain_text(&output);
+        assert!(!plain.contains("INLINE_NEXT_JS"), "inline /Next JS survived");
+        assert!(!plain.contains("INLINE_ATTACH_SECRET"), "inline FileAttachment survived");
+        assert!(removed.iter().any(|r| r == "JavaScript"));
+        assert!(removed.iter().any(|r| r == "attachments"));
     }
 }

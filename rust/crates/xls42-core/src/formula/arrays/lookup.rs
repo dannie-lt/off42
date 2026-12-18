@@ -1,4 +1,4 @@
-use super::super::{lookup_equal, lookup_order, wildcard};
+use super::super::{charge_pattern, lookup_index, lookup_order};
 use super::*;
 fn find(
     needle: &Value,
@@ -7,45 +7,15 @@ fn find(
     search: i64,
     steps: &mut usize,
 ) -> Result<Option<usize>> {
-    if let Value::Error(e) = needle {
-        return Err(e);
-    }
-    if ![-1, 0, 1, 2].contains(&mode) || ![-2, -1, 1, 2].contains(&search) {
-        return Err("#VALUE!");
-    }
-    let mut best: Option<(usize, Value)> = None;
-    for offset in 0..hay.values.len() {
-        let i = if search < 0 {
-            hay.values.len() - 1 - offset
-        } else {
-            offset
-        };
+    lookup_index(needle, hay.values.len(), mode, search, |i| {
         charge(steps, 1)?;
         if hay.blanks[i] {
-            continue;
+            return Ok(None);
         }
         let value = &hay.values[i];
-        if mode == 2 {
-            if let (Value::Text(a), Value::Text(b)) = (needle, value) {
-                charge(steps, a.len().saturating_mul(b.len()))?;
-            }
-        }
-        if lookup_equal(needle, value)
-            || mode == 2 && matches!((needle,value),(Value::Text(a),Value::Text(b))if wildcard(a,b))
-        {
-            return Ok(Some(i));
-        }
-        if matches!(mode, -1 | 1)
-            && lookup_order(value, needle)
-                .is_some_and(|o| if mode < 0 { o.is_lt() } else { o.is_gt() })
-            && best.as_ref().is_none_or(|(_, b)| {
-                lookup_order(value, b).is_some_and(|o| if mode < 0 { o.is_gt() } else { o.is_lt() })
-            })
-        {
-            best = Some((i, value.clone()));
-        }
-    }
-    Ok(best.map(|(i, _)| i))
+        charge_pattern(steps, needle, value, mode)?;
+        Ok(Some(std::borrow::Cow::Borrowed(value)))
+    })
 }
 pub(super) fn call(name: &str, x: &Args<'_>, steps: &mut usize) -> Option<Result<Value>> {
     if !matches!(name, "HLOOKUP" | "XMATCH" | "LOOKUP") {

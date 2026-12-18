@@ -26,14 +26,19 @@ pub fn register(id: &str, style: Style, data: Vec<u8>) -> Result<(), String> {
     if data.len() > 8 * 1024 * 1024 {
         return Err("The font file is too large.".into());
     }
-    let data: &'static [u8] = Box::leak(data.into_boxed_slice());
-    let face = ttf_parser::Face::parse(data, 0).map_err(|_| format!("The {} file is not a font.", info.name))?;
-    let required: &[char] = if info.cyrillic { &['A', 'z', 'Ж', 'я'] } else { &['A', 'z'] };
-    if required.iter().any(|c| face.glyph_index(*c).is_none()) {
-        return Err(format!("The {} file lacks letters the library promises.", info.name));
+    {
+        let face = ttf_parser::Face::parse(&data, 0).map_err(|_| format!("The {} file is not a font.", info.name))?;
+        let required: &[char] = if info.cyrillic { &['A', 'z', 'Ж', 'я'] } else { &['A', 'z'] };
+        if required.iter().any(|c| face.glyph_index(*c).is_none()) {
+            return Err(format!("The {} file lacks letters the library promises.", info.name));
+        }
     }
     let mut map = registry().write().expect("face registry");
-    map.entry((info.id.clone(), style)).or_insert_with(|| &*Box::leak(Box::new(face)));
+    map.entry((info.id.clone(), style)).or_insert_with(|| {
+        let leaked: &'static [u8] = Box::leak(data.into_boxed_slice());
+        let face = ttf_parser::Face::parse(leaked, 0).expect("validated font face");
+        &*Box::leak(Box::new(face))
+    });
     Ok(())
 }
 

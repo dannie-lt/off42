@@ -1473,3 +1473,9 @@ right of the current page. It shows the certificate display name, system time in
 reason. Full Unicode metadata stays in the signature dictionary. The app verifies the CMS signature
 against the prepared bytes before writing the new file. Additional signatures, custom appearance
 placement, trusted timestamps and CryptoPro remain work items.
+
+## Editing API compatibility in the current tree
+
+The Rust field `ppt42_core::SlideObject::media` now holds `Arc<[u8]>`. Use `bytes.into()` to construct it from a vector and `media.as_ref()` to borrow the bytes. The serialized array representation is unchanged. Large edit histories may evict older revisions before reaching the step limit.
+
+The optional `require_empty` flag on `edit42`'s `set_cells` command requires a single empty destination. A rejected request leaves the whole batch unchanged. The mobile bindings add `useFileHistory()` for hosts that already keep file versions and `saveDocumentWithPreview` for an atomic document and preview snapshot. Regenerate both language bindings from this revision together with the native libraries.

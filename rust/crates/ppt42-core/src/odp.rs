@@ -365,12 +365,16 @@ fn rich_text(paragraphs: &[RichParagraph], name: &str, styles: &mut String) -> S
     output
 }
 fn zip_read(z: &mut ZipArchive<Cursor<&[u8]>>, name: &str) -> Result<Vec<u8>, String> {
-    let mut f = z.by_name(name).map_err(|e| e.to_string())?;
-    if f.size() > 32 * 1024 * 1024 {
+    const MAX_PART: u64 = 32 * 1024 * 1024;
+    let f = z.by_name(name).map_err(|e| e.to_string())?;
+    if f.size() > MAX_PART {
         return Err("ODP part exceeds limit".into());
     }
     let mut out = Vec::new();
-    f.read_to_end(&mut out).map_err(|e| e.to_string())?;
+    f.take(MAX_PART + 1).read_to_end(&mut out).map_err(|e| e.to_string())?;
+    if out.len() as u64 > MAX_PART {
+        return Err("ODP part exceeds limit".into());
+    }
     Ok(out)
 }
 fn number(s: Option<&str>) -> Result<f64, String> {
@@ -384,7 +388,11 @@ fn number(s: Option<&str>) -> Result<f64, String> {
     ] {
         if let Some(n) = s.strip_suffix(unit) {
             let n: f64 = n.parse().map_err(|_| "Invalid geometry")?;
-            return Ok(n * factor);
+            let out = n * factor;
+            if !out.is_finite() {
+                return Err("Invalid geometry".into());
+            }
+            return Ok(out);
         }
     }
     Err("Unsupported geometry unit".into())
@@ -405,7 +413,7 @@ fn paragraphs(n: roxmltree::Node<'_, '_>) -> String {
 }
 fn color(value: &str) -> Option<[u8; 3]> {
     let s = value.strip_prefix('#')?;
-    if s.len() != 6 {
+    if s.len() != 6 || !s.is_ascii() {
         return None;
     }
     Some([
@@ -1115,7 +1123,7 @@ pub fn export(deck: &Presentation) -> Result<Vec<u8>, String> {
                     };
                     let path = format!("Pictures/{si}_{oi}.{ext}");
                     target.push_str(&format!("<draw:frame {geo}><draw:image xlink:href=\"{path}\" xlink:type=\"simple\" xlink:show=\"embed\" xlink:actuate=\"onLoad\"/></draw:frame>"));
-                    media.push((path, o.media.clone(), mime));
+                    media.push((path, o.media.to_vec(), mime));
                 }
                 ObjectKind::Chart => {
                     target.push_str(&chart_frame(o, &geo, &format!("Object {si}_{oi}"), &mut media)?);
@@ -1370,7 +1378,7 @@ mod tests {
         assert_eq!(reopened.slides()[1].objects[0].text, "Duplicate");
         assert_eq!(reopened.slides()[2].objects.len(), 2);
         assert_eq!(
-            reopened.slides()[2].objects[1].media,
+            reopened.slides()[2].objects[1].media.as_ref(),
             b"\x89PNG\r\n\x1a\nfixture"
         );
         let mut archive = ZipArchive::new(Cursor::new(out.as_slice())).unwrap();
@@ -1423,7 +1431,7 @@ mod tests {
         assert_eq!(objects[0].fill, [12, 34, 56]);
         assert_eq!(objects[0].stroke, [78, 90, 123]);
         assert_eq!(objects[1].cells[1][1], "cell");
-        assert_eq!(objects[2].media, b"\x89PNG\r\n\x1a\nfixture");
+        assert_eq!(objects[2].media.as_ref(), b"\x89PNG\r\n\x1a\nfixture");
         let (mut external, source) = import_with_source(&bytes).unwrap();
         external.move_slide(1, 0).unwrap();
         let reordered = export_overlay(&external, &source).unwrap();
@@ -2385,7 +2393,7 @@ fn appended_object(
                 return Err("Unsupported image encoding".into());
             };
             let path = format!("Pictures/{name}.{ext}");
-            media.push((path.clone(), o.media.clone(), mime));
+            media.push((path.clone(), o.media.to_vec(), mime));
             format!("<draw:frame {geo}><draw:image xlink:href=\"{path}\" xlink:type=\"simple\" xlink:show=\"embed\" xlink:actuate=\"onLoad\"/></draw:frame>")
         }
         ObjectKind::Chart => chart_frame(o, &geo, &format!("Object {name}"), media)?,

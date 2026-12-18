@@ -65,7 +65,12 @@ pub fn document_html(bytes: &[u8], from: &str) -> Result<String> {
 /// Compute both values from the same decoded document for mobile viewers.
 pub fn document_preview(bytes: &[u8], from: &str) -> Result<(String, String)> {
     let document = read(bytes, from)?;
-    Ok((preview(&document)?, statistics(&document)))
+    open_document_preview(&document)
+}
+
+/// Render an existing edit session without decoding a just-written package.
+pub fn open_document_preview(document: &RichDocument) -> Result<(String, String)> {
+    Ok((preview(document)?, statistics(document)))
 }
 
 pub fn document_info(bytes: &[u8], from: &str) -> Result<String> {

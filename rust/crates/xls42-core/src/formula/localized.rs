@@ -58,7 +58,12 @@ pub(super) fn canonical(raw: &str) -> Cow<'_, str> {
             let prefix = raw[i..].chars().take(12).collect::<String>().to_uppercase();
             if let Some((old, new)) = ERRORS.iter().find(|(old, _)| prefix.starts_with(old)) {
                 out.push_str(new);
-                i += old.len();
+                let consumed: usize = raw[i..]
+                    .chars()
+                    .take(old.chars().count())
+                    .map(char::len_utf8)
+                    .sum();
+                i += consumed;
                 continue;
             }
         }
@@ -293,5 +298,31 @@ mod tests {
             assert!(b.history.current() == &changed);
             assert_eq!(b.external_source.as_deref(), Some(source.as_slice()));
         }
+    }
+
+    #[test]
+    fn cyrillic_extended_error_nested_arrays_chained_comparisons_and_xlookup_spaces() {
+        // Cyrillic Extended-C 3-byte lowercase chars uppercasing to 2-byte Cyrillic must not panic on char boundary.
+        let _ = canonical("=#пу\u{1c83}\u{1c84}\u{1c82}!");
+
+        let mut b = Workbook::new(10, 10).unwrap();
+        // Deeply nested array literals respect MAX_DEPTH.
+        let deep = format!("={}{}", "{".repeat(200), "}".repeat(200));
+        b.set_cell(0, 0, deep).unwrap();
+        assert_eq!(b.calculated_cells()[&(0, 0)], "#LIMIT!");
+
+        // Chained comparisons evaluate left-to-right.
+        b.set_cell(0, 1, "=1=1=TRUE".into()).unwrap();
+        assert_eq!(b.calculated_cells()[&(0, 1)], "TRUE");
+
+        // XLOOKUP with whitespace in omitted match_mode argument.
+        b.set_cell(1, 0, "1".into()).unwrap();
+        b.set_cell(1, 1, "ok".into()).unwrap();
+        b.set_cell(0, 2, "=XLOOKUP(1,A2:A2,B2:B2,\"nf\", ,-1)".into()).unwrap();
+        assert_eq!(b.calculated_cells()[&(0, 2)], "ok");
+
+        // INDIRECT R1C1 overflow returns #REF! instead of panicking.
+        b.set_cell(0, 3, "=INDIRECT(\"R[-1]C1:R9223372036854775807C1\", FALSE)".into()).unwrap();
+        assert_eq!(b.calculated_cells()[&(0, 3)], "#REF!");
     }
 }

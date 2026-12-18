@@ -61,7 +61,7 @@ pub(super) fn run(d: &mut Deck, command: Value, media: &[u8]) -> Result<Value> {
     let name = command.get("command").and_then(Value::as_str).ok_or("A command needs a \"command\" name")?.to_owned();
     if name != "add_slide" && name != "set_theme" && name != "move_slide" {
         let slide: usize = field(&command, "slide")?;
-        d.deck.select(slide).map_err(|_| format!("There is no slide {}", slide + 1))?;
+        d.deck.select(slide).map_err(|_| format!("There is no slide {}", slide.saturating_add(1)))?;
     }
     match name.as_str() {
         "add_slide" => add_slide(d, &command),
@@ -232,7 +232,7 @@ fn add_slide(d: &mut Deck, command: &Value) -> Result<Value> {
     }
     let after: Option<usize> = optional(command, "after")?;
     if let Some(after) = after {
-        d.deck.select(after).map_err(|_| format!("There is no slide {}", after + 1))?;
+        d.deck.select(after).map_err(|_| format!("There is no slide {}", after.saturating_add(1)))?;
     } else {
         let last = d.deck.slides().len() - 1;
         d.deck.select(last)?;
@@ -817,16 +817,12 @@ fn set_layout(d: &mut Deck, command: &Value) -> Result<Value> {
         d.deck.delete_objects(&slots)?;
     }
     let texts = [Some(title).filter(|t| !t.is_empty()), Some(body).filter(|t| !t.is_empty())];
-    if layout(&name)?.len() < texts.iter().flatten().count() {
-        // A layout with fewer boxes would drop text: the remaining text goes into a plain text box.
-        place_layout(d, &name, &texts)?;
-        let kept = layout(&name)?.len();
-        let rest: Vec<String> = texts.iter().skip(kept).flatten().cloned().collect();
-        if !rest.is_empty() {
-            insert(d, &json!({ "kind": "text", "text": rest.join("\n") }), &[])?;
-        }
-    } else {
-        place_layout(d, &name, &texts)?;
+    let kept = layout(&name)?.len();
+    place_layout(d, &name, &texts)?;
+    // Any non-empty text beyond the layout's placeholder count goes into a plain text box so nothing is dropped.
+    let rest: Vec<String> = texts.iter().skip(kept).flatten().cloned().collect();
+    if !rest.is_empty() {
+        insert(d, &json!({ "kind": "text", "text": rest.join("\n") }), &[])?;
     }
     Ok(json!({ "slide": d.deck.current() }))
 }

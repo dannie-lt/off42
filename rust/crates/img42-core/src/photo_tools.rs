@@ -256,8 +256,10 @@ fn strip_location_only(bytes: &[u8]) -> Result<(Vec<u8>, bool), Error> {
             }
             let size = (result.len() - 8) as u32;
             result[4..8].copy_from_slice(&size.to_le_bytes());
-            if dropped_xmp && &result[12..16] == b"VP8X" {
-                result[20] &= !0x04;
+            if dropped_xmp && result.get(12..16) == Some(b"VP8X") {
+                if let Some(flags) = result.get_mut(20) {
+                    *flags &= !0x04;
+                }
             }
             out = result;
         }
@@ -436,5 +438,15 @@ mod tests {
         assert!(doc.undo());
         assert_eq!((doc.width(), doc.height()), (w, h));
         assert!(doc.replace_rgba(2, 2, vec![0; 4]).is_err());
+    }
+
+    #[test]
+    fn malformed_webp_chunks_do_not_panic_in_location_or_metadata_removal() {
+        let mut xmp_only = b"RIFF\x10\x00\x00\x00WEBPXMP \x04\x00\x00\x00GPS ".to_vec();
+        let _ = strip_location(&xmp_only);
+        let _ = crate::remove_metadata(&xmp_only);
+        xmp_only = b"RIFF\x0c\x00\x00\x00WEBPVP8X\x00\x00\x00\x00".to_vec();
+        let _ = strip_location(&xmp_only);
+        assert!(crate::remove_metadata(&xmp_only).is_err());
     }
 }

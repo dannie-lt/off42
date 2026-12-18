@@ -968,14 +968,18 @@ pub(super) fn decode(bytes: &[u8]) -> Result<State, Error> {
         if !safe_part_name(&name) {
             return Err(Error::Unsupported(format!("DOCX package part {name}")));
         }
-        total = total.checked_add(f.size()).ok_or(Error::Limit)?;
-        if total > MAX_BYTES as u64 || parts.contains_key(&name) {
+        if parts.contains_key(&name) {
             return Err(Error::Limit);
         }
+        let remaining = (MAX_BYTES as u64).saturating_sub(total);
         let mut content = Vec::new();
-        f.take((MAX_BYTES + 1) as u64)
+        f.take(remaining.saturating_add(1))
             .read_to_end(&mut content)
             .map_err(bad)?;
+        total = total.checked_add(content.len() as u64).ok_or(Error::Limit)?;
+        if total > MAX_BYTES as u64 {
+            return Err(Error::Limit);
+        }
         parts.insert(name, content);
     }
     let xml = String::from_utf8(

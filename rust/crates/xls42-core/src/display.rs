@@ -226,6 +226,9 @@ pub(crate) fn parse_date(s: &str) -> Option<NaiveDate> {
     })
 }
 pub(crate) fn workbook_serial_to_date(book: &Workbook, serial: f64) -> Option<NaiveDate> {
+    if !serial.is_finite() || serial < 0.0 {
+        return None;
+    }
     serial_to_date(if book.history.current().date_1904 {
         serial + 1462.0
     } else {

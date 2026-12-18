@@ -440,11 +440,16 @@ pub fn sfnt(tables: &BTreeMap<[u8; 4], Vec<u8>>) -> Vec<u8> {
         })
     };
     let count = tables.len() as u16;
-    let entry_selector = 15 - count.leading_zeros() as u16;
-    let search_range = (1u16 << entry_selector) * 16;
+    let (entry_selector, search_range, range_shift) = if count == 0 {
+        (0, 0, 0)
+    } else {
+        let es = 15 - count.leading_zeros() as u16;
+        let sr = (1u16 << es) * 16;
+        (es, sr, count * 16 - sr)
+    };
     let mut out = Vec::new();
     out.extend(0x0001_0000u32.to_be_bytes());
-    for v in [count, search_range, entry_selector, count * 16 - search_range] {
+    for v in [count, search_range, entry_selector, range_shift] {
         out.extend(v.to_be_bytes());
     }
     let mut offset = 12 + 16 * tables.len();
@@ -499,5 +504,11 @@ mod tests {
         assert_eq!(name.len(), 7 + "NotoSans".len());
         assert_eq!(name[6], b'+');
         assert!(name[..6].iter().all(u8::is_ascii_uppercase));
+    }
+
+    #[test]
+    fn empty_sfnt_table_map_does_not_underflow() {
+        let out = sfnt(&BTreeMap::new());
+        assert_eq!(out.len(), 12);
     }
 }

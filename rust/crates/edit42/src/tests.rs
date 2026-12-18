@@ -820,3 +820,55 @@ fn paragraph_indents_and_tab_stops_are_one_step_each_and_saved() {
     assert_eq!(snapshot(&session)["blocks"][0]["leftIndent"], 0.0);
     apply(&mut session, json!({ "command": "set_tab_stops", "ids": [a], "stops": [] }));
 }
+
+#[test]
+fn guarded_sum_preserves_existing_inputs_and_bulk_edit_is_atomic() {
+    let mut book = Session::blank("spreadsheet").unwrap();
+    apply(&mut book, json!({"command":"set_cells","range":"A1","values":[[12,"b"],[18],["=1+1"]]}));
+    let before = snapshot(&book);
+    let sum = json!({"command":"set_cells","range":"A3","values":[["=SUM(A1:A2)"]],"require_empty":true});
+    let batch = json!([{"command":"set_cells","range":"A1","values":[[42],[99]]}, sum.clone()]);
+    assert!(book.apply(&batch.to_string()).is_err());
+    assert_eq!(snapshot(&book), before);
+    assert_eq!(input(&book, "A3"), "=1+1");
+    apply(&mut book, json!({"command":"clear","range":"A3"}));
+    apply(&mut book, sum);
+    assert_eq!(shown(&book, "A3"), "30");
+    assert!(book.undo());
+    assert_eq!(input(&book, "A3"), "");
+    assert!(book.redo());
+    assert_eq!(shown(&book, "A3"), "30");
+    assert_eq!(shown(&book, "B1"), "b");
+}
+
+#[test]
+fn guarded_sum_preserves_spilled_cells_even_when_the_result_looks_blank() {
+    for (formula, visible) in [("=SEQUENCE(2)", "2"), (r#"=VSTACK("first","")"#, "")] {
+        let mut book = Session::blank("spreadsheet").unwrap();
+        apply(&mut book, json!({"command":"set_cells","range":"A1","values":[[formula,10],["",20]]}));
+        assert_eq!(shown(&book, "A1"), if visible.is_empty() { "first" } else { "1" });
+        assert_eq!(shown(&book, "A2"), visible);
+        let before = snapshot(&book);
+        let sum = json!({"command":"set_cells","range":"A2","values":[["=SUM(B1:B2)"]],"require_empty":true});
+        assert!(book.apply(&sum.to_string()).is_err(), "overwrote an output of {formula}");
+        assert_eq!(snapshot(&book), before);
+        let Session::Spreadsheet(sheet) = &book else { unreachable!() };
+        assert_eq!(sheet.workbook().cell(1, 0), Some(""));
+    }
+}
+
+#[test]
+fn guarded_sum_checks_spills_after_expansion_and_rolls_back_dimensions() {
+    let mut book = Session::blank("spreadsheet").unwrap();
+    apply(&mut book, json!({"command":"set_cells","range":"A1","values":[["=SEQUENCE(2)"]]}));
+    let before = snapshot(&book);
+    let sum = json!({"command":"set_cells","range":"A2","values":[["=SUM(A1)"]],"require_empty":true});
+    assert!(book.apply(&sum.to_string()).is_err());
+    assert_eq!(snapshot(&book), before);
+    let Session::Spreadsheet(sheet) = &book else { unreachable!() };
+    assert_eq!(sheet.workbook().rows(), 1);
+    assert!(book.undo());
+    assert_eq!(input(&book, "A1"), "");
+    assert!(book.redo());
+    assert_eq!(snapshot(&book), before);
+}

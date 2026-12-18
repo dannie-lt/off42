@@ -164,12 +164,11 @@ pub fn sheet_preview(doc: &LabelDocument, page: usize) -> Result<SheetPreview, S
         "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"210mm\" height=\"297mm\" viewBox=\"0 0 210 297\"><rect width=\"210\" height=\"297\" fill=\"#fff\"/><defs><pattern id=\"used\" width=\"2\" height=\"2\" patternUnits=\"userSpaceOnUse\" patternTransform=\"rotate(45)\"><rect width=\"2\" height=\"2\" fill=\"#efedea\"/><rect width=\"1\" height=\"2\" fill=\"#e2dfda\"/></pattern></defs>"
     );
     let mut problems = vec![];
-    let mut boxes = vec![];
+    let mut boxes = Vec::with_capacity(capacity);
+    let d = svg_path(&render::outline(stock.shape, stock.width, stock.height, 0.0));
     for slot in 0..capacity {
         let (x, y) = slot_origin(&stock, slot);
         boxes.push([x, y, stock.width, stock.height]);
-        let shape = render::outline(stock.shape, stock.width, stock.height, 0.0);
-        let d = svg_path(&shape);
         write!(svg, "<g transform=\"translate({x:.3} {y:.3})\">").unwrap();
         if used.binary_search(&slot).is_ok() {
             write!(svg, "<path d=\"{d}\" fill=\"url(#used)\" stroke=\"#cfcbc4\" stroke-width=\"0.25\"/>").unwrap();
@@ -206,13 +205,18 @@ fn svg_path(segs: &[render::Seg]) -> String {
 
 /// Page `page` as PNG `width` pixels wide (desktop previews that do not draw SVG).
 pub fn sheet_png(doc: &LabelDocument, page: usize, width: u32) -> Result<Vec<u8>, String> {
+    sheet_preview_png(doc, page, width).map(|(_, png)| png)
+}
+
+/// Paint once for clients that need both the displayed pixels and the row under each sticker.
+pub(crate) fn sheet_preview_png(doc: &LabelDocument, page: usize, width: u32) -> Result<(SheetPreview, Vec<u8>), String> {
     if !(100..=4000).contains(&width) {
         return Err("Choose a width of 100–4000 pixels.".into());
     }
     let preview = sheet_preview(doc, page)?;
     let dpi = f64::from(width) * 25.4 / 210.0;
     let pixmap = render::render_svg(&preview.svg, 210.0, 297.0, dpi, true)?;
-    render::png_bytes(&pixmap, dpi)
+    Ok((preview, render::png_bytes(&pixmap, dpi)?))
 }
 
 /// One label per page at the label's size, for roll printers driven by the system print dialog.

@@ -17,23 +17,26 @@ pub unsafe extern "C" fn off42_encode_webp(
     context: *mut c_void,
     receive: Option<Receive>,
 ) -> bool {
-    let Some(receive) = receive else { return false };
-    if png.is_null() || length == 0 || length as u64 > super::MAX_FILE_BYTES {
-        return false;
-    }
-    let input = unsafe { std::slice::from_raw_parts(png, length) };
-    let Ok(mut image) = ImageDocument::open_raster_bytes(input) else { return false };
-    // ImageIO can express a standard colour space as a PNG sRGB chunk instead of an
-    // embedded profile. WebP carries named colour spaces as ICC data.
-    if image.icc.is_none() && profile_length != 0 {
-        if profile.is_null() || profile_length > 16 * 1024 * 1024 { return false; }
-        let bytes = unsafe { std::slice::from_raw_parts(profile, profile_length) };
-        if bytes.get(16..20) != Some(b"RGB ") || bytes.get(36..40) != Some(b"acsp") { return false; }
-        image.icc = Some(bytes.to_vec());
-    }
-    let Ok((bytes, _)) = image.save_snapshot_format("webp") else { return false };
-    receive(context, bytes.as_ptr(), bytes.len());
-    true
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let Some(receive) = receive else { return false };
+        if png.is_null() || length == 0 || length as u64 > super::MAX_FILE_BYTES {
+            return false;
+        }
+        let input = unsafe { std::slice::from_raw_parts(png, length) };
+        let Ok(mut image) = ImageDocument::open_raster_bytes(input) else { return false };
+        // ImageIO can express a standard colour space as a PNG sRGB chunk instead of an
+        // embedded profile. WebP carries named colour spaces as ICC data.
+        if image.icc.is_none() && profile_length != 0 {
+            if profile.is_null() || profile_length > 16 * 1024 * 1024 { return false; }
+            let bytes = unsafe { std::slice::from_raw_parts(profile, profile_length) };
+            if bytes.get(16..20) != Some(b"RGB ") || bytes.get(36..40) != Some(b"acsp") { return false; }
+            image.icc = Some(bytes.to_vec());
+        }
+        let Ok((bytes, _)) = image.save_snapshot_format("webp") else { return false };
+        receive(context, bytes.as_ptr(), bytes.len());
+        true
+    }))
+    .unwrap_or(false)
 }
 
 /// Image provenance (AI generation, C2PA Content Credentials, IPTC/XMP, generator text, EXIF) as UTF-8 JSON
@@ -49,14 +52,17 @@ pub unsafe extern "C" fn off42_image_provenance(
     context: *mut c_void,
     receive: Option<Receive>,
 ) -> bool {
-    let Some(receive) = receive else { return false };
-    if bytes.is_null() || length == 0 || length as u64 > super::MAX_FILE_BYTES {
-        return false;
-    }
-    let input = unsafe { std::slice::from_raw_parts(bytes, length) };
-    let json = super::provenance(input).to_json();
-    receive(context, json.as_ptr(), json.len());
-    true
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let Some(receive) = receive else { return false };
+        if bytes.is_null() || length == 0 || length as u64 > super::MAX_FILE_BYTES {
+            return false;
+        }
+        let input = unsafe { std::slice::from_raw_parts(bytes, length) };
+        let json = super::provenance(input).to_json();
+        receive(context, json.as_ptr(), json.len());
+        true
+    }))
+    .unwrap_or(false)
 }
 
 /// Carries the opened file's provenance into a new encoding made by the native editor (see
@@ -76,18 +82,21 @@ pub unsafe extern "C" fn off42_carry_provenance(
     context: *mut c_void,
     receive: Option<Receive>,
 ) -> bool {
-    let Some(receive) = receive else { return false };
-    let limit = super::MAX_FILE_BYTES;
-    if source.is_null() || output.is_null() || source_length == 0 || output_length == 0
-        || source_length as u64 > limit || output_length as u64 > limit
-    {
-        return false;
-    }
-    let source = unsafe { std::slice::from_raw_parts(source, source_length) };
-    let output = unsafe { std::slice::from_raw_parts(output, output_length) };
-    let Ok(bytes) = super::carry_provenance(source, output, edited) else { return false };
-    receive(context, bytes.as_ptr(), bytes.len());
-    true
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let Some(receive) = receive else { return false };
+        let limit = super::MAX_FILE_BYTES;
+        if source.is_null() || output.is_null() || source_length == 0 || output_length == 0
+            || source_length as u64 > limit || output_length as u64 > limit
+        {
+            return false;
+        }
+        let source = unsafe { std::slice::from_raw_parts(source, source_length) };
+        let output = unsafe { std::slice::from_raw_parts(output, output_length) };
+        let Ok(bytes) = super::carry_provenance(source, output, edited) else { return false };
+        receive(context, bytes.as_ptr(), bytes.len());
+        true
+    }))
+    .unwrap_or(false)
 }
 
 /// Removes all metadata from a JPEG, PNG or WebP without re-encoding (`remove_metadata`). The bytes go to `receive`;
@@ -103,15 +112,18 @@ pub unsafe extern "C" fn off42_remove_metadata(
     context: *mut c_void,
     receive: Option<Receive>,
 ) -> bool {
-    let Some(receive) = receive else { return false };
-    if bytes.is_null() || length == 0 || length as u64 > super::MAX_FILE_BYTES {
-        return false;
-    }
-    let input = unsafe { std::slice::from_raw_parts(bytes, length) };
-    let Ok(r) = super::remove_metadata(input) else { return false };
-    if !flags.is_null() {
-        unsafe { *flags = u32::from(r.removed) | u32::from(r.provenance_removed) << 1 | u32::from(r.ai_label_removed) << 2 };
-    }
-    receive(context, r.bytes.as_ptr(), r.bytes.len());
-    true
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let Some(receive) = receive else { return false };
+        if bytes.is_null() || length == 0 || length as u64 > super::MAX_FILE_BYTES {
+            return false;
+        }
+        let input = unsafe { std::slice::from_raw_parts(bytes, length) };
+        let Ok(r) = super::remove_metadata(input) else { return false };
+        if !flags.is_null() {
+            unsafe { *flags = u32::from(r.removed) | u32::from(r.provenance_removed) << 1 | u32::from(r.ai_label_removed) << 2 };
+        }
+        receive(context, r.bytes.as_ptr(), r.bytes.len());
+        true
+    }))
+    .unwrap_or(false)
 }

@@ -440,7 +440,10 @@ pub fn paint_view(
     page: usize,
     changes: &[Change],
 ) {
-    if pixels.len() != width as usize * height as usize * 4
+    let expected = (width as usize)
+        .checked_mul(height as usize)
+        .and_then(|n| n.checked_mul(4));
+    if expected != Some(pixels.len())
         || bounds[2] <= bounds[0]
         || bounds[3] <= bounds[1]
     {

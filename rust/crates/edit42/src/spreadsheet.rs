@@ -79,6 +79,9 @@ enum Command {
         sheet: Option<usize>,
         range: String,
         values: Vec<Vec<Value>>,
+        /// AutoSum must never replace a value, even outside the visible window.
+        #[serde(default)]
+        require_empty: bool,
     },
     /// Clear the contents (not the formatting) of a range.
     Clear {
@@ -541,7 +544,7 @@ impl SpreadsheetSession {
             .book
             .with_sheet(id, |w| {
                 let mut truncated = false;
-                let display = w.display_cells();
+                let display = w.display_window(max_rows, max_cols);
                 let hidden = w.hidden_rows_from_cells(&display);
                 let axis_end = |count: usize, hidden: &std::collections::BTreeSet<usize>, limit: usize| {
                     let mut end = count.min(limit);
@@ -564,8 +567,15 @@ impl SpreadsheetSession {
                     }
                     cells.push(json!([row, col, text]));
                 }
-                for (sheet, row, col, input) in w.cell_inputs() {
-                    if sheet != id || input.is_empty() {
+                for (row, col, input) in w.active_inputs() {
+                    if input.is_empty() {
+                        if row < max_rows && col < max_cols && !hidden.contains(&row)
+                            && !w.sheet_view().hidden_columns.contains(&col)
+                        {
+                            if let Some(style) = w.style(row, col).filter(|s| **s != CellStyle::default()) {
+                                styles.push(style_json(row, col, style));
+                            }
+                        }
                         continue;
                     }
                     if hidden.contains(&row) || w.sheet_view().hidden_columns.contains(&col) { continue; }
@@ -578,16 +588,6 @@ impl SpreadsheetSession {
                     }
                     if let Some(style) = w.style(row, col).filter(|s| **s != CellStyle::default()) {
                         styles.push(style_json(row, col, style));
-                    }
-                }
-                // Formatted empty cells too (bold set before typing).
-                for row in (0..w.rows().min(max_rows)).filter(|r| !hidden.contains(r)) {
-                    for col in (0..w.cols().min(max_cols)).filter(|c| !w.sheet_view().hidden_columns.contains(c)) {
-                        if w.cell(row, col) == Some("") {
-                            if let Some(style) = w.style(row, col).filter(|s| **s != CellStyle::default()) {
-                                styles.push(style_json(row, col, style));
-                            }
-                        }
                     }
                 }
                 // Conditional formats and table styles as they show, for the cells they change.
@@ -725,7 +725,7 @@ fn adjust_decimals(code: &str, shown: &str, delta: i32) -> String {
     let code = code.trim();
     if code.is_empty() || code.eq_ignore_ascii_case("general") {
         let decimals = shown.split_once('.').map_or(0, |(_, f)| f.chars().take_while(char::is_ascii_digit).count());
-        let next = (decimals as i32 + delta).clamp(0, 15) as usize;
+        let next = (decimals as i32).saturating_add(delta).clamp(0, 15) as usize;
         return if next == 0 { "0".into() } else { format!("0.{}", "0".repeat(next)) };
     }
     // The first run of digit placeholders is the number; keep what surrounds it (currency, %).
@@ -733,14 +733,14 @@ fn adjust_decimals(code: &str, shown: &str, delta: i32) -> String {
     let end = code[start..].find(|c: char| !matches!(c, '0' | '#' | ',' | '.')).map_or(code.len(), |n| start + n);
     let number = &code[start..end];
     let (whole, fraction) = number.split_once('.').unwrap_or((number, ""));
-    let next = (fraction.len() as i32 + delta).clamp(0, 15) as usize;
+    let next = (fraction.len() as i32).saturating_add(delta).clamp(0, 15) as usize;
     let fraction = if next == 0 { String::new() } else { format!(".{}", "0".repeat(next)) };
     format!("{}{whole}{fraction}{}", &code[..start], &code[end..])
 }
 
 fn write(w: &mut Workbook, command: &Command) -> Result<Value> {
     match command {
-        Command::SetCells { range, values, .. } => {
+        Command::SetCells { range, values, require_empty, .. } => {
             let target = range_ref(range)?;
             if values.is_empty() || values.iter().any(Vec::is_empty) {
                 return Err("Give at least one value".into());
@@ -768,25 +768,25 @@ fn write(w: &mut Workbook, command: &Command) -> Result<Value> {
                 return Err("At most 100,000 cells at a time".into());
             }
             within(w, area, |w| {
-                if fill {
-                    let text = &texts[0][0];
-                    w.set_cell(area.top, area.left, text.clone()).map_err(failed)?;
-                    if text.starts_with('=') {
-                        let source = Range { top: area.top, left: area.left, bottom: area.top, right: area.left };
-                        w.fill_range(source, area).map_err(failed)?;
-                    } else {
-                        for r in area.top..=area.bottom {
-                            for c in area.left..=area.right {
-                                w.set_cell(r, c, text.clone()).map_err(failed)?;
-                            }
-                        }
-                    }
+                // Extending the sheet can itself make a previously blocked array fit.
+                if *require_empty && (cells(area) != 1 || !w.is_empty_destination(area.top, area.left)) {
+                    return Err("Choose an empty cell for the result".into());
+                }
+                if fill && texts[0][0].starts_with('=') {
+                    w.set_cell(area.top, area.left, texts[0][0].clone()).map_err(failed)?;
+                    let source = Range { top: area.top, left: area.left, bottom: area.top, right: area.left };
+                    w.fill_range(source, area).map_err(failed)?;
+                } else if fill {
+                    let text = texts[0][0].as_str();
+                    w.write_cells((area.top..=area.bottom).flat_map(|r| {
+                        (area.left..=area.right).map(move |c| (r, c, text))
+                    })).map_err(failed)?;
+                } else if cells(area) == 1 {
+                    w.set_cell(area.top, area.left, texts[0][0].clone()).map_err(failed)?;
                 } else {
-                    for (i, row) in texts.iter().enumerate() {
-                        for (j, text) in row.iter().enumerate() {
-                            w.set_cell(area.top + i, area.left + j, text.clone()).map_err(failed)?;
-                        }
-                    }
+                    w.write_cells(texts.iter().enumerate().flat_map(|(i, row)| {
+                        row.iter().enumerate().map(move |(j, v)| (area.top + i, area.left + j, v.as_str()))
+                    })).map_err(failed)?;
                 }
                 Ok(json!({ "range": range_text(area) }))
             })
@@ -798,14 +798,14 @@ fn write(w: &mut Workbook, command: &Command) -> Result<Value> {
             }
             r.bottom = r.bottom.min(w.rows() - 1);
             r.right = r.right.min(w.cols() - 1);
-            let mut count = 0;
-            for row in r.top..=r.bottom {
-                for col in r.left..=r.right {
-                    if w.cell(row, col).is_some_and(|t| !t.is_empty()) {
-                        w.set_cell(row, col, String::new()).map_err(failed)?;
-                        count += 1;
-                    }
-                }
+            let targets: Vec<_> = w.active_inputs()
+                .filter(|&(row, col, value)| !value.is_empty()
+                    && (r.top..=r.bottom).contains(&row) && (r.left..=r.right).contains(&col))
+                .map(|(row, col, _)| (row, col, ""))
+                .collect();
+            let count = targets.len();
+            if count != 0 {
+                w.write_cells(targets).map_err(failed)?;
             }
             Ok(json!({ "cleared": count }))
         }

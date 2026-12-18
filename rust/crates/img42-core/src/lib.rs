@@ -1219,6 +1219,13 @@ icc: None,
             && std::sync::Arc::ptr_eq(&self.current.pixels, &source.0.pixels)
     }
 
+    /// Release intermediate edit rasters on a private, one-shot conversion.
+    /// The saved image and other open documents are untouched.
+    pub fn discard_history(&mut self) {
+        self.undo.clear();
+        self.redo.clear();
+    }
+
     pub fn can_undo(&self) -> bool {
         !self.undo.is_empty()
     }

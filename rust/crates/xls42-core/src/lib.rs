@@ -488,6 +488,63 @@ impl Workbook {
     pub fn set_cell(&mut self, row: usize, col: usize, value: String) -> Result<bool, Error> {
         self.set_text(row, col, value, false)
     }
+    /// Apply a sparse stream of raw inputs. Preserve row order and missing
+    /// columns in ragged input. Do not materialize a repeated fill value.
+    pub fn write_cells<'a>(
+        &mut self,
+        updates: impl IntoIterator<Item = (usize, usize, &'a str)>,
+    ) -> Result<(), Error> {
+        self.require_editable()?;
+        let sheet = self.history.current().sheet();
+        if sheet.protected {
+            return Err(Error::Protected);
+        }
+        // These rules can depend on the result of the preceding cell. Retain
+        // the existing ordered validation, including intermediate failures.
+        if !sheet.validations.is_empty() || !sheet.tables.is_empty()
+            || !sheet.merges.is_empty() || !sheet.protected_formula_ranges.is_empty()
+            || !sheet.opaque_table_headers.is_empty() || !sheet.shared_formula_cells.is_empty()
+        {
+            return self.batch(|trial| {
+                for (row, col, text) in updates {
+                    trial.set_cell(row, col, text.to_owned())?;
+                }
+                Ok(())
+            });
+        }
+        let mut state = self.history.snapshot();
+        let mut bytes = state.bytes();
+        let mut count: usize = state.sheets.iter().map(|s| s.cells.len()).sum();
+        let sheet = state.sheet_mut();
+        for (row, col, raw) in updates {
+            if row >= sheet.rows || col >= sheet.cols {
+                return Err(Error::Bounds);
+            }
+            let key = (row, col);
+            let existing = sheet.cells.get(&key);
+            let style = existing.map_or(0, |c| c.style);
+            if let Some(old) = existing {
+                bytes -= old.text.raw().len();
+                count -= 1;
+            }
+            let text = CellContent::from_raw(raw.to_owned());
+            if text.raw().is_empty() && style == 0 {
+                sheet.cells.remove(&key);
+            } else {
+                bytes = bytes.saturating_add(text.raw().len());
+                count += 1;
+                if bytes > MAX_TEXT || count > 1_000_000 {
+                    return Err(Error::Limit);
+                }
+                sheet.cells.insert(key, Cell { text, style });
+            }
+        }
+        tables::reconcile_headers(self.history.current(), &mut state)?;
+        self.validate_external_table_edit(&state)?;
+        self.history.apply(state);
+        Ok(())
+    }
+
     pub fn set_cell_editor_text(
         &mut self,
         row: usize,
@@ -1028,9 +1085,8 @@ impl Workbook {
         edit: impl FnOnce(&mut Workbook) -> Result<T, Error>,
     ) -> Result<T, Error> {
         self.require_editable()?;
-        let state = self.history.current().clone();
         let mut trial = Workbook {
-            history: SnapshotHistory::new(state.clone(), 0),
+            history: self.history.fork(0),
             snapshots: Default::default(),
             next_revision: 1,
             external_source: self.external_source.take(),
@@ -1044,8 +1100,14 @@ impl Workbook {
         self.external_format = trial.external_format.take();
         self.external_cache = std::mem::take(&mut trial.external_cache);
         let result = result?;
-        if trial.history.current() != &state {
-            self.history.apply(trial.history.current().clone());
+        if trial.history.current() != self.history.current() {
+            self.history.apply(trial.history.into_current());
+            // A step count alone is a poor limit for imported, densely populated books.
+            self.history.trim_undo(96 * 1024 * 1024, |state| {
+                state.bytes().saturating_add(state.sheets.iter().map(|sheet| {
+                    sheet.cells.len() * (std::mem::size_of::<Cell>() + 48)
+                }).sum())
+            });
         }
         Ok(result)
     }
@@ -1080,12 +1142,16 @@ impl Workbook {
 
     /// A private editing copy with the same cell identities and Office fidelity checks.
     pub fn editing_copy(&self) -> Self {
-        self.copy_with_state(self.history.current().clone())
+        self.copy_with_history(self.history.fork(0))
     }
 
     fn copy_with_state(&self, state: State) -> Self {
+        self.copy_with_history(SnapshotHistory::new(state, 0))
+    }
+
+    fn copy_with_history(&self, history: SnapshotHistory<State>) -> Self {
         Workbook {
-            history: SnapshotHistory::new(state, 0),
+            history,
             snapshots: Default::default(),
             next_revision: 1,
             external_source: self.external_source.clone(),
@@ -1276,6 +1342,10 @@ impl Workbook {
         for table in &mut s.tables {
             table.range = shift_range(table.range, rows, at, count, delete)
                 .ok_or(Error::Invalid("Deleting a whole table is not supported"))?;
+            let min_rows = 2 + usize::from(table.total_row);
+            if table.range.bottom.saturating_sub(table.range.top) + 1 < min_rows {
+                return Err(Error::Invalid("Deleting a table's data rows is not supported"));
+            }
         }
         s.merges = s
             .merges
@@ -1594,7 +1664,7 @@ impl Workbook {
                 let cell = template[((sr - source.top) * width) + (sc - source.left)].clone();
                 if let Some(mut cell) = cell {
                     if matches!(cell.text, CellContent::Formula(_)) {
-                        cell.text = CellContent::from_raw(translate_refs(
+                        cell.text = CellContent::from_raw(office::translate_shared_formula(
                             cell.text.raw(),
                             r as isize - sr as isize,
                             c as isize - sc as isize,
@@ -2383,25 +2453,31 @@ fn translate_refs(input: &str, dr: isize, dc: isize) -> String {
                 }
                 let row = input[rs..j].parse::<isize>().unwrap_or(0);
                 if row > 0 && col > 0 {
-                    let r = row + if ar { 0 } else { dr };
-                    col += if ac { 0 } else { dc };
-                    if r < 1 || col < 1 {
-                        out.push_str("#REF!")
-                    } else {
-                        if ac {
-                            out.push('$')
+                    let r = row.checked_add(if ar { 0 } else { dr });
+                    let c = col.checked_add(if ac { 0 } else { dc });
+                    match (r, c) {
+                        (Some(r), Some(mut col))
+                            if r >= 1
+                                && r <= MAX_ROWS as isize
+                                && col >= 1
+                                && col <= MAX_COLS as isize =>
+                        {
+                            if ac {
+                                out.push('$')
+                            }
+                            let mut letters = Vec::new();
+                            while col > 0 {
+                                col -= 1;
+                                letters.push((b'A' + (col % 26) as u8) as char);
+                                col /= 26
+                            }
+                            out.extend(letters.iter().rev());
+                            if ar {
+                                out.push('$')
+                            }
+                            out.push_str(&r.to_string());
                         }
-                        let mut letters = Vec::new();
-                        while col > 0 {
-                            col -= 1;
-                            letters.push((b'A' + (col % 26) as u8) as char);
-                            col /= 26
-                        }
-                        out.extend(letters.iter().rev());
-                        if ar {
-                            out.push('$')
-                        }
-                        out.push_str(&r.to_string());
+                        _ => out.push_str("#REF!"),
                     }
                     i = j;
                     continue;
@@ -2796,22 +2872,7 @@ fn rewrite_sheet_refs(input: &str, old: &str, new: &str) -> String {
                     name.push(ch)
                 }
             }
-            if closed && i < b.len() && b[i] == b'!' && name.eq_ignore_ascii_case(old) {
-                out.push('\'');
-                out.push_str(&new.replace('\'', "''"));
-                out.push_str("'!");
-                i += 1
-            } else {
-                out.push_str(&input[start..i])
-            }
-            continue;
-        }
-        if b[i].is_ascii_alphabetic() || b[i] == b'_' {
-            i += 1;
-            while i < b.len() && (b[i].is_ascii_alphanumeric() || matches!(b[i], b'_' | b'.')) {
-                i += 1
-            }
-            if i < b.len() && b[i] == b'!' && input[start..i].eq_ignore_ascii_case(old) {
+            if closed && i < b.len() && b[i] == b'!' && name.to_lowercase() == old.to_lowercase() {
                 out.push('\'');
                 out.push_str(&new.replace('\'', "''"));
                 out.push_str("'!");
@@ -2822,6 +2883,26 @@ fn rewrite_sheet_refs(input: &str, old: &str, new: &str) -> String {
             continue;
         }
         let ch = input[i..].chars().next().unwrap();
+        if ch.is_alphabetic() || ch == '_' {
+            i += ch.len_utf8();
+            while i < b.len() {
+                let next = input[i..].chars().next().unwrap();
+                if next.is_alphanumeric() || matches!(next, '_' | '.') {
+                    i += next.len_utf8();
+                } else {
+                    break;
+                }
+            }
+            if i < b.len() && b[i] == b'!' && input[start..i].to_lowercase() == old.to_lowercase() {
+                out.push('\'');
+                out.push_str(&new.replace('\'', "''"));
+                out.push_str("'!");
+                i += 1
+            } else {
+                out.push_str(&input[start..i])
+            }
+            continue;
+        }
         out.push(ch);
         i += ch.len_utf8()
     }

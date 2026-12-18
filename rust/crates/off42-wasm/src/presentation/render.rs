@@ -296,7 +296,7 @@ fn object_json(d: &Deck, slide: u64, o: &SlideObject) -> Value {
 
 pub(super) fn slide(d: &Deck, index: usize, options: &str) -> Result<Value> {
     let options: Value = if options.trim().is_empty() { json!({}) } else { serde_json::from_str(options).map_err(|e| e.to_string())? };
-    let slide = d.deck.slides().get(index).ok_or_else(|| format!("There is no slide {}", index + 1))?;
+    let slide = d.deck.slides().get(index).ok_or_else(|| format!("There is no slide {}", index.saturating_add(1)))?;
     let (w, h) = d.space();
     let mut svg = Svg { out: String::new(), media: Vec::new(), text_scale: d.text_scale(), clip: 0, heading: false, aspect: 1.0 };
     let ((pw, ph), (sw, sh)) = (d.size(), d.space());
@@ -390,7 +390,7 @@ pub(super) fn media(d: &Deck, key: &str) -> Result<Vec<u8>> {
             for o in objects.iter().filter(|o| o.kind == ObjectKind::Picture) {
                 if key.starts_with(prefix) && media_key(prefix, o) == key {
                     if mime(&o.media).is_some() {
-                        return Ok(o.media.clone());
+                        return Ok(o.media.to_vec());
                     }
                     let image = scene::decode_image(&o.media)?;
                     let mut out = std::io::Cursor::new(Vec::new());
