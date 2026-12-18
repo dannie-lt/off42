@@ -179,12 +179,18 @@ struct MailRootView: View {
             }
             .listStyle(.sidebar)
             .safeAreaInset(edge: .bottom) {
-                HStack(spacing: 8) {
-                    if state.isSyncing { ProgressView().controlSize(.small) }
-                    Text(state.statusText).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                    Spacer()
+                VStack(spacing: 0) {
+                    Divider()
+                    OFF42AccountSidebarFooter()
+                    Divider()
+                    HStack(spacing: 8) {
+                        if state.isSyncing { ProgressView().controlSize(.small) }
+                        Text(state.statusText).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        Spacer()
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 7)
                 }
-                .padding(12)
                 .background(.ultraThinMaterial)
             }
             .navigationSplitViewColumnWidth(min: 200, ideal: 225, max: 270)

@@ -342,6 +342,13 @@ struct CalRootView: View {
             }
             .listStyle(.sidebar)
             .searchable(text: $searchText, placement: .sidebar, prompt: "Поиск событий")
+            .safeAreaInset(edge: .bottom) {
+                VStack(spacing: 0) {
+                    Divider()
+                    OFF42AccountSidebarFooter()
+                }
+                .background(.ultraThinMaterial)
+            }
             .navigationSplitViewColumnWidth(min: 215, ideal: 245, max: 290)
         } detail: {
             HSplitView {

@@ -247,6 +247,8 @@ struct NotRootView: View {
             .safeAreaInset(edge: .bottom) {
                 VStack(spacing: 0) {
                     Divider()
+                    OFF42AccountSidebarFooter()
+                    Divider()
                     Button {
                         NSWorkspace.shared.activateFileViewerSelecting([store.folderURL])
                     } label: {
@@ -255,7 +257,8 @@ struct NotRootView: View {
                             Text("Открыть папку заметок").font(.caption)
                             Spacer()
                         }
-                        .padding(12)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
                     }
                     .buttonStyle(.plain)
                     .foregroundStyle(.secondary)
@@ -566,5 +569,10 @@ final class NotAppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 }
 
-if CommandLine.arguments.contains("--selftest") { exit(NotSelfTest.run()) }
-let app = NSApplication.shared; let delegate = NotAppDelegate(); app.delegate = delegate; app.setActivationPolicy(.regular); app.run()
+@main
+enum Not42Entry {
+    static func main() {
+        if CommandLine.arguments.contains("--selftest") { exit(NotSelfTest.run()) }
+        let app = NSApplication.shared; let delegate = NotAppDelegate(); app.delegate = delegate; app.setActivationPolicy(.regular); app.run()
+    }
+}

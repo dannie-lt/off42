@@ -481,6 +481,47 @@ export class UserDirectory extends DurableObject {
     return { ok: true, matches: out };
   }
 
+  async syncDnnUser({ userId, primaryEmail, displayName, phone, secondaryEmails }) {
+    await this.ensureLoaded();
+    const uid = String(userId || "").trim().slice(0, 64);
+    const normE = normalizeEmail(primaryEmail);
+    if (!uid || !normE) return { ok: false, status: 400 };
+    const emailHash = await sha256Hex(normE);
+    const normP = normalizePhone(phone);
+    const phoneHash = normP ? await sha256Hex(normP) : "";
+    const existing = this.usersById.get(uid);
+    const now = Date.now();
+    const hashes = [emailHash];
+    if (phoneHash) hashes.push(phoneHash);
+    const record = {
+      userId: uid,
+      displayName: String(displayName || normE.split("@")[0]).trim().slice(0, 64),
+      username: existing?.username || "",
+      primaryEmail: normE,
+      secondaryEmails: Array.isArray(secondaryEmails) ? secondaryEmails.map(normalizeEmail).filter(Boolean) : (existing?.secondaryEmails || []),
+      phone: normP || existing?.phone || "",
+      phoneHash: phoneHash || existing?.phoneHash || "",
+      phoneVerified: existing?.phoneVerified || false,
+      contactHashes: hashes,
+      lastSeen: now,
+      registeredAt: existing?.registeredAt || now,
+    };
+    this.indexUser(record);
+    this.rebuildIndexes();
+    await this.persist();
+    return { ok: true, user: this.publicUser(record) };
+  }
+
+  async unlinkDnnUser(userId) {
+    await this.ensureLoaded();
+    const uid = String(userId || "").trim();
+    if (!uid) return { ok: false };
+    this.usersById.delete(uid);
+    this.rebuildIndexes();
+    await this.persist();
+    return { ok: true };
+  }
+
   async heartbeat(userId) {
     await this.ensureLoaded();
     const u = this.usersById.get(userId);
@@ -1159,6 +1200,15 @@ export default {
       if (request.method === "GET" && action === "lookup") {
         const q = url.searchParams.get("q") || "";
         return jsonResponse(await dir.lookup(q));
+      }
+      if (request.method === "POST" && action === "sync-dnn") {
+        const body = await request.json().catch(() => ({}));
+        const res = await dir.syncDnnUser(body);
+        return jsonResponse(res, res.status || 200);
+      }
+      if (request.method === "POST" && action === "unlink-dnn") {
+        const body = await request.json().catch(() => ({}));
+        return jsonResponse(await dir.unlinkDnnUser(body.userId));
       }
       if (request.method === "POST" && action === "heartbeat") {
         const body = await request.json().catch(() => ({}));
