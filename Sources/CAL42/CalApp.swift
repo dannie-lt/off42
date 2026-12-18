@@ -5,6 +5,20 @@ import UniformTypeIdentifiers
 
 // MARK: - Model & RFC 5545 `.ics` Codec
 
+enum CalRepeat: String, CaseIterable, Codable {
+    case none = "Не повторять"
+    case daily = "Каждый день"
+    case weekly = "Каждую неделю"
+    case monthly = "Каждый месяц"
+}
+
+enum CalReminder: String, CaseIterable, Codable {
+    case none = "Без напоминания"
+    case m5 = "За 5 минут"
+    case m15 = "За 15 минут"
+    case h1 = "За 1 час"
+}
+
 struct CalEvent: Identifiable, Codable, Equatable {
     var id: String
     var title: String
@@ -14,6 +28,8 @@ struct CalEvent: Identifiable, Codable, Equatable {
     var notes: String
     var callURL: String
     var calendarName: String
+    var repeatRule: CalRepeat = .none
+    var reminder: CalReminder = .m15
 }
 
 enum ICSCodec {
@@ -40,7 +56,7 @@ enum ICSCodec {
         var cur: CalEvent? = nil
         for line in norm.split(separator: "\n").map({ $0.trimmingCharacters(in: .whitespaces) }) {
             if line == "BEGIN:VEVENT" {
-                cur = CalEvent(id: UUID().uuidString, title: "(Untitled)", startDate: Date(), endDate: Date().addingTimeInterval(3600), location: "", notes: "", callURL: "", calendarName: "Imported")
+                cur = CalEvent(id: UUID().uuidString, title: "(Без названия)", startDate: Date(), endDate: Date().addingTimeInterval(3600), location: "", notes: "", callURL: "", calendarName: "Работа")
             } else if line == "END:VEVENT", let ev = cur {
                 list.append(ev); cur = nil
             } else if var ev = cur, let idx = line.firstIndex(of: ":") {
@@ -72,7 +88,16 @@ enum ICSCodec {
 
 final class CalStore: ObservableObject {
     static let shared = CalStore()
+    static let calendarCategories: [(name: String, color: Color)] = [
+        ("Работа", Color(red: 0.88, green: 0.11, blue: 0.28)),
+        ("Встречи", Color.indigo),
+        ("Личное", Color.blue),
+        ("Семья", Color.green),
+    ]
+
     @Published var events: [CalEvent] = []
+    @Published var enabledCalendars: Set<String> = ["Работа", "Встречи", "Личное", "Семья"]
+
     private let url: URL = {
         let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
             .appendingPathComponent("CAL42", isDirectory: true)
@@ -93,143 +118,177 @@ final class CalStore: ObservableObject {
         if let i = events.firstIndex(where: { $0.id == ev.id }) { events[i] = ev } else { events.append(ev) }
         save()
     }
-    func delete(_ id: String) {
-        events.removeAll { $0.id == id }; save()
-    }
+    func delete(_ id: String) { events.removeAll { $0.id == id }; save() }
     func importICS(_ u: URL) {
         guard let s = try? String(contentsOf: u, encoding: .utf8) else { return }
         for ev in ICSCodec.parse(s) where !events.contains(where: { $0.id == ev.id }) { events.append(ev) }
         save()
     }
+    static func color(for name: String) -> Color {
+        calendarCategories.first(where: { $0.name == name })?.color ?? Color(red: 0.88, green: 0.11, blue: 0.28)
+    }
+
+    func occurrences(on day: Date, query: String = "") -> [CalEvent] {
+        let cal = Calendar.current
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return events.filter { ev in
+            if !enabledCalendars.contains(ev.calendarName) && Self.calendarCategories.contains(where: { $0.name == ev.calendarName }) {
+                return false
+            }
+            if !q.isEmpty && !ev.title.lowercased().contains(q) && !ev.notes.lowercased().contains(q) {
+                return false
+            }
+            if cal.isDate(ev.startDate, inSameDayAs: day) { return true }
+            guard day > ev.startDate else { return false }
+            switch ev.repeatRule {
+            case .none: return false
+            case .daily: return true
+            case .weekly: return cal.component(.weekday, from: ev.startDate) == cal.component(.weekday, from: day)
+            case .monthly: return cal.component(.day, from: ev.startDate) == cal.component(.day, from: day)
+            }
+        }
+    }
+
     private func seedWelcome() {
-        let now = Date()
+        let cal = Calendar.current
+        let today11 = cal.date(bySettingHour: 11, minute: 0, second: 0, of: Date()) ?? Date()
+        let today15 = cal.date(bySettingHour: 15, minute: 0, second: 0, of: Date()) ?? Date()
+        let tomorrow10 = cal.date(byAdding: .day, value: 1, to: today11) ?? Date()
         events = [
-            CalEvent(id: "cal-welcome-1", title: "OFF42 Team Standup", startDate: now.addingTimeInterval(1800), endDate: now.addingTimeInterval(5400),
-                     location: "COM42 Video Call", notes: "Ежедневная синхронизация по продуктам OFF42.", callURL: "com42://join/daily-standup", calendarName: "Work"),
-            CalEvent(id: "cal-welcome-2", title: "Дизайн-ревью UI", startDate: now.addingTimeInterval(86400 + 3600), endDate: now.addingTimeInterval(86400 + 7200),
-                     location: "COM42", notes: "Проверка новых макетов.", callURL: "com42://join/design-review", calendarName: "Work")
+            CalEvent(id: "cal-1", title: "OFF42 Team Standup", startDate: today11, endDate: today11.addingTimeInterval(3600),
+                     location: "COM42", notes: "Ежедневная планерка команды.", callURL: "com42://join/daily-standup", calendarName: "Встречи", repeatRule: .daily, reminder: .m5),
+            CalEvent(id: "cal-2", title: "Ревью релиза macOS", startDate: today15, endDate: today15.addingTimeInterval(5400),
+                     location: "COM42", notes: "Проверка иконок, плеера и видеозвонков.", callURL: "com42://join/release-review", calendarName: "Работа", repeatRule: .none, reminder: .m15),
+            CalEvent(id: "cal-3", title: "Спортзал", startDate: tomorrow10, endDate: tomorrow10.addingTimeInterval(3600),
+                     location: "Клуб", notes: "", callURL: "", calendarName: "Личное", repeatRule: .weekly, reminder: .h1)
         ]
         save()
     }
 }
 
-// MARK: - SwiftUI Root View (Fantastical / Notion Calendar Quality)
+// MARK: - SwiftUI Root View (Month + Week Timeline + Search + Calendars)
+
+enum CalDisplayMode: String, CaseIterable {
+    case week = "Неделя"
+    case month = "Месяц"
+}
 
 struct CalRootView: View {
     @ObservedObject var store = CalStore.shared
-    @State private var displayedMonth = Date()
+    @State private var mode: CalDisplayMode = .week
+    @State private var anchorDate = Date()
     @State private var selectedDay = Date()
     @State private var editingEvent: CalEvent? = nil
+    @State private var searchText = ""
     @State private var showInspector = true
 
     private let cal = Calendar.current
     private let accent = Color(red: 0.88, green: 0.11, blue: 0.28)
     private let weekdays = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"]
 
-    private var monthTitle: String {
+    private var headerTitle: String {
         let f = DateFormatter(); f.locale = Locale(identifier: "ru_RU"); f.dateFormat = "LLLL yyyy"
-        return f.string(from: displayedMonth).capitalized
+        return f.string(from: anchorDate).capitalized
+    }
+
+    private var weekDays: [Date] {
+        let weekday = (cal.component(.weekday, from: anchorDate) + 5) % 7
+        guard let mon = cal.date(byAdding: .day, value: -weekday, to: cal.startOfDay(for: anchorDate)) else { return [] }
+        return (0..<7).compactMap { cal.date(byAdding: .day, value: $0, to: mon) }
     }
 
     private var monthGridDays: [Date] {
-        let comps = cal.dateComponents([.year, .month], from: displayedMonth)
-        guard let firstOfMonth = cal.date(from: comps) else { return [] }
-        let weekday = (cal.component(.weekday, from: firstOfMonth) + 5) % 7 // Mon = 0
-        guard let start = cal.date(byAdding: .day, value: -weekday, to: firstOfMonth) else { return [] }
+        let comps = cal.dateComponents([.year, .month], from: anchorDate)
+        guard let first = cal.date(from: comps) else { return [] }
+        let weekday = (cal.component(.weekday, from: first) + 5) % 7
+        guard let start = cal.date(byAdding: .day, value: -weekday, to: first) else { return [] }
         return (0..<42).compactMap { cal.date(byAdding: .day, value: $0, to: start) }
-    }
-
-    private func eventsOn(_ day: Date) -> [CalEvent] {
-        store.events.filter { cal.isDate($0.startDate, inSameDayAs: day) }
     }
 
     var body: some View {
         NavigationSplitView {
-            VStack(alignment: .leading, spacing: 14) {
-                Text("Ближайшие события")
-                    .font(.caption.bold())
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 14)
-                    .padding(.top, 10)
-
-                List(store.events) { ev in
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack(spacing: 6) {
-                            RoundedRectangle(cornerRadius: 2).fill(ev.calendarName == "Work" ? accent : Color.blue).frame(width: 4, height: 16)
-                            Text(ev.title).font(.system(size: 13, weight: .semibold)).lineLimit(1)
-                            Spacer()
-                            if !ev.callURL.isEmpty {
-                                Image(systemName: "video.fill").font(.caption).foregroundStyle(Color.indigo)
+            List {
+                Section("КАЛЕНДАРИ") {
+                    ForEach(CalStore.calendarCategories, id: \.name) { cat in
+                        Toggle(isOn: Binding(
+                            get: { store.enabledCalendars.contains(cat.name) },
+                            set: { on in if on { store.enabledCalendars.insert(cat.name) } else { store.enabledCalendars.remove(cat.name) } }
+                        )) {
+                            HStack(spacing: 8) {
+                                Circle().fill(cat.color).frame(width: 9, height: 9)
+                                Text(cat.name).font(.system(size: 13))
                             }
                         }
-                        Text(ev.startDate.formatted(date: .abbreviated, time: .shortened))
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                    .padding(.vertical, 3)
-                    .contentShape(Rectangle())
-                    .onTapGesture {
-                        selectedDay = ev.startDate
-                        displayedMonth = ev.startDate
-                        editingEvent = ev
+                        .toggleStyle(.checkbox)
                     }
                 }
-                .listStyle(.sidebar)
+                Section("БЛИЖАЙШИЕ") {
+                    ForEach(store.events) { ev in
+                        VStack(alignment: .leading, spacing: 3) {
+                            HStack(spacing: 6) {
+                                Circle().fill(CalStore.color(for: ev.calendarName)).frame(width: 7, height: 7)
+                                Text(ev.title).font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                                Spacer()
+                                if !ev.callURL.isEmpty { Image(systemName: "video.fill").font(.caption2).foregroundStyle(.indigo) }
+                            }
+                            Text(ev.startDate.formatted(date: .abbreviated, time: .shortened))
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                        .padding(.vertical, 2)
+                        .contentShape(Rectangle())
+                        .onTapGesture {
+                            selectedDay = ev.startDate; anchorDate = ev.startDate; editingEvent = ev
+                        }
+                    }
+                }
             }
-            .navigationSplitViewColumnWidth(min: 220, ideal: 250, max: 300)
+            .listStyle(.sidebar)
+            .searchable(text: $searchText, placement: .sidebar, prompt: "Поиск событий")
+            .navigationSplitViewColumnWidth(min: 215, ideal: 245, max: 290)
         } detail: {
             HSplitView {
-                // Visual Month Grid (Fantastical / Apple Calendar style)
                 VStack(spacing: 0) {
+                    // Navigation Header
                     HStack {
-                        Text(monthTitle).font(.system(size: 22, weight: .bold))
+                        Text(headerTitle).font(.system(size: 22, weight: .bold))
                         Spacer()
                         HStack(spacing: 6) {
-                            Button { shiftMonth(-1) } label: { Image(systemName: "chevron.left") }
-                            Button("Сегодня") { displayedMonth = Date(); selectedDay = Date() }
-                            Button { shiftMonth(1) } label: { Image(systemName: "chevron.right") }
+                            Button { shiftAnchor(-1) } label: { Image(systemName: "chevron.left") }
+                            Button("Сегодня") { anchorDate = Date(); selectedDay = Date() }
+                            Button { shiftAnchor(1) } label: { Image(systemName: "chevron.right") }
                         }
                         .buttonStyle(.bordered)
                     }
                     .padding(.horizontal, 20)
-                    .padding(.vertical, 14)
-
-                    // Weekday header
-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 1), count: 7), spacing: 1) {
-                        ForEach(weekdays, id: \.self) { w in
-                            Text(w)
-                                .font(.system(size: 11.5, weight: .semibold))
-                                .foregroundStyle(.secondary)
-                                .frame(maxWidth: .infinity)
-                                .padding(.bottom, 6)
-                        }
-                    }
-                    .padding(.horizontal, 12)
+                    .padding(.vertical, 12)
 
                     Divider()
 
-                    // 6x7 Month Cells
-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 1), count: 7), spacing: 1) {
-                        ForEach(monthGridDays, id: \.self) { day in
-                            dayCell(day)
-                        }
+                    if mode == .week {
+                        weekTimelineView
+                    } else {
+                        monthGridView
                     }
-                    .background(Color.primary.opacity(0.06))
                 }
-                .frame(minWidth: 520)
+                .frame(minWidth: 560)
 
-                // Right Day / Event Inspector
                 if showInspector {
-                    eventInspectorPane
-                        .frame(minWidth: 280, idealWidth: 320, maxWidth: 380)
+                    inspectorPane
+                        .frame(minWidth: 290, idealWidth: 325, maxWidth: 380)
                 }
             }
         }
         .toolbar {
-            ToolbarItemGroup(placement: .primaryAction) {
-                Button { createNewEvent(on: selectedDay) } label: {
-                    Label("Новое событие", systemImage: "plus")
+            ToolbarItem(placement: .principal) {
+                Picker("Вид", selection: $mode) {
+                    ForEach(CalDisplayMode.allCases, id: \.self) { m in Text(m.rawValue).tag(m) }
                 }
-                .keyboardShortcut("n", modifiers: .command)
+                .pickerStyle(.segmented)
+                .frame(width: 180)
+            }
+            ToolbarItemGroup(placement: .primaryAction) {
+                Button { createNewEvent(on: selectedDay, hour: 10) } label: { Label("Новое событие", systemImage: "plus") }
+                    .keyboardShortcut("n", modifiers: .command)
                 Button { importICS() } label: { Label("Импорт .ics", systemImage: "square.and.arrow.down") }
                 Button { exportICS() } label: { Label("Экспорт .ics", systemImage: "square.and.arrow.up") }
                 Button { showInspector.toggle() } label: { Label("Инспектор", systemImage: "sidebar.right") }
@@ -237,72 +296,176 @@ struct CalRootView: View {
         }
     }
 
-    @ViewBuilder
-    private func dayCell(_ day: Date) -> some View {
-        let isToday = cal.isDateInToday(day)
-        let isSelected = cal.isDate(day, inSameDayAs: selectedDay)
-        let isSameMonth = cal.isDate(day, equalTo: displayedMonth, toGranularity: .month)
-        let dayEvents = eventsOn(day)
+    // MARK: - Week Hourly Timeline (07:00 – 22:00)
 
-        VStack(alignment: .leading, spacing: 4) {
-            HStack {
-                Text("\(cal.component(.day, from: day))")
-                    .font(.system(size: 12.5, weight: isToday ? .bold : .medium))
-                    .foregroundStyle(isToday ? Color.white : (isSameMonth ? Color.primary : Color.secondary.opacity(0.45)))
-                    .frame(width: 24, height: 24)
-                    .background(isToday ? accent : (isSelected ? accent.opacity(0.18) : Color.clear), in: Circle())
-                Spacer()
-            }
-            ForEach(dayEvents.prefix(3)) { ev in
-                HStack(spacing: 4) {
-                    Circle().fill(ev.calendarName == "Work" ? accent : Color.blue).frame(width: 5, height: 5)
-                    Text(ev.title).font(.system(size: 11, weight: .medium)).lineLimit(1)
+    private var weekTimelineView: some View {
+        let hourHeight: CGFloat = 54
+        let startHour = 7
+        let endHour = 22
+        let nowHour = CGFloat(cal.component(.hour, from: Date())) + CGFloat(cal.component(.minute, from: Date())) / 60.0
+
+        return VStack(spacing: 0) {
+            // Day columns header
+            HStack(spacing: 0) {
+                Color.clear.frame(width: 54, height: 48)
+                ForEach(weekDays, id: \.self) { day in
+                    let isToday = cal.isDateInToday(day)
+                    VStack(spacing: 3) {
+                        Text(weekdays[(cal.component(.weekday, from: day) + 5) % 7])
+                            .font(.caption.bold())
+                            .foregroundStyle(isToday ? accent : .secondary)
+                        Text("\(cal.component(.day, from: day))")
+                            .font(.system(size: 14, weight: isToday ? .bold : .medium))
+                            .foregroundStyle(isToday ? .white : .primary)
+                            .frame(width: 26, height: 26)
+                            .background(isToday ? accent : Color.clear, in: Circle())
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 6)
                 }
-                .padding(.horizontal, 5)
-                .padding(.vertical, 2)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background((ev.calendarName == "Work" ? accent : Color.blue).opacity(0.14), in: RoundedRectangle(cornerRadius: 5))
-                .onTapGesture {
-                    selectedDay = day
-                    editingEvent = ev
-                }
             }
-            Spacer(minLength: 0)
-        }
-        .padding(6)
-        .frame(minHeight: 88, alignment: .topLeading)
-        .background(isSelected ? accent.opacity(0.05) : Color(NSColor.windowBackgroundColor))
-        .contentShape(Rectangle())
-        .onTapGesture {
-            selectedDay = day
-            editingEvent = dayEvents.first
-        }
-        .onTapGesture(count: 2) {
-            createNewEvent(on: day)
+            .frame(height: 54)
+            Divider()
+
+            ScrollView {
+                ZStack(alignment: .topLeading) {
+                    // Hour horizontal grid lines
+                    VStack(spacing: 0) {
+                        ForEach(startHour..<endHour, id: \.self) { hr in
+                            HStack(alignment: .top, spacing: 0) {
+                                Text(String(format: "%02d:00", hr))
+                                    .font(.system(size: 10.5, design: .monospaced))
+                                    .foregroundStyle(.secondary)
+                                    .frame(width: 54, alignment: .trailing)
+                                    .padding(.trailing, 8)
+                                    .offset(y: -6)
+                                VStack(spacing: 0) {
+                                    Divider()
+                                    Spacer()
+                                }
+                            }
+                            .frame(height: hourHeight)
+                        }
+                    }
+
+            // 7 Day Columns with positioned event blocks
+            let days = weekDays
+            HStack(spacing: 1) {
+                Color.clear.frame(width: 54)
+                ForEach(Array(days.enumerated()), id: \.offset) { _, day in
+                            let dayEvents = store.occurrences(on: day, query: searchText)
+                            ZStack(alignment: .topLeading) {
+                                // Clickable hour slots
+                                VStack(spacing: 0) {
+                                    ForEach(startHour..<endHour, id: \.self) { hr in
+                                        Color.clear
+                                            .frame(height: hourHeight)
+                                            .contentShape(Rectangle())
+                                            .onTapGesture(count: 2) { createNewEvent(on: day, hour: hr) }
+                                    }
+                                }
+                                // Positioned events
+                                ForEach(dayEvents) { ev in
+                                    let sH = CGFloat(cal.component(.hour, from: ev.startDate)) + CGFloat(cal.component(.minute, from: ev.startDate)) / 60.0
+                                    let durH = max(0.5, CGFloat(ev.endDate.timeIntervalSince(ev.startDate) / 3600.0))
+                                    let yOff = max(0, (sH - CGFloat(startHour)) * hourHeight)
+                                    let col = CalStore.color(for: ev.calendarName)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(ev.title).font(.system(size: 11.5, weight: .bold)).lineLimit(1)
+                                        Text(ev.startDate.formatted(date: .omitted, time: .shortened))
+                                            .font(.system(size: 10)).opacity(0.85)
+                                    }
+                                    .foregroundStyle(.white)
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 4)
+                                    .frame(maxWidth: .infinity, minHeight: max(26, durH * hourHeight - 3), alignment: .topLeading)
+                                    .background(col.gradient, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                                    .padding(.horizontal, 2)
+                                    .offset(y: yOff)
+                                    .onTapGesture { selectedDay = day; editingEvent = ev }
+                                }
+                            }
+                            .frame(maxWidth: .infinity)
+                            .overlay(Rectangle().fill(Color.primary.opacity(0.05)).frame(width: 1), alignment: .leading)
+                        }
+                    }
+
+                    // Live Current-Time Crimson Line
+                    if nowHour >= CGFloat(startHour) && nowHour <= CGFloat(endHour) {
+                        HStack(spacing: 0) {
+                            Color.clear.frame(width: 48)
+                            Circle().fill(accent).frame(width: 8, height: 8)
+                            Rectangle().fill(accent).frame(height: 1.5)
+                        }
+                        .offset(y: (nowHour - CGFloat(startHour)) * hourHeight - 4)
+                    }
+                }
+                .padding(.vertical, 8)
+            }
         }
     }
 
-    private var eventInspectorPane: some View {
+    // MARK: - Month Grid View
+
+    private var monthGridView: some View {
+        VStack(spacing: 0) {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 1), count: 7), spacing: 1) {
+                ForEach(weekdays, id: \.self) { w in
+                    Text(w).font(.system(size: 11.5, weight: .semibold)).foregroundStyle(.secondary).padding(.vertical, 6)
+                }
+            }
+            Divider()
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 1), count: 7), spacing: 1) {
+                ForEach(monthGridDays, id: \.self) { day in
+                    let isToday = cal.isDateInToday(day)
+                    let isSelected = cal.isDate(day, inSameDayAs: selectedDay)
+                    let isSameMonth = cal.isDate(day, equalTo: anchorDate, toGranularity: .month)
+                    let evs = store.occurrences(on: day, query: searchText)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("\(cal.component(.day, from: day))")
+                            .font(.system(size: 12.5, weight: isToday ? .bold : .medium))
+                            .foregroundStyle(isToday ? Color.white : (isSameMonth ? Color.primary : Color.secondary.opacity(0.45)))
+                            .frame(width: 24, height: 24)
+                            .background(isToday ? accent : (isSelected ? accent.opacity(0.18) : Color.clear), in: Circle())
+                        ForEach(evs.prefix(3)) { ev in
+                            Text(ev.title)
+                                .font(.system(size: 10.5, weight: .medium))
+                                .lineLimit(1)
+                                .padding(.horizontal, 5)
+                                .padding(.vertical, 2)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .background(CalStore.color(for: ev.calendarName).opacity(0.16), in: RoundedRectangle(cornerRadius: 4))
+                                .onTapGesture { selectedDay = day; editingEvent = ev }
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .padding(6)
+                    .frame(minHeight: 86, alignment: .topLeading)
+                    .background(isSelected ? accent.opacity(0.05) : Color(NSColor.windowBackgroundColor))
+                    .contentShape(Rectangle())
+                    .onTapGesture { selectedDay = day; editingEvent = evs.first }
+                    .onTapGesture(count: 2) { createNewEvent(on: day, hour: 10) }
+                }
+            }
+            .background(Color.primary.opacity(0.06))
+        }
+    }
+
+    private var inspectorPane: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                Text(selectedDay.formatted(date: .complete, time: .omitted))
-                    .font(.headline)
-
+                Text(selectedDay.formatted(date: .complete, time: .omitted)).font(.headline)
                 if let ev = editingEvent {
-                    EventEditorCard(event: ev, accent: accent, onSave: { updated in
-                        store.upsert(updated); editingEvent = updated
-                    }, onDelete: {
-                        store.delete(ev.id); editingEvent = nil
-                    })
+                    EventEditorCard(event: ev, accent: accent, onSave: { u in store.upsert(u); editingEvent = u }, onDelete: { store.delete(ev.id); editingEvent = nil })
+                        .id(ev.id)
                 } else {
                     VStack(spacing: 12) {
                         Image(systemName: "calendar.badge.plus").font(.system(size: 32)).foregroundStyle(.secondary)
-                        Text("Нет выбранного события").font(.subheadline).foregroundStyle(.secondary)
-                        Button("Создать событие на этот день") { createNewEvent(on: selectedDay) }
+                        Text("Двойной клик по часу или дню создаст событие").font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                        Button("Новое событие") { createNewEvent(on: selectedDay, hour: 10) }
                             .buttonStyle(.borderedProminent).tint(accent)
                     }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 40)
+                    .frame(maxWidth: .infinity).padding(.vertical, 40)
                 }
             }
             .padding(18)
@@ -310,16 +473,16 @@ struct CalRootView: View {
         .background(Color(NSColor.controlBackgroundColor))
     }
 
-    private func shiftMonth(_ delta: Int) {
-        if let d = cal.date(byAdding: .month, value: delta, to: displayedMonth) { displayedMonth = d }
+    private func shiftAnchor(_ delta: Int) {
+        let comp: Calendar.Component = mode == .week ? .weekOfYear : .month
+        if let d = cal.date(byAdding: comp, value: delta, to: anchorDate) { anchorDate = d }
     }
 
-    private func createNewEvent(on day: Date) {
-        let ev = CalEvent(id: UUID().uuidString, title: "Новая встреча", startDate: day, endDate: day.addingTimeInterval(3600),
-                          location: "", notes: "", callURL: "", calendarName: "Work")
-        store.upsert(ev)
-        selectedDay = day
-        editingEvent = ev
+    private func createNewEvent(on day: Date, hour: Int) {
+        let start = cal.date(bySettingHour: hour, minute: 0, second: 0, of: day) ?? day
+        let ev = CalEvent(id: UUID().uuidString, title: "Новая встреча", startDate: start, endDate: start.addingTimeInterval(3600),
+                          location: "", notes: "", callURL: "", calendarName: "Работа")
+        store.upsert(ev); selectedDay = start; editingEvent = ev
     }
 
     private func importICS() {
@@ -340,49 +503,44 @@ private struct EventEditorCard: View {
     let onDelete: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            TextField("Название", text: $event.title)
-                .font(.system(size: 16, weight: .bold))
-                .textFieldStyle(.roundedBorder)
-
+        VStack(alignment: .leading, spacing: 10) {
+            TextField("Название", text: $event.title).font(.system(size: 16, weight: .bold)).textFieldStyle(.roundedBorder)
+            Picker("Календарь", selection: $event.calendarName) {
+                ForEach(CalStore.calendarCategories, id: \.name) { Text($0.name).tag($0.name) }
+            }
             DatePicker("Начало", selection: $event.startDate)
             DatePicker("Конец", selection: $event.endDate)
-
+            Picker("Повтор", selection: $event.repeatRule) {
+                ForEach(CalRepeat.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            }
+            Picker("Напоминание", selection: $event.reminder) {
+                ForEach(CalReminder.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            }
             TextField("Место", text: $event.location).textFieldStyle(.roundedBorder)
-            TextField("Ссылка COM42 / видеозвонок", text: $event.callURL).textFieldStyle(.roundedBorder)
+            TextField("Ссылка COM42", text: $event.callURL).textFieldStyle(.roundedBorder)
 
             HStack(spacing: 8) {
                 if !event.callURL.trimmingCharacters(in: .whitespaces).isEmpty {
-                    Button {
-                        if let u = URL(string: event.callURL.trimmingCharacters(in: .whitespaces)) { NSWorkspace.shared.open(u) }
-                    } label: {
+                    Button { if let u = URL(string: event.callURL.trimmingCharacters(in: .whitespaces)) { NSWorkspace.shared.open(u) } } label: {
                         Label("Войти в COM42", systemImage: "video.fill")
-                    }
-                    .buttonStyle(.borderedProminent).tint(.indigo)
+                    }.buttonStyle(.borderedProminent).tint(.indigo)
                 }
-                Button("Создать ссылку COM42") {
+                Button("Ссылка COM42") {
                     let slug = event.title.lowercased().filter { $0.isLetter || $0.isNumber }
                     event.callURL = "com42://join/\(slug.isEmpty ? "meet-\(Int.random(in: 100...999))" : slug)"
                     onSave(event)
-                }
-                .buttonStyle(.bordered)
+                }.buttonStyle(.bordered)
             }
 
-            Text("Заметки").font(.caption).foregroundStyle(.secondary)
-            TextEditor(text: $event.notes)
-                .font(.system(size: 13))
-                .frame(height: 110)
+            TextEditor(text: $event.notes).font(.system(size: 13)).frame(height: 90)
                 .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.primary.opacity(0.12), lineWidth: 1))
 
             HStack {
-                Button("Сохранить") { onSave(event) }
-                    .buttonStyle(.borderedProminent).tint(accent)
+                Button("Сохранить") { onSave(event) }.buttonStyle(.borderedProminent).tint(accent)
                 Spacer()
-                Button("Удалить", role: .destructive) { onDelete() }
-                    .buttonStyle(.bordered)
+                Button("Удалить", role: .destructive) { onDelete() }.buttonStyle(.bordered)
             }
         }
-        .onChange(of: event.id) { _, _ in }
     }
 }
 
@@ -390,7 +548,7 @@ private struct EventEditorCard: View {
 
 enum CalSelfTest {
     static func run() -> Int32 {
-        let ev = CalEvent(id: "t1", title: "Встреча 42", startDate: Date(timeIntervalSince1970: 1797600000), endDate: Date(timeIntervalSince1970: 1797603600), location: "COM42", notes: "План", callURL: "com42://join/plan42", calendarName: "Work")
+        let ev = CalEvent(id: "t1", title: "Встреча 42", startDate: Date(timeIntervalSince1970: 1797600000), endDate: Date(timeIntervalSince1970: 1797603600), location: "COM42", notes: "План", callURL: "com42://join/plan42", calendarName: "Работа")
         let back = ICSCodec.parse(ICSCodec.export([ev]))
         let ok = back.count == 1 && back[0].title == "Встреча 42" && back[0].callURL == "com42://join/plan42"
         print(ok ? "PASS CAL42: ICS export/import roundtrip" : "FAIL CAL42: ICS roundtrip")
@@ -403,12 +561,12 @@ final class CalAppDelegate: NSObject, NSApplicationDelegate {
     private var window: NSWindow?
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.activate(ignoringOtherApps: true)
-        let win = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1220, height: 760),
+        let win = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1240, height: 780),
                            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                            backing: .buffered, defer: false)
         win.title = "CAL42"
         win.toolbarStyle = .unified
-        win.minSize = NSSize(width: 860, height: 560)
+        win.minSize = NSSize(width: 900, height: 580)
         win.contentViewController = NSHostingController(rootView: CalRootView())
         win.center()
         win.makeKeyAndOrderFront(nil)
