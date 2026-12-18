@@ -19,6 +19,125 @@ function nowTime() {
   return `${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")}`;
 }
 
+function normalizePhone(raw) {
+  const digits = String(raw || "").replace(/[^0-9]/g, "");
+  if (digits.length < 7) return "";
+  if (digits.length === 11 && digits.startsWith("8")) return "+7" + digits.slice(1);
+  return "+" + digits;
+}
+
+async function sha256Hex(text) {
+  const data = new TextEncoder().encode(text);
+  const hash = await crypto.subtle.digest("SHA-256", data);
+  return Array.from(new Uint8Array(hash)).map(b => b.toString(16).padStart(2, "0")).join("");
+}
+
+export class UserDirectory extends DurableObject {
+  constructor(ctx, env) {
+    super(ctx, env);
+    this.loaded = false;
+    this.usersByHash = new Map(); // phoneHash -> { userId, phoneHash, displayName, username, lastSeen, registeredAt }
+  }
+
+  async ensureLoaded() {
+    if (this.loaded) return;
+    const stored = await this.ctx.storage.get("users");
+    if (Array.isArray(stored)) {
+      for (const u of stored) {
+        if (u && u.phoneHash) this.usersByHash.set(u.phoneHash, u);
+      }
+    }
+    this.loaded = true;
+  }
+
+  async persist() {
+    await this.ctx.storage.put("users", Array.from(this.usersByHash.values()));
+  }
+
+  async register({ phone, displayName, username }) {
+    await this.ensureLoaded();
+    const norm = normalizePhone(phone);
+    if (!norm) return { ok: false, status: 400, error: "Укажите корректный номер телефона" };
+    const phoneHash = await sha256Hex(norm);
+    const cleanName = String(displayName || "Пользователь").trim().slice(0, 64) || "Пользователь";
+    const cleanUser = String(username || "").trim().toLowerCase().replace(/^@/, "").replace(/[^a-z0-9_]/g, "").slice(0, 32);
+    const existing = this.usersByHash.get(phoneHash);
+    const now = Date.now();
+    const record = {
+      userId: existing?.userId || ("u-" + phoneHash.slice(0, 12)),
+      phoneHash,
+      displayName: cleanName,
+      username: cleanUser || existing?.username || "",
+      lastSeen: now,
+      registeredAt: existing?.registeredAt || now,
+    };
+    this.usersByHash.set(phoneHash, record);
+    await this.persist();
+    return {
+      ok: true,
+      user: record,
+      smsVerificationRequired: false, // Ready for future SMS gateway hook
+    };
+  }
+
+  async matchContacts(hashes) {
+    await this.ensureLoaded();
+    const now = Date.now();
+    const matches = [];
+    for (const h of (Array.isArray(hashes) ? hashes.slice(0, 2000) : [])) {
+      const key = String(h || "").toLowerCase();
+      const u = this.usersByHash.get(key);
+      if (u) {
+        matches.push({
+          userId: u.userId,
+          phoneHash: u.phoneHash,
+          displayName: u.displayName,
+          username: u.username,
+          online: (now - (u.lastSeen || 0)) < 60000,
+          lastSeen: u.lastSeen || 0,
+        });
+      }
+    }
+    return { ok: true, matches };
+  }
+
+  async lookup(query) {
+    await this.ensureLoaded();
+    const q = String(query || "").trim();
+    if (!q) return { ok: true, matches: [] };
+    const now = Date.now();
+    const norm = normalizePhone(q);
+    const qHash = norm ? await sha256Hex(norm) : "";
+    const qUser = q.toLowerCase().replace(/^@/, "");
+    const out = [];
+    for (const u of this.usersByHash.values()) {
+      if ((qHash && u.phoneHash === qHash) || (qUser && u.username && u.username === qUser)) {
+        out.push({
+          userId: u.userId,
+          phoneHash: u.phoneHash,
+          displayName: u.displayName,
+          username: u.username,
+          online: (now - (u.lastSeen || 0)) < 60000,
+          lastSeen: u.lastSeen || 0,
+        });
+      }
+    }
+    return { ok: true, matches: out };
+  }
+
+  async heartbeat(userId) {
+    await this.ensureLoaded();
+    for (const u of this.usersByHash.values()) {
+      if (u.userId === userId) {
+        u.lastSeen = Date.now();
+        await this.persist();
+        return { ok: true };
+      }
+    }
+    return { ok: false };
+  }
+}
+
 export class CallRoom extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
@@ -35,6 +154,19 @@ export class CallRoom extends DurableObject {
     this.waitingRoom = false;     // True when organizer requires admission approval
     this.wasActive = false;
     this.closed = false;
+    this.historyLoaded = false;
+  }
+
+  async ensureHistory() {
+    if (this.historyLoaded) return;
+    const saved = await this.ctx.storage.get("messages");
+    if (Array.isArray(saved)) this.messages = saved;
+    this.historyLoaded = true;
+  }
+
+  async saveHistory() {
+    if (this.messages.length > 300) this.messages = this.messages.slice(-300);
+    await this.ctx.storage.put("messages", this.messages);
   }
 
   pushSystem(body) {
@@ -323,19 +455,61 @@ export class CallRoom extends DurableObject {
     return { ok: true };
   }
 
-  async addChat(peerId, sender, body) {
-    if (peerId && !this.peers.has(peerId)) return { ok: false };
-    const text = String(body || "").trim().slice(0, 2000);
-    if (!text) return { ok: false };
-    this.messages.push({
+  async addChat(req) {
+    await this.ensureHistory();
+    if (req.peerId && !this.peers.has(req.peerId) && !req.userId) return { ok: false };
+    const text = String(req.body || "").trim().slice(0, 4000);
+    const hasFile = Boolean(req.attachmentName);
+    if (!text && !hasFile) return { ok: false };
+    const msg = {
       id: crypto.randomUUID(),
-      sender: String(sender || "Гость").slice(0, 64),
+      sender: String(req.sender || "Гость").slice(0, 64),
+      senderId: String(req.userId || req.peerId || "").slice(0, 64),
       body: text,
       timestampISO: nowTime(),
       isSystem: false,
-    });
-    if (this.messages.length > 200) this.messages = this.messages.slice(-200);
+      replyToId: req.replyToId ? String(req.replyToId).slice(0, 64) : undefined,
+      replyPreview: req.replyPreview ? String(req.replyPreview).slice(0, 120) : undefined,
+      attachmentName: req.attachmentName ? String(req.attachmentName).slice(0, 140) : undefined,
+      reactions: {},
+    };
+    this.messages.push(msg);
+    await this.saveHistory();
+    return { ok: true, message: msg };
+  }
+
+  async reactMessage(messageId, emoji, actor) {
+    await this.ensureHistory();
+    const m = this.messages.find(x => x.id === messageId);
+    if (!m) return { ok: false, status: 404 };
+    if (!m.reactions) m.reactions = {};
+    const list = Array.isArray(m.reactions[emoji]) ? m.reactions[emoji] : [];
+    const idx = list.indexOf(actor);
+    if (idx >= 0) list.splice(idx, 1);
+    else list.push(actor);
+    if (list.length === 0) delete m.reactions[emoji];
+    else m.reactions[emoji] = list;
+    await this.saveHistory();
+    return { ok: true, reactions: m.reactions };
+  }
+
+  async deleteMessage(messageId) {
+    await this.ensureHistory();
+    const before = this.messages.length;
+    this.messages = this.messages.filter(x => x.id !== messageId);
+    if (this.messages.length !== before) await this.saveHistory();
     return { ok: true };
+  }
+
+  async summary() {
+    await this.ensureHistory();
+    this.pruneStale();
+    const last = this.messages.length ? this.messages[this.messages.length - 1] : null;
+    return {
+      activeCallPeers: this.peers.size,
+      messageCount: this.messages.length,
+      lastMessage: last ? { sender: last.sender, body: last.body || last.attachmentName || "", timestampISO: last.timestampISO } : null,
+    };
   }
 
   async addAnnotation(req) {
@@ -348,13 +522,23 @@ export class CallRoom extends DurableObject {
     return { ok: true };
   }
 
-  async poll(peerId) {
+  async poll(peerId, includeChatOnly = false) {
+    await this.ensureHistory();
     if (peerId && this.peers.has(peerId)) {
       this.peers.get(peerId).lastSeen = Date.now();
     } else if (peerId && this.waiting.has(peerId)) {
       this.waiting.get(peerId).lastSeen = Date.now();
     }
     this.pruneStale();
+
+    if (includeChatOnly) {
+      return {
+        status: "chat",
+        activeCallPeers: this.peers.size,
+        messages: this.messages,
+        closed: this.closed,
+      };
+    }
 
     // If this peer was rejected from waiting room -> return rejected status with zero room data!
     if (peerId && this.rejected.has(peerId)) {
@@ -461,6 +645,41 @@ export default {
       });
     }
 
+    if (path.startsWith("/api/users/")) {
+      const action = path.slice("/api/users/".length);
+      const dir = env.USER_DIRECTORY.getByName("global");
+      if (request.method === "POST" && action === "register") {
+        const body = await request.json().catch(() => ({}));
+        const res = await dir.register(body);
+        return jsonResponse(res, res.status || 200);
+      }
+      if (request.method === "POST" && action === "match-contacts") {
+        const body = await request.json().catch(() => ({}));
+        return jsonResponse(await dir.matchContacts(body.hashes || []));
+      }
+      if (request.method === "GET" && action === "lookup") {
+        const q = url.searchParams.get("q") || "";
+        return jsonResponse(await dir.lookup(q));
+      }
+      if (request.method === "POST" && action === "heartbeat") {
+        const body = await request.json().catch(() => ({}));
+        return jsonResponse(await dir.heartbeat(body.userId));
+      }
+    }
+
+    if (request.method === "POST" && path === "/api/rooms/summaries") {
+      const body = await request.json().catch(() => ({}));
+      const slugs = Array.isArray(body.slugs) ? body.slugs.slice(0, 60) : [];
+      const out = {};
+      await Promise.all(slugs.map(async (raw) => {
+        const slug = String(raw).toLowerCase().replace(/[^a-z0-9_-]/g, "");
+        if (!slug) return;
+        const stub = env.CALL_ROOM.getByName(slug);
+        out[slug] = await stub.summary();
+      }));
+      return jsonResponse({ ok: true, summaries: out });
+    }
+
     if (path.startsWith("/api/room/")) {
       const rest = path.slice("/api/room/".length).split("/");
       if (rest.length < 2) return jsonResponse({ error: "Not found" }, 404);
@@ -505,7 +724,19 @@ export default {
       }
       if (request.method === "POST" && action === "send") {
         const body = await request.json().catch(() => ({}));
-        return jsonResponse(await stub.addChat(body.peerId, body.sender, body.body));
+        return jsonResponse(await stub.addChat(body));
+      }
+      if (request.method === "POST" && action === "react") {
+        const body = await request.json().catch(() => ({}));
+        const res = await stub.reactMessage(body.messageId, body.emoji, body.actor || "Гость");
+        return jsonResponse(res, res.status || 200);
+      }
+      if (request.method === "POST" && action === "delete-msg") {
+        const body = await request.json().catch(() => ({}));
+        return jsonResponse(await stub.deleteMessage(body.messageId));
+      }
+      if (request.method === "GET" && action === "summary") {
+        return jsonResponse(await stub.summary());
       }
       if (request.method === "POST" && action === "annotate") {
         const body = await request.json().catch(() => ({}));
@@ -513,7 +744,8 @@ export default {
       }
       if (request.method === "GET" && (action === "poll" || action === "state")) {
         const peerId = url.searchParams.get("peerId") || "";
-        return jsonResponse(await stub.poll(peerId));
+        const chatOnly = url.searchParams.get("chatOnly") === "1";
+        return jsonResponse(await stub.poll(peerId, chatOnly));
       }
     }
 

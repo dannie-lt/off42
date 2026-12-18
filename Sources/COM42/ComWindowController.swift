@@ -1,23 +1,40 @@
 import AppKit
 import Combine
 import SwiftUI
+import UniformTypeIdentifiers
 import WebKit
 
 // MARK: - Observable State for SwiftUI
 
+enum ComSidebarTab: String, CaseIterable {
+    case chats = "Чаты"
+    case contacts = "Контакты"
+    case calls = "Звонки"
+}
+
 final class ComAppState: ObservableObject {
     static let shared = ComAppState()
 
+    @Published var sidebarTab: ComSidebarTab = .chats
     @Published var rooms: [ComRoom] = []
     @Published var selectedRoomId: String?
     @Published var messages: [ComChatMessage] = []
     @Published var activeCounts: [String: Int] = [:]
     @Published var inCallRoomSlug: String? = nil
-    @Published var showLeaveWarning = false
     @Published var showNewRoomSheet = false
     @Published var showJoinLinkSheet = false
+    @Published var showProfileSheet = false
+    @Published var showAddContactSheet = false
     @Published var showSettingsSheet = false
+    @Published var replyingTo: ComChatMessage? = nil
     @Published var copiedToast: String? = nil
+    @Published var contactSyncMessage: String? = nil
+    @Published var isRegistered: Bool = false
+    @Published var myPhone: String = ""
+    @Published var myDisplayName: String = ""
+
+    private var chatSyncTimer: Timer?
+    private var directoryTimer: Timer?
 
     init() {
         syncFromStore()
@@ -26,18 +43,34 @@ final class ComAppState: ObservableObject {
         }
         LocalCallServer.shared.onActiveCallsChanged = { [weak self] counts in
             DispatchQueue.main.async {
-                self?.activeCounts = counts
-                // If the call we were in just auto-closed (0 peers left), close local stage too
-                if let slug = self?.inCallRoomSlug, (counts[slug] ?? 0) == 0 {
-                    // Keep stage open only while user is in lobby; actual auto-close happens on leave
-                }
+                for (k, v) in counts { self?.activeCounts[k] = v }
             }
         }
+        startBackgroundSync()
+    }
+
+    private func startBackgroundSync() {
+        chatSyncTimer = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: true) { [weak self] _ in
+            guard let self, self.inCallRoomSlug == nil, let room = self.selectedRoom else { return }
+            ComRelayClient.shared.syncChat(room: room) { activePeers in
+                self.activeCounts[room.slug] = activePeers
+            }
+        }
+        directoryTimer = Timer.scheduledTimer(withTimeInterval: 30.0, repeats: true) { [weak self] _ in
+            guard let self else { return }
+            ComRelayClient.shared.sendHeartbeat()
+            ComRelayClient.shared.matchContacts()
+        }
+        ComRelayClient.shared.sendHeartbeat()
+        ComRelayClient.shared.matchContacts()
     }
 
     func syncFromStore() {
         rooms = ComStore.shared.rooms
         messages = ComStore.shared.messages
+        isRegistered = ComStore.shared.config.isRegistered
+        myPhone = ComStore.shared.config.myPhone
+        myDisplayName = ComStore.shared.config.displayName
         if selectedRoomId == nil { selectedRoomId = rooms.first?.id }
     }
 
@@ -50,13 +83,40 @@ final class ComAppState: ObservableObject {
         return messages.filter { $0.roomId == id }
     }
 
+    func showToast(_ text: String) {
+        copiedToast = text
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.4) { [weak self] in
+            if self?.copiedToast == text { self?.copiedToast = nil }
+        }
+    }
+
     func copyInvite(for room: ComRoom) {
         let link = ComStore.shared.inviteLink(for: room)
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(link, forType: .string)
-        copiedToast = "Ссылка скопирована: \(link)"
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2.2) { [weak self] in
-            if self?.copiedToast?.contains(link) == true { self?.copiedToast = nil }
+        showToast("Ссылка скопирована: \(link)")
+    }
+
+    func copyAppInvite(for contact: OFF42Contact) {
+        let base = ComStore.shared.config.publicBaseURL.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        let text = "Привет, \(contact.name)! Присоединяйся к COM42: \(base)"
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+        showToast("Приглашение для \(contact.name) скопировано")
+    }
+
+    func openSavedMessages() {
+        let r = ComStore.shared.ensureSavedMessagesRoom()
+        sidebarTab = .chats
+        selectedRoomId = r.id
+    }
+
+    func openChat(with contact: OFF42Contact, startCall: Bool = false) {
+        let r = ComStore.shared.openDirectChat(with: contact)
+        sidebarTab = .chats
+        selectedRoomId = r.id
+        if startCall {
+            inCallRoomSlug = r.slug
         }
     }
 
@@ -68,9 +128,24 @@ final class ComAppState: ObservableObject {
         if selectedRoomId == room.id { selectedRoomId = ComStore.shared.rooms.first?.id }
         syncFromStore()
     }
+
+    func syncAddressBookAndMatch() {
+        contactSyncMessage = "Синхронизация записной книжки…"
+        OFF42ContactStore.shared.importFromMacOSContacts()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
+            ComRelayClient.shared.matchContacts { found in
+                self.contactSyncMessage = found > 0
+                    ? "Найдено в COM42: \(found)"
+                    : "Контакты обновлены"
+                DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) {
+                    self.contactSyncMessage = nil
+                }
+            }
+        }
+    }
 }
 
-// MARK: - Embedded Call Stage WebView
+// MARK: - Embedded Full-Window Cinema Call WebView
 
 struct CallWebView: NSViewRepresentable {
     let url: URL
@@ -112,7 +187,7 @@ struct CallWebView: NSViewRepresentable {
     }
 }
 
-// MARK: - Main SwiftUI View (Teams / Meet / Linear Quality)
+// MARK: - Main SwiftUI View (Telegram-class Messenger + Cinema-First Calls)
 
 struct ComRootView: View {
     @ObservedObject var state = ComAppState.shared
@@ -120,6 +195,7 @@ struct ComRootView: View {
     @State private var draftText = ""
     @State private var searchText = ""
     @State private var hoveredRoomId: String? = nil
+    @State private var hoveredMsgId: String? = nil
 
     private let accent = Color(red: 0.31, green: 0.27, blue: 0.90)
 
@@ -129,8 +205,16 @@ struct ComRootView: View {
         return state.rooms.filter { $0.title.lowercased().contains(q) || $0.slug.lowercased().contains(q) }
     }
 
-    var activeRooms: [ComRoom] {
-        filteredRooms.filter { (state.activeCounts[$0.slug] ?? 0) > 0 || state.inCallRoomSlug == $0.slug }
+    var callRooms: [ComRoom] {
+        filteredRooms.filter { $0.kind == .meeting }
+    }
+
+    var registeredContacts: [OFF42Contact] {
+        contactStore.search(searchText).filter(\.isRegisteredInCOM42)
+    }
+
+    var inviteContacts: [OFF42Contact] {
+        contactStore.search(searchText).filter { !$0.isRegisteredInCOM42 }
     }
 
     var body: some View {
@@ -145,150 +229,274 @@ struct ComRootView: View {
                 .ignoresSafeArea()
             } else {
                 NavigationSplitView {
-            List(selection: $state.selectedRoomId) {
-                if !activeRooms.isEmpty {
-                    Section("ИДУТ СЕЙЧАС") {
-                        ForEach(activeRooms, id: \.id) { room in
-                            roomRow(room, isLive: true)
-                                .tag(room.id)
-                        }
+                    sidebarView
+                        .navigationSplitViewColumnWidth(min: 250, ideal: 280, max: 340)
+                } detail: {
+                    if let room = state.selectedRoom {
+                        chatDetailView(room)
+                    } else {
+                        welcomeView
                     }
                 }
-                if !filteredRooms.isEmpty {
-                    Section("МОИ ЗВОНКИ") {
-                        ForEach(filteredRooms, id: \.id) { room in
-                            roomRow(room, isLive: (state.activeCounts[room.slug] ?? 0) > 0)
-                                .tag(room.id)
-                        }
-                    }
-                }
-                if !contactStore.contacts.isEmpty {
-                    Section("КОНТАКТЫ") {
-                        ForEach(contactStore.search(searchText)) { c in
-                            HStack(spacing: 8) {
-                                Circle()
-                                    .fill(accent.opacity(0.18))
-                                    .frame(width: 26, height: 26)
-                                    .overlay(Text(c.displayInitials).font(.system(size: 10, weight: .bold)).foregroundStyle(accent))
-                                VStack(alignment: .leading, spacing: 1) {
-                                    Text(c.name).font(.system(size: 12.5, weight: .medium)).lineLimit(1)
-                                    if !c.email.isEmpty {
-                                        Text(c.email).font(.system(size: 10.5)).foregroundStyle(.secondary).lineLimit(1)
-                                    }
-                                }
-                                Spacer()
-                                Button {
-                                    let r = ComStore.shared.ensureRoom(slug: c.directCallSlug, title: c.name, kind: .meeting)
-                                    state.selectedRoomId = r.id
-                                    state.inCallRoomSlug = r.slug
-                                    state.copyInvite(for: r)
-                                } label: {
-                                    Image(systemName: "video.fill").font(.system(size: 11)).foregroundStyle(accent)
-                                }
-                                .buttonStyle(.borderless)
-                                .help("Позвонить \(c.name)")
-                            }
-                            .padding(.vertical, 2)
-                        }
-                    }
-                }
-            }
-            .listStyle(.sidebar)
-            .searchable(text: $searchText, placement: .sidebar, prompt: "Поиск комнат")
-            .safeAreaInset(edge: .bottom) {
-                VStack(spacing: 8) {
-                    Divider()
-                    HStack {
-                        Circle()
-                            .fill(LocalCallServer.shared.isRunning ? Color.green : Color.orange)
-                            .frame(width: 8, height: 8)
-                        Text(ComStore.shared.config.publicBaseURL.replacingOccurrences(of: "https://", with: ""))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                        Spacer()
-                        Button { state.showSettingsSheet = true } label: {
-                            Image(systemName: "gearshape")
-                        }
-                        .buttonStyle(.borderless)
-                        .help("Настройки сервера (LiveKit / Relay)")
-                    }
-                    .padding(.horizontal, 14)
-                    .padding(.bottom, 10)
-                }
-                .background(.ultraThinMaterial)
-            }
-            .navigationSplitViewColumnWidth(min: 220, ideal: 250, max: 300)
-        } detail: {
-            if let room = state.selectedRoom {
-                roomDetail(room)
-            } else {
-                VStack(spacing: 16) {
-                    Image(systemName: "video.fill")
-                        .font(.system(size: 38))
-                        .foregroundStyle(accent)
-                    Text("COM42")
-                        .font(.system(size: 22, weight: .bold))
-                    Text("Создайте звонок и отправьте ссылку собеседнику — он подключится прямо в браузере без установки.")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
-                        .frame(maxWidth: 360)
-                    HStack(spacing: 10) {
+                .toolbar {
+                    ToolbarItemGroup(placement: .primaryAction) {
                         Button {
                             let r = ComStore.shared.createQuickMeeting()
                             state.selectedRoomId = r.id
                             state.inCallRoomSlug = r.slug
                             state.copyInvite(for: r)
                         } label: {
-                            Label("Создать звонок", systemImage: "video.fill")
-                                .fontWeight(.semibold)
+                            Label("Быстрый звонок", systemImage: "video.badge.plus")
                         }
-                        .buttonStyle(.borderedProminent)
-                        .tint(accent)
-                        .controlSize(.large)
+                        .help("Создать звонок по ссылке")
 
                         Button { state.showJoinLinkSheet = true } label: {
                             Label("Войти по ссылке", systemImage: "link")
                         }
-                        .buttonStyle(.bordered)
-                        .controlSize(.large)
+                        .help("Войти по ссылке-приглашению")
+
+                        Button { state.showAddContactSheet = true } label: {
+                            Label("Новый контакт", systemImage: "person.badge.plus")
+                        }
+                        .help("Найти или добавить контакт")
                     }
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-        }
-        .toolbar {
-            ToolbarItemGroup(placement: .primaryAction) {
-                if state.inCallRoomSlug == nil {
-                    Button { state.showNewRoomSheet = true } label: {
-                        Label("Новая встреча", systemImage: "plus.circle.fill")
-                    }
-                    Button { state.showJoinLinkSheet = true } label: {
-                        Label("Войти по ссылке", systemImage: "link.badge.plus")
-                    }
-                }
-            }
-        }
             }
         }
         .sheet(isPresented: $state.showNewRoomSheet) { NewRoomSheet() }
         .sheet(isPresented: $state.showJoinLinkSheet) { JoinLinkSheet() }
+        .sheet(isPresented: $state.showProfileSheet) { ProfileRegisterSheet() }
+        .sheet(isPresented: $state.showAddContactSheet) { AddContactSheet() }
         .sheet(isPresented: $state.showSettingsSheet) { ServerSettingsSheet() }
-        .alert("Завершить участие в конференции?", isPresented: $state.showLeaveWarning) {
-            Button("Остаться", role: .cancel) {}
-            Button("Выйти и закрыть", role: .destructive) {
-                if let slug = state.inCallRoomSlug {
-                    state.inCallRoomSlug = nil
-                    ComStore.shared.addMessage(roomSlug: slug, sender: "COM42", body: "Вы вышли из звонка. Если участников больше нет, конференция закрывается автоматически.", isSystem: true)
+    }
+
+    // MARK: - Telegram-style Sidebar (Чаты | Контакты | Звонки)
+
+    private var sidebarView: some View {
+        VStack(spacing: 0) {
+            // Segmented Tabs
+            Picker("", selection: $state.sidebarTab) {
+                ForEach(ComSidebarTab.allCases, id: \.self) { tab in
+                    Text(tab.rawValue).tag(tab)
                 }
             }
-        } message: {
-            let cnt = state.inCallRoomSlug.flatMap { state.activeCounts[$0] } ?? 0
-            Text(cnt <= 1
-                 ? "Вы последний участник этой конференции. После выхода она закроется автоматически."
-                 : "Вы выйдете из видеозвонка. Конференция закроется автоматически, когда выйдут все остальные участники.")
+            .pickerStyle(.segmented)
+            .padding(.horizontal, 12)
+            .padding(.top, 8)
+            .padding(.bottom, 8)
+
+            // Tab Body
+            switch state.sidebarTab {
+            case .chats:
+                chatsListView
+            case .contacts:
+                contactsListView
+            case .calls:
+                callsListView
+            }
         }
+        .searchable(text: $searchText, placement: .sidebar, prompt: "Поиск")
+        .safeAreaInset(edge: .bottom) {
+            profileFooter
+        }
+    }
+
+    private var chatsListView: some View {
+        List(selection: $state.selectedRoomId) {
+            // Pinned Saved Messages ("Избранное") — like Telegram
+            Button { state.openSavedMessages() } label: {
+                HStack(spacing: 10) {
+                    RoundedRectangle(cornerRadius: 8)
+                        .fill(accent.opacity(0.16))
+                        .frame(width: 34, height: 34)
+                        .overlay(Image(systemName: "bookmark.fill").font(.system(size: 13)).foregroundStyle(accent))
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Избранное").font(.system(size: 13, weight: .semibold))
+                        Text("Личные заметки и файлы").font(.system(size: 11)).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                }
+                .padding(.vertical, 2)
+            }
+            .buttonStyle(.plain)
+
+            if !filteredRooms.isEmpty {
+                Section("СООБЩЕНИЯ И КОМНАТЫ") {
+                    ForEach(filteredRooms.filter { $0.kind != .saved }, id: \.id) { room in
+                        roomRow(room, isLive: (state.activeCounts[room.slug] ?? 0) > 0)
+                            .tag(room.id)
+                    }
+                }
+            }
+        }
+        .listStyle(.sidebar)
+    }
+
+    private var contactsListView: some View {
+        List {
+            Section {
+                Button { state.syncAddressBookAndMatch() } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "arrow.triangle.2.circlepath.circle.fill")
+                            .foregroundStyle(accent)
+                        Text(state.contactSyncMessage ?? "Синхронизировать записную книжку Mac")
+                            .font(.system(size: 12.5, weight: .medium))
+                    }
+                }
+                .buttonStyle(.plain)
+
+                Button { state.showAddContactSheet = true } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "person.badge.plus")
+                            .foregroundStyle(.secondary)
+                        Text("Добавить по телефону или @имени…")
+                            .font(.system(size: 12.5))
+                    }
+                }
+                .buttonStyle(.plain)
+            }
+
+            if !registeredContacts.isEmpty {
+                Section("В COM42 (\(registeredContacts.count))") {
+                    ForEach(registeredContacts) { c in
+                        contactRow(c, registered: true)
+                    }
+                }
+            }
+
+            if !inviteContacts.isEmpty {
+                Section("ПРИГЛАСИТЬ ИЗ ЗАПИСНОЙ КНИЖКИ (\(inviteContacts.count))") {
+                    ForEach(inviteContacts) { c in
+                        contactRow(c, registered: false)
+                    }
+                }
+            } else if registeredContacts.isEmpty {
+                Text("Нажмите «Синхронизировать записную книжку Mac», чтобы найти знакомых, которые уже в COM42.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .padding(.vertical, 8)
+            }
+        }
+        .listStyle(.sidebar)
+    }
+
+    private var callsListView: some View {
+        List(selection: $state.selectedRoomId) {
+            Section {
+                Button {
+                    let r = ComStore.shared.createQuickMeeting()
+                    state.selectedRoomId = r.id
+                    state.inCallRoomSlug = r.slug
+                    state.copyInvite(for: r)
+                } label: {
+                    Label("Создать звонок по ссылке", systemImage: "video.fill")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(accent)
+                }
+                .buttonStyle(.plain)
+
+                Button { state.showJoinLinkSheet = true } label: {
+                    Label("Войти по ссылке…", systemImage: "link")
+                        .font(.system(size: 13))
+                }
+                .buttonStyle(.plain)
+            }
+
+            if !callRooms.isEmpty {
+                Section("КОМНАТЫ ЗВОНКОВ") {
+                    ForEach(callRooms, id: \.id) { room in
+                        roomRow(room, isLive: (state.activeCounts[room.slug] ?? 0) > 0)
+                            .tag(room.id)
+                    }
+                }
+            }
+        }
+        .listStyle(.sidebar)
+    }
+
+    @ViewBuilder
+    private func contactRow(_ c: OFF42Contact, registered: Bool) -> some View {
+        HStack(spacing: 9) {
+            ZStack(alignment: .bottomTrailing) {
+                Circle()
+                    .fill(registered ? accent.opacity(0.18) : Color.secondary.opacity(0.14))
+                    .frame(width: 30, height: 30)
+                    .overlay(Text(c.displayInitials).font(.system(size: 11, weight: .semibold)).foregroundStyle(registered ? accent : .secondary))
+                if registered && c.isOnline == true {
+                    Circle().fill(Color.green).frame(width: 8, height: 8)
+                        .overlay(Circle().stroke(Color(nsColor: .windowBackgroundColor), lineWidth: 1.5))
+                }
+            }
+            VStack(alignment: .leading, spacing: 1) {
+                Text(c.name).font(.system(size: 12.5, weight: .medium)).lineLimit(1)
+                let sub = c.username.map { $0.isEmpty ? c.phone : "@\($0)" } ?? (c.phone.isEmpty ? c.email : c.phone)
+                if !sub.isEmpty {
+                    Text(sub).font(.system(size: 10.5)).foregroundStyle(.secondary).lineLimit(1)
+                }
+            }
+            Spacer()
+            if registered {
+                Button { state.openChat(with: c, startCall: false) } label: {
+                    Image(systemName: "message.fill").font(.system(size: 11.5)).foregroundStyle(.secondary)
+                }
+                .buttonStyle(.borderless)
+                .help("Написать")
+
+                Button { state.openChat(with: c, startCall: true) } label: {
+                    Image(systemName: "video.fill").font(.system(size: 11.5)).foregroundStyle(accent)
+                }
+                .buttonStyle(.borderless)
+                .help("Видеозвонок")
+            } else {
+                Button("Пригласить") { state.copyAppInvite(for: c) }
+                    .buttonStyle(.bordered)
+                    .controlSize(.mini)
+            }
+        }
+        .padding(.vertical, 2)
+        .contentShape(Rectangle())
+        .onTapGesture {
+            if registered { state.openChat(with: c, startCall: false) }
+        }
+    }
+
+    private var profileFooter: some View {
+        VStack(spacing: 0) {
+            Divider()
+            HStack(spacing: 8) {
+                Button { state.showProfileSheet = true } label: {
+                    HStack(spacing: 8) {
+                        Circle()
+                            .fill(state.isRegistered ? Color.green.opacity(0.2) : accent.opacity(0.16))
+                            .frame(width: 26, height: 26)
+                            .overlay(
+                                Image(systemName: state.isRegistered ? "person.fill.checkmark" : "phone.badge.plus")
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(state.isRegistered ? Color.green : accent)
+                            )
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(state.isRegistered ? state.myDisplayName : "Войти по телефону")
+                                .font(.system(size: 12, weight: .medium))
+                                .lineLimit(1)
+                            Text(state.isRegistered ? state.myPhone : "Чтобы найти контакты")
+                                .font(.system(size: 10))
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+                    }
+                }
+                .buttonStyle(.plain)
+                Spacer()
+                Button { state.showSettingsSheet = true } label: {
+                    Image(systemName: "gearshape")
+                }
+                .buttonStyle(.borderless)
+                .help("Настройки сервера")
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 9)
+        }
+        .background(.ultraThinMaterial)
     }
 
     @ViewBuilder
@@ -297,214 +505,545 @@ struct ComRootView: View {
             ZStack {
                 RoundedRectangle(cornerRadius: 8)
                     .fill(isLive ? Color.green.opacity(0.18) : accent.opacity(0.14))
-                    .frame(width: 30, height: 30)
-                Image(systemName: room.kind == .meeting ? "video.fill" : "number")
+                    .frame(width: 34, height: 34)
+                Image(systemName: room.kind == .direct ? "person.fill" : (room.kind == .saved ? "bookmark.fill" : "video.fill"))
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(isLive ? Color.green : accent)
             }
             VStack(alignment: .leading, spacing: 2) {
-                Text(room.title)
-                    .font(.system(size: 13, weight: .semibold))
-                    .lineLimit(1)
+                HStack {
+                    Text(room.title)
+                        .font(.system(size: 13, weight: .semibold))
+                        .lineLimit(1)
+                    Spacer()
+                    if let t = room.lastMessageTime, !t.isEmpty {
+                        Text(t).font(.system(size: 10.5)).foregroundStyle(.tertiary)
+                    }
+                }
                 if isLive {
                     let c = max(1, state.activeCounts[room.slug] ?? 1)
-                    Text("● В эфире: \(c) участн.")
+                    Text("● Идёт звонок (\(c))")
                         .font(.system(size: 11, weight: .medium))
                         .foregroundStyle(.green)
+                } else if let prev = room.lastMessagePreview, !prev.isEmpty {
+                    Text(prev)
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
                 } else {
                     Text("/join/\(room.slug)")
                         .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.tertiary)
                         .lineLimit(1)
                 }
             }
-            Spacer()
             if hoveredRoomId == room.id {
-                Button { state.copyInvite(for: room) } label: {
-                    Image(systemName: "link")
-                        .font(.system(size: 11))
-                }
-                .buttonStyle(.borderless)
-                .help("Скопировать ссылку")
-
                 Button(role: .destructive) { state.deleteRoom(room) } label: {
-                    Image(systemName: "trash")
-                        .font(.system(size: 11))
+                    Image(systemName: "trash").font(.system(size: 11))
                 }
                 .buttonStyle(.borderless)
-                .help("Удалить комнату")
+                .help("Удалить чат")
             }
         }
         .padding(.vertical, 3)
         .onHover { inside in hoveredRoomId = inside ? room.id : nil }
     }
 
-    @ViewBuilder
-    private func roomDetail(_ room: ComRoom) -> some View {
-        let isThisCallOpen = (state.inCallRoomSlug == room.slug)
-        VStack(spacing: 0) {
-            // Modern Header Bar
-            HStack(spacing: 14) {
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack(spacing: 8) {
-                        Text(room.title)
-                            .font(.system(size: 18, weight: .bold))
-                        if (state.activeCounts[room.slug] ?? 0) > 0 {
-                            Text("● LIVE \(state.activeCounts[room.slug] ?? 1)")
-                                .font(.system(size: 11, weight: .bold))
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 3)
-                                .background(Color.green.opacity(0.18))
-                                .foregroundStyle(.green)
-                                .clipShape(Capsule())
-                        }
+    // MARK: - Welcome Empty State
+
+    private var welcomeView: some View {
+        VStack(spacing: 16) {
+            Image(systemName: "bubble.left.and.video.fill")
+                .font(.system(size: 40))
+                .foregroundStyle(accent)
+            Text("COM42")
+                .font(.system(size: 22, weight: .bold))
+            Text("Мессенджер и видеозвонки в одном окне. Зарегистрируйтесь по телефону, чтобы найти контакты из записной книжки, или сразу создайте звонок по ссылке.")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: 400)
+            HStack(spacing: 10) {
+                Button {
+                    let r = ComStore.shared.createQuickMeeting()
+                    state.selectedRoomId = r.id
+                    state.inCallRoomSlug = r.slug
+                    state.copyInvite(for: r)
+                } label: {
+                    Label("Создать звонок", systemImage: "video.fill").fontWeight(.semibold)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(accent)
+                .controlSize(.large)
+
+                if !state.isRegistered {
+                    Button { state.showProfileSheet = true } label: {
+                        Label("Войти по телефону", systemImage: "phone.fill")
                     }
-                    Text(state.copiedToast ?? ComStore.shared.inviteLink(for: room))
-                        .font(.system(size: 11.5, design: .monospaced))
-                        .foregroundStyle(state.copiedToast != nil ? Color.green : .secondary)
+                    .buttonStyle(.bordered)
+                    .controlSize(.large)
+                } else {
+                    Button {
+                        state.sidebarTab = .contacts
+                        state.syncAddressBookAndMatch()
+                    } label: {
+                        Label("Найти контакты", systemImage: "person.2.fill")
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.large)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    // MARK: - Telegram-style Chat Detail + 1-Click Cinema Video Call
+
+    @ViewBuilder
+    private func chatDetailView(_ room: ComRoom) -> some View {
+        let livePeers = state.activeCounts[room.slug] ?? 0
+        VStack(spacing: 0) {
+            // Clean Chat Header
+            HStack(spacing: 12) {
+                RoundedRectangle(cornerRadius: 8)
+                    .fill(accent.opacity(0.15))
+                    .frame(width: 34, height: 34)
+                    .overlay(
+                        Image(systemName: room.kind == .saved ? "bookmark.fill" : (room.kind == .direct ? "person.fill" : "video.fill"))
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(accent)
+                    )
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(room.title)
+                        .font(.system(size: 15, weight: .bold))
+                    Text(state.copiedToast ?? (livePeers > 0 ? "● Идёт звонок (\(livePeers))" : (room.kind == .saved ? "Личные заметки и файлы" : ComStore.shared.inviteLink(for: room))))
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(state.copiedToast != nil || livePeers > 0 ? Color.green : .secondary)
                         .lineLimit(1)
                 }
                 Spacer()
-                Button { state.copyInvite(for: room) } label: {
-                    Label("Ссылка", systemImage: "doc.on.doc")
-                }
-                .buttonStyle(.bordered)
 
-                Button {
-                    if let u = URL(string: ComStore.shared.inviteLink(for: room)) { NSWorkspace.shared.open(u) }
-                } label: {
-                    Label("В браузере", systemImage: "safari")
-                }
-                .buttonStyle(.bordered)
-
-                Button {
-                    if isThisCallOpen {
-                        state.showLeaveWarning = true
-                    } else {
-                        state.inCallRoomSlug = room.slug
+                if room.kind != .saved {
+                    Button { state.copyInvite(for: room) } label: {
+                        Label("Ссылка", systemImage: "doc.on.doc")
                     }
-                } label: {
-                    Label(isThisCallOpen ? "Выйти" : "Начать звонок", systemImage: isThisCallOpen ? "phone.down.fill" : "video.fill")
-                        .fontWeight(.semibold)
+                    .buttonStyle(.bordered)
+
+                    Button {
+                        state.inCallRoomSlug = room.slug
+                    } label: {
+                        Label(livePeers > 0 ? "Присоединиться" : "Видеозвонок", systemImage: "video.fill")
+                            .fontWeight(.semibold)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(livePeers > 0 ? .green : accent)
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(isThisCallOpen ? .red : accent)
             }
-            .padding(.horizontal, 20)
-            .padding(.vertical, 14)
+            .padding(.horizontal, 18)
+            .padding(.vertical, 11)
             .background(.bar)
 
             Divider()
 
-            // Live Video Stage (Full Teams/Meet Cinema View when in call)
-            if isThisCallOpen, let url = ComStore.shared.embedCallURL(for: room) {
-                CallWebView(url: url)
-                    .frame(minHeight: 380, maxHeight: .infinity)
-            } else {
-                // Clean Chat Feed when not in full-stage call
-                ScrollViewReader { proxy in
-                    ScrollView {
-                        LazyVStack(alignment: .leading, spacing: 12) {
-                            ForEach(state.messagesForSelected(), id: \.id) { msg in
-                                messageRow(msg).id(msg.id)
-                            }
-                        }
-                        .padding(20)
-                    }
-                    .onChange(of: state.messages.count) { _, _ in
-                        if let last = state.messagesForSelected().last {
-                            withAnimation { proxy.scrollTo(last.id, anchor: .bottom) }
-                        }
-                    }
-                }
-
-                // Floating Rounded Message Composer
+            // Live Call Banner if peer started a call in this chat
+            if livePeers > 0 && room.kind != .saved {
                 HStack(spacing: 10) {
-                    TextField("Написать сообщение в \(room.title)…", text: $draftText)
-                        .textFieldStyle(.plain)
-                        .font(.system(size: 14))
-                        .onSubmit { sendDraft(room: room) }
-                    Button { sendDraft(room: room) } label: {
-                        Image(systemName: "arrow.up.circle.fill")
-                            .font(.system(size: 24))
-                            .foregroundStyle(draftText.trimmingCharacters(in: .whitespaces).isEmpty ? Color.secondary.opacity(0.4) : accent)
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(draftText.trimmingCharacters(in: .whitespaces).isEmpty)
+                    Circle().fill(Color.green).frame(width: 8, height: 8)
+                    Text("В этом чате идёт видеозвонок (\(livePeers) участн.)")
+                        .font(.system(size: 12.5, weight: .medium))
+                    Spacer()
+                    Button("Присоединиться") { state.inCallRoomSlug = room.slug }
+                        .buttonStyle(.borderedProminent)
+                        .tint(.green)
+                        .controlSize(.small)
                 }
-                .padding(.horizontal, 12)
+                .padding(.horizontal, 18)
                 .padding(.vertical, 8)
-                .background(Color(NSColor.controlBackgroundColor), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(Color.primary.opacity(0.10), lineWidth: 1))
-                .padding(.horizontal, 16)
-                .padding(.bottom, 14)
+                .background(Color.green.opacity(0.10))
+                Divider()
             }
+
+            // Messages Feed
+            ScrollViewReader { proxy in
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 8) {
+                        ForEach(state.messagesForSelected(), id: \.id) { msg in
+                            messageBubble(msg, in: room).id(msg.id)
+                        }
+                    }
+                    .padding(18)
+                }
+                .onChange(of: state.messages.count) { _, _ in
+                    if let last = state.messagesForSelected().last {
+                        withAnimation { proxy.scrollTo(last.id, anchor: .bottom) }
+                    }
+                }
+            }
+
+            Divider()
+
+            // Reply Preview Strip
+            if let rep = state.replyingTo {
+                HStack(spacing: 8) {
+                    Rectangle().fill(accent).frame(width: 2.5, height: 26)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("Ответ \(rep.sender)").font(.system(size: 11, weight: .semibold)).foregroundStyle(accent)
+                        Text(rep.body).font(.system(size: 11.5)).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                    Spacer()
+                    Button { state.replyingTo = nil } label: {
+                        Image(systemName: "xmark").font(.system(size: 11))
+                    }
+                    .buttonStyle(.borderless)
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 6)
+                .background(Color(nsColor: .controlBackgroundColor))
+            }
+
+            // Clean Composer
+            HStack(spacing: 8) {
+                Button { attachFile(to: room) } label: {
+                    Image(systemName: "paperclip")
+                        .font(.system(size: 15))
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.borderless)
+                .help("Прикрепить файл")
+
+                TextField("Написать сообщение…", text: $draftText)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 13.5))
+                    .onSubmit { sendDraft(in: room) }
+
+                Button { sendDraft(in: room) } label: {
+                    Image(systemName: "arrow.up.circle.fill")
+                        .font(.system(size: 22))
+                        .foregroundStyle(draftText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? Color.secondary.opacity(0.4) : accent)
+                }
+                .buttonStyle(.borderless)
+                .disabled(draftText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 9)
+            .background(Color(nsColor: .textBackgroundColor))
+            .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.primary.opacity(0.10), lineWidth: 1))
+            .padding(12)
         }
     }
 
     @ViewBuilder
-    private func messageRow(_ msg: ComChatMessage) -> some View {
+    private func messageBubble(_ msg: ComChatMessage, in room: ComRoom) -> some View {
+        let isMine = !msg.isSystem && (msg.sender == ComStore.shared.config.displayName || (!ComStore.shared.config.myUserId.isEmpty && msg.senderId == ComStore.shared.config.myUserId))
         if msg.isSystem {
             HStack {
                 Spacer()
-                Text("\(msg.body)  •  \(msg.timestampISO)")
-                    .font(.system(size: 11.5, weight: .medium))
+                Text(msg.body)
+                    .font(.system(size: 11.5))
                     .foregroundStyle(.secondary)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 5)
-                    .background(Color.primary.opacity(0.05), in: Capsule())
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 4)
+                    .background(Color.secondary.opacity(0.10))
+                    .clipShape(Capsule())
                 Spacer()
             }
+            .padding(.vertical, 2)
         } else {
-            HStack(alignment: .top, spacing: 12) {
-                Circle()
-                    .fill(accent.opacity(0.85))
-                    .frame(width: 30, height: 30)
-                    .overlay(Text(String(msg.sender.prefix(2)).uppercased()).font(.system(size: 11, weight: .semibold)).foregroundStyle(.white))
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Text(msg.sender).font(.system(size: 13.5, weight: .semibold))
-                        Text(msg.timestampISO).font(.system(size: 11)).foregroundStyle(.tertiary)
+            HStack(alignment: .bottom, spacing: 8) {
+                if isMine { Spacer(minLength: 60) }
+                VStack(alignment: isMine ? .trailing : .leading, spacing: 4) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        if !isMine {
+                            Text(msg.sender)
+                                .font(.system(size: 11.5, weight: .semibold))
+                                .foregroundStyle(accent)
+                        }
+                        if let rep = msg.replyPreview, !rep.isEmpty {
+                            HStack(spacing: 6) {
+                                Rectangle().fill(isMine ? Color.white.opacity(0.6) : accent).frame(width: 2)
+                                Text(rep).font(.system(size: 11)).opacity(0.85).lineLimit(1)
+                            }
+                            .padding(.vertical, 2)
+                        }
+                        if let att = msg.attachmentName, !att.isEmpty {
+                            HStack(spacing: 6) {
+                                Image(systemName: "doc.fill")
+                                Text(att).font(.system(size: 12.5, weight: .medium))
+                            }
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 5)
+                            .background(Color.black.opacity(0.10))
+                            .clipShape(RoundedRectangle(cornerRadius: 6))
+                        }
+                        if !msg.body.isEmpty {
+                            Text(msg.body)
+                                .font(.system(size: 13.5))
+                                .textSelection(.enabled)
+                        }
+                        HStack(spacing: 4) {
+                            Spacer()
+                            Text(msg.timestampISO)
+                                .font(.system(size: 10))
+                                .opacity(0.65)
+                            if isMine {
+                                Text("✓✓").font(.system(size: 10)).opacity(0.75)
+                            }
+                        }
                     }
-                    Text(msg.body)
-                        .font(.system(size: 14))
-                        .textSelection(.enabled)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 8)
-                        .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .padding(.horizontal, 11)
+                    .padding(.vertical, 7)
+                    .background(isMine ? accent : Color(nsColor: .controlBackgroundColor))
+                    .foregroundStyle(isMine ? Color.white : Color.primary)
+                    .clipShape(RoundedRectangle(cornerRadius: 10))
+
+                    // Reactions row
+                    if let reacts = msg.reactions, !reacts.isEmpty {
+                        HStack(spacing: 4) {
+                            ForEach(reacts.keys.sorted(), id: \.self) { emoji in
+                                let cnt = reacts[emoji]?.count ?? 0
+                                if cnt > 0 {
+                                    Button {
+                                        ComRelayClient.shared.react(room: room, messageId: msg.id, emoji: emoji)
+                                    } label: {
+                                        Text("\(emoji) \(cnt)")
+                                            .font(.system(size: 11))
+                                            .padding(.horizontal, 6)
+                                            .padding(.vertical, 2)
+                                            .background(Color.secondary.opacity(0.14))
+                                            .clipShape(Capsule())
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
+                        }
+                    }
                 }
-                Spacer(minLength: 40)
+                .overlay(alignment: isMine ? .topLeading : .topTrailing) {
+                    if hoveredMsgId == msg.id {
+                        HStack(spacing: 4) {
+                            ForEach(["👍", "❤️", "🔥"], id: \.self) { em in
+                                Button(em) { ComRelayClient.shared.react(room: room, messageId: msg.id, emoji: em) }
+                                    .buttonStyle(.plain).font(.system(size: 11))
+                            }
+                            Button { state.replyingTo = msg } label: {
+                                Image(systemName: "arrowshape.turn.up.left").font(.system(size: 10.5))
+                            }
+                            .buttonStyle(.borderless)
+                            .help("Ответить")
+                            if isMine {
+                                Button {
+                                    ComRelayClient.shared.deleteMessage(room: room, messageId: msg.id)
+                                    ComStore.shared.messages.removeAll { $0.id == msg.id }
+                                    ComStore.shared.save()
+                                    state.syncFromStore()
+                                } label: {
+                                    Image(systemName: "trash").font(.system(size: 10.5)).foregroundStyle(.red)
+                                }
+                                .buttonStyle(.borderless)
+                            }
+                        }
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 3)
+                        .background(.ultraThickMaterial)
+                        .clipShape(Capsule())
+                        .shadow(radius: 3)
+                        .offset(y: -14)
+                    }
+                }
+                .onHover { inside in hoveredMsgId = inside ? msg.id : nil }
+                if !isMine { Spacer(minLength: 60) }
             }
         }
     }
 
-    private func sendDraft(room: ComRoom) {
+    private func sendDraft(in room: ComRoom) {
         let t = draftText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty else { return }
+        let rep = state.replyingTo
         draftText = ""
-        ComStore.shared.addMessage(roomSlug: room.slug, sender: ComStore.shared.config.displayName, body: t)
+        state.replyingTo = nil
+        ComStore.shared.addMessage(
+            roomSlug: room.slug,
+            sender: ComStore.shared.config.displayName,
+            body: t,
+            replyToId: rep?.id,
+            replyPreview: rep.map { "\($0.sender): \($0.body.prefix(80))" }
+        )
+        ComRelayClient.shared.sendMessage(room: room, body: t, replyTo: rep)
+    }
+
+    private func attachFile(to room: ComRoom) {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.allowsMultipleSelection = false
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        let name = url.lastPathComponent
+        ComStore.shared.addMessage(
+            roomSlug: room.slug,
+            sender: ComStore.shared.config.displayName,
+            body: "",
+            attachmentName: name
+        )
+        ComRelayClient.shared.sendMessage(room: room, body: "", attachmentName: name)
     }
 }
 
-// MARK: - Clean Sheets
+// MARK: - Sheets (Phone Registration, Add Contact, New Room, Join Link, Settings)
+
+private struct ProfileRegisterSheet: View {
+    @Environment(\.dismiss) var dismiss
+    @State private var name = ComStore.shared.config.displayName
+    @State private var phone = ComStore.shared.config.myPhone
+    @State private var username = ComStore.shared.config.myUsername
+    @State private var errorMsg: String? = nil
+    @State private var busy = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Профиль COM42").font(.title3.bold())
+            Text("Укажите номер телефона — ваши знакомые из записной книжки автоматически найдут вас в COM42 (передаётся только SHA-256 хэш номера).").font(.caption).foregroundStyle(.secondary)
+            Form {
+                TextField("Ваше имя", text: $name)
+                TextField("Телефон (например +7 999 123-45-67)", text: $phone)
+                TextField("@username (необязательно)", text: $username)
+            }
+            .formStyle(.grouped)
+            if let errorMsg {
+                Text(errorMsg).font(.caption).foregroundStyle(.red)
+            }
+            HStack {
+                Spacer()
+                Button("Отмена") { dismiss() }
+                Button(busy ? "Сохранение…" : "Сохранить и войти") {
+                    busy = true; errorMsg = nil
+                    ComRelayClient.shared.register(phone: phone, displayName: name, username: username) { res in
+                        busy = false
+                        switch res {
+                        case .success:
+                            ComAppState.shared.syncFromStore()
+                            ComRelayClient.shared.matchContacts()
+                            dismiss()
+                        case .failure(let err):
+                            errorMsg = err.localizedDescription
+                        }
+                    }
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(busy || phone.filter(\.isNumber).count < 7)
+            }
+        }
+        .padding(22)
+        .frame(width: 430)
+    }
+}
+
+private struct AddContactSheet: View {
+    @Environment(\.dismiss) var dismiss
+    @State private var name = ""
+    @State private var phoneOrUser = ""
+    @State private var foundMatches: [[String: Any]] = []
+    @State private var searched = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Добавить контакт").font(.title3.bold())
+            Text("Введите номер телефона или @username. Если человек уже в COM42, мы сразу откроем чат.").font(.caption).foregroundStyle(.secondary)
+            TextField("Имя контакта", text: $name).textFieldStyle(.roundedBorder)
+            HStack {
+                TextField("+7 999 123-45-67 или @username", text: $phoneOrUser).textFieldStyle(.roundedBorder)
+                Button("Найти") {
+                    ComRelayClient.shared.lookupUser(phoneOrUser) { arr in
+                        foundMatches = arr
+                        searched = true
+                    }
+                }
+            }
+            if !foundMatches.isEmpty {
+                ForEach(0..<foundMatches.count, id: \.self) { i in
+                    let m = foundMatches[i]
+                    let dn = (m["displayName"] as? String) ?? "Пользователь"
+                    let un = (m["username"] as? String) ?? ""
+                    let uid = (m["userId"] as? String) ?? ""
+                    HStack {
+                        VStack(alignment: .leading) {
+                            Text(dn).fontWeight(.semibold)
+                            if !un.isEmpty { Text("@\(un)").font(.caption).foregroundStyle(.secondary) }
+                        }
+                        Spacer()
+                        Button("Написать") {
+                            let c = OFF42Contact(
+                                id: "u-\(uid)",
+                                name: name.isEmpty ? dn : name,
+                                email: "",
+                                phone: OFF42Contact.normalizePhone(phoneOrUser),
+                                company: "",
+                                com42Slug: "",
+                                favorite: false,
+                                source: "local",
+                                registeredUserId: uid,
+                                username: un,
+                                isOnline: m["online"] as? Bool
+                            )
+                            OFF42ContactStore.shared.upsert(c)
+                            ComAppState.shared.openChat(with: c, startCall: false)
+                            dismiss()
+                        }
+                        .buttonStyle(.borderedProminent)
+                    }
+                    .padding(8)
+                    .background(Color.green.opacity(0.10))
+                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                }
+            } else if searched {
+                Text("Пока не зарегистрирован в COM42 — можно сохранить в записную книжку, и он автоматически появится, когда войдёт со своим телефоном.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            HStack {
+                Spacer()
+                Button("Отмена") { dismiss() }
+                Button("Сохранить контакт") {
+                    let norm = OFF42Contact.normalizePhone(phoneOrUser)
+                    let c = OFF42Contact(
+                        id: UUID().uuidString,
+                        name: name.isEmpty ? phoneOrUser : name,
+                        email: "",
+                        phone: norm.isEmpty ? phoneOrUser : norm,
+                        company: "",
+                        com42Slug: "",
+                        favorite: false,
+                        source: "local"
+                    )
+                    OFF42ContactStore.shared.upsert(c)
+                    ComRelayClient.shared.matchContacts()
+                    ComAppState.shared.sidebarTab = .contacts
+                    dismiss()
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(phoneOrUser.trimmingCharacters(in: .whitespaces).isEmpty)
+            }
+        }
+        .padding(22)
+        .frame(width: 430)
+    }
+}
 
 private struct NewRoomSheet: View {
     @Environment(\.dismiss) var dismiss
     @State private var title = ""
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("Новая встреча или комната").font(.title3.bold())
-            Text("Сразу создастся ссылка-приглашение для браузера без установки.").font(.caption).foregroundStyle(.secondary)
-            TextField("Название (например: Планерка)", text: $title).textFieldStyle(.roundedBorder)
+            Text("Новая видеовстреча").font(.title3.bold())
+            TextField("Название комнаты (например, Планёрка)", text: $title).textFieldStyle(.roundedBorder)
             HStack {
                 Spacer()
                 Button("Отмена") { dismiss() }
-                Button("Создать и открыть") {
+                Button("Создать и начать") {
                     let clean = title.trimmingCharacters(in: .whitespacesAndNewlines)
-                    let slug = ComStore.shared.sanitizeSlug(clean.isEmpty ? "meet-\(Int.random(in: 100...999))" : clean.replacingOccurrences(of: " ", with: "-"))
-                    let r = ComStore.shared.ensureRoom(slug: slug, title: clean.isEmpty ? slug : clean, kind: .meeting)
+                    let slug = ComStore.shared.sanitizeSlug(clean.isEmpty ? "meet-\(Int.random(in: 100...999))" : clean)
+                    let r = ComStore.shared.ensureRoom(slug: slug, title: clean.isEmpty ? slug : clean, kind: .meeting, asHost: true)
                     ComAppState.shared.selectedRoomId = r.id
                     ComAppState.shared.inCallRoomSlug = r.slug
+                    ComAppState.shared.copyInvite(for: r)
                     dismiss()
                 }
                 .buttonStyle(.borderedProminent)
@@ -549,11 +1088,10 @@ private struct ServerSettingsSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Настройки сервера COM42").font(.title3.bold())
-            Text("Для интернета (3+ участников) укажите ваш домен проброса и LiveKit SFU.").font(.caption).foregroundStyle(.secondary)
             Form {
                 TextField("Ваше имя", text: $name)
-                TextField("Адрес приглашений", text: $baseURL)
-                TextField("LiveKit SFU (wss://…)", text: $sfuURL)
+                TextField("Адрес сервера", text: $baseURL)
+                TextField("WebSocket / SFU", text: $sfuURL)
             }
             .formStyle(.grouped)
             HStack {
@@ -571,7 +1109,7 @@ private struct ServerSettingsSheet: View {
             }
         }
         .padding(22)
-        .frame(width: 440)
+        .frame(width: 430)
     }
 }
 
@@ -580,7 +1118,7 @@ private struct ServerSettingsSheet: View {
 final class ComWindowController: NSWindowController {
     init() {
         let win = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 1180, height: 760),
+            contentRect: NSRect(x: 0, y: 0, width: 1160, height: 760),
             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
             backing: .buffered,
             defer: false
@@ -589,7 +1127,7 @@ final class ComWindowController: NSWindowController {
         win.titlebarAppearsTransparent = true
         win.titleVisibility = .hidden
         win.toolbarStyle = .unified
-        win.minSize = NSSize(width: 860, height: 560)
+        win.minSize = NSSize(width: 820, height: 540)
         win.contentViewController = NSHostingController(rootView: ComRootView())
         win.center()
         super.init(window: win)

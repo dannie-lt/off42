@@ -1,5 +1,6 @@
 import Combine
 import Contacts
+import CryptoKit
 import Foundation
 
 /// Single unified offline contact model shared across EML42, COM42, and CAL42.
@@ -13,6 +14,29 @@ struct OFF42Contact: Identifiable, Codable, Equatable, Hashable {
     var com42Slug: String
     var favorite: Bool
     var source: String // "local" | "macos"
+    var registeredUserId: String? = nil
+    var username: String? = nil
+    var isOnline: Bool? = nil
+
+    static func normalizePhone(_ raw: String) -> String {
+        let digits = raw.filter { $0.isNumber }
+        guard digits.count >= 7 else { return "" }
+        if digits.count == 11 && digits.hasPrefix("8") {
+            return "+7" + digits.dropFirst()
+        }
+        return "+" + digits
+    }
+
+    static func phoneHash(_ raw: String) -> String {
+        let norm = normalizePhone(raw)
+        guard !norm.isEmpty else { return "" }
+        let digest = SHA256.hash(data: Data(norm.utf8))
+        return digest.map { String(format: "%02x", $0) }.joined()
+    }
+
+    var normalizedPhone: String { Self.normalizePhone(phone) }
+    var hashedPhone: String { Self.phoneHash(phone) }
+    var isRegisteredInCOM42: Bool { !(registeredUserId ?? "").isEmpty }
 
     var displayInitials: String {
         let parts = name.split(separator: " ")
