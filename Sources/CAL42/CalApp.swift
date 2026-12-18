@@ -1,14 +1,11 @@
 import AppKit
-import Foundation
+import Combine
+import SwiftUI
 import UniformTypeIdentifiers
-
-private extension NSColor {
-    static let calAccent = NSColor(srgbRed: 0xE1 / 255.0, green: 0x1D / 255.0, blue: 0x48 / 255.0, alpha: 1)
-}
 
 // MARK: - Model & RFC 5545 `.ics` Codec
 
-struct CalEvent: Codable, Equatable {
+struct CalEvent: Identifiable, Codable, Equatable {
     var id: String
     var title: String
     var startDate: Date
@@ -21,10 +18,7 @@ struct CalEvent: Codable, Equatable {
 
 enum ICSCodec {
     private static let icsFmt: DateFormatter = {
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.dateFormat = "yyyyMMdd'T'HHmmss"
-        return f
+        let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyyMMdd'T'HHmmss"; return f
     }()
 
     static func export(_ events: [CalEvent]) -> String {
@@ -76,9 +70,9 @@ enum ICSCodec {
     }
 }
 
-final class CalStore {
+final class CalStore: ObservableObject {
     static let shared = CalStore()
-    var events: [CalEvent] = []
+    @Published var events: [CalEvent] = []
     private let url: URL = {
         let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
             .appendingPathComponent("CAL42", isDirectory: true)
@@ -86,10 +80,7 @@ final class CalStore {
         return dir.appendingPathComponent("calendar.json")
     }()
 
-    init() {
-        load()
-        if events.isEmpty { seedWelcome() }
-    }
+    init() { load(); if events.isEmpty { seedWelcome() } }
     func load() {
         guard let d = try? Data(contentsOf: url), let arr = try? JSONDecoder().decode([CalEvent].self, from: d) else { return }
         events = arr.sorted { $0.startDate < $1.startDate }
@@ -98,288 +89,304 @@ final class CalStore {
         events.sort { $0.startDate < $1.startDate }
         if let d = try? JSONEncoder().encode(events) { try? d.write(to: url, options: .atomic) }
     }
+    func upsert(_ ev: CalEvent) {
+        if let i = events.firstIndex(where: { $0.id == ev.id }) { events[i] = ev } else { events.append(ev) }
+        save()
+    }
+    func delete(_ id: String) {
+        events.removeAll { $0.id == id }; save()
+    }
+    func importICS(_ u: URL) {
+        guard let s = try? String(contentsOf: u, encoding: .utf8) else { return }
+        for ev in ICSCodec.parse(s) where !events.contains(where: { $0.id == ev.id }) { events.append(ev) }
+        save()
+    }
     private func seedWelcome() {
         let now = Date()
         events = [
             CalEvent(id: "cal-welcome-1", title: "OFF42 Team Standup", startDate: now.addingTimeInterval(1800), endDate: now.addingTimeInterval(5400),
-                     location: "COM42 Video Call", notes: "Нажмите «Join Call in COM42» чтобы сразу открыть комнату звонка.",
-                     callURL: "com42://join/daily-standup", calendarName: "Work")
+                     location: "COM42 Video Call", notes: "Ежедневная синхронизация по продуктам OFF42.", callURL: "com42://join/daily-standup", calendarName: "Work"),
+            CalEvent(id: "cal-welcome-2", title: "Дизайн-ревью UI", startDate: now.addingTimeInterval(86400 + 3600), endDate: now.addingTimeInterval(86400 + 7200),
+                     location: "COM42", notes: "Проверка новых макетов.", callURL: "com42://join/design-review", calendarName: "Work")
         ]
         save()
     }
 }
 
-// MARK: - Main Calendar Window (Unified NSToolbar + NSSplitViewController)
+// MARK: - SwiftUI Root View (Fantastical / Notion Calendar Quality)
 
-final class CalWindowController: NSWindowController, NSToolbarDelegate, NSTableViewDataSource, NSTableViewDelegate {
-    private let store = CalStore.shared
-    private var selectedDate = Date()
-    private var showAllUpcoming = true
-    private var visibleEvents: [CalEvent] = []
-    private var selectedEvent: CalEvent?
-    private var isReloading = false
+struct CalRootView: View {
+    @ObservedObject var store = CalStore.shared
+    @State private var displayedMonth = Date()
+    @State private var selectedDay = Date()
+    @State private var editingEvent: CalEvent? = nil
+    @State private var showInspector = true
 
-    private let splitVC = NSSplitViewController()
-    private let datePicker = NSDatePicker()
-    private let scopeSegment = NSSegmentedControl(labels: ["All Upcoming", "Selected Day"], trackingMode: .selectOne, target: nil, action: nil)
-    private let tableView = NSTableView()
+    private let cal = Calendar.current
+    private let accent = Color(red: 0.88, green: 0.11, blue: 0.28)
+    private let weekdays = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"]
 
-    private let titleField = NSTextField()
-    private let startPicker = NSDatePicker()
-    private let endPicker = NSDatePicker()
-    private let locationField = NSTextField()
-    private let callURLField = NSTextField()
-    private let notesView = NSTextView()
-    private let joinCallBtn = NSButton(title: "Join Call in COM42", target: nil, action: nil)
-
-    private enum TB {
-        static let newEv = NSToolbarItem.Identifier("newEv")
-        static let today = NSToolbarItem.Identifier("today")
-        static let imp = NSToolbarItem.Identifier("imp")
-        static let exp = NSToolbarItem.Identifier("exp")
+    private var monthTitle: String {
+        let f = DateFormatter(); f.locale = Locale(identifier: "ru_RU"); f.dateFormat = "LLLL yyyy"
+        return f.string(from: displayedMonth).capitalized
     }
 
-    init() {
-        let win = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1140, height: 720),
-                           styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
-                           backing: .buffered, defer: false)
-        win.title = "CAL42"
-        win.subtitle = "Calendar"
-        win.toolbarStyle = .unified
-        win.minSize = NSSize(width: 820, height: 520)
-        win.center()
-        super.init(window: win)
-
-        let tb = NSToolbar(identifier: "CAL42Toolbar")
-        tb.delegate = self; tb.displayMode = .iconOnly
-        win.toolbar = tb
-
-        buildSplitLayout()
-        win.contentViewController = splitVC
-        reloadAll()
+    private var monthGridDays: [Date] {
+        let comps = cal.dateComponents([.year, .month], from: displayedMonth)
+        guard let firstOfMonth = cal.date(from: comps) else { return [] }
+        let weekday = (cal.component(.weekday, from: firstOfMonth) + 5) % 7 // Mon = 0
+        guard let start = cal.date(byAdding: .day, value: -weekday, to: firstOfMonth) else { return [] }
+        return (0..<42).compactMap { cal.date(byAdding: .day, value: $0, to: start) }
     }
-    required init?(coder: NSCoder) { fatalError("init(coder:) not supported") }
 
-    func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [.toggleSidebar, .sidebarTrackingSeparator, TB.newEv, TB.today, .flexibleSpace, TB.imp, TB.exp]
+    private func eventsOn(_ day: Date) -> [CalEvent] {
+        store.events.filter { cal.isDate($0.startDate, inSameDayAs: day) }
     }
-    func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] { toolbarDefaultItemIdentifiers(toolbar) }
-    func toolbar(_ toolbar: NSToolbar, itemForItemIdentifier id: NSToolbarItem.Identifier, willBeInsertedIntoToolbar flag: Bool) -> NSToolbarItem? {
-        let item = NSToolbarItem(itemIdentifier: id)
-        switch id {
-        case TB.newEv: item.label = "New Event"; item.image = NSImage(systemSymbolName: "plus", accessibilityDescription: "New"); item.target = self; item.action = #selector(newEventAction)
-        case TB.today: item.label = "Today"; item.image = NSImage(systemSymbolName: "calendar.circle", accessibilityDescription: "Today"); item.target = self; item.action = #selector(jumpTodayAction)
-        case TB.imp: item.label = "Import .ics"; item.image = NSImage(systemSymbolName: "square.and.arrow.down", accessibilityDescription: "Import"); item.target = self; item.action = #selector(importICSAction)
-        case TB.exp: item.label = "Export .ics"; item.image = NSImage(systemSymbolName: "square.and.arrow.up", accessibilityDescription: "Export"); item.target = self; item.action = #selector(exportICSAction)
-        default: return nil
+
+    var body: some View {
+        NavigationSplitView {
+            VStack(alignment: .leading, spacing: 14) {
+                Text("Ближайшие события")
+                    .font(.caption.bold())
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 14)
+                    .padding(.top, 10)
+
+                List(store.events) { ev in
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(spacing: 6) {
+                            RoundedRectangle(cornerRadius: 2).fill(ev.calendarName == "Work" ? accent : Color.blue).frame(width: 4, height: 16)
+                            Text(ev.title).font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                            Spacer()
+                            if !ev.callURL.isEmpty {
+                                Image(systemName: "video.fill").font(.caption).foregroundStyle(Color.indigo)
+                            }
+                        }
+                        Text(ev.startDate.formatted(date: .abbreviated, time: .shortened))
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    .padding(.vertical, 3)
+                    .contentShape(Rectangle())
+                    .onTapGesture {
+                        selectedDay = ev.startDate
+                        displayedMonth = ev.startDate
+                        editingEvent = ev
+                    }
+                }
+                .listStyle(.sidebar)
+            }
+            .navigationSplitViewColumnWidth(min: 220, ideal: 250, max: 300)
+        } detail: {
+            HSplitView {
+                // Visual Month Grid (Fantastical / Apple Calendar style)
+                VStack(spacing: 0) {
+                    HStack {
+                        Text(monthTitle).font(.system(size: 22, weight: .bold))
+                        Spacer()
+                        HStack(spacing: 6) {
+                            Button { shiftMonth(-1) } label: { Image(systemName: "chevron.left") }
+                            Button("Сегодня") { displayedMonth = Date(); selectedDay = Date() }
+                            Button { shiftMonth(1) } label: { Image(systemName: "chevron.right") }
+                        }
+                        .buttonStyle(.bordered)
+                    }
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 14)
+
+                    // Weekday header
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 1), count: 7), spacing: 1) {
+                        ForEach(weekdays, id: \.self) { w in
+                            Text(w)
+                                .font(.system(size: 11.5, weight: .semibold))
+                                .foregroundStyle(.secondary)
+                                .frame(maxWidth: .infinity)
+                                .padding(.bottom, 6)
+                        }
+                    }
+                    .padding(.horizontal, 12)
+
+                    Divider()
+
+                    // 6x7 Month Cells
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 1), count: 7), spacing: 1) {
+                        ForEach(monthGridDays, id: \.self) { day in
+                            dayCell(day)
+                        }
+                    }
+                    .background(Color.primary.opacity(0.06))
+                }
+                .frame(minWidth: 520)
+
+                // Right Day / Event Inspector
+                if showInspector {
+                    eventInspectorPane
+                        .frame(minWidth: 280, idealWidth: 320, maxWidth: 380)
+                }
+            }
         }
-        return item
-    }
-
-    private func buildSplitLayout() {
-        // 1. Sidebar VC
-        let sideVC = NSViewController()
-        let sideView = NSView()
-        sideVC.view = sideView
-
-        datePicker.datePickerStyle = .clockAndCalendar
-        datePicker.datePickerElements = [.yearMonthDay]
-        datePicker.dateValue = selectedDate
-        datePicker.target = self; datePicker.action = #selector(datePicked(_:))
-
-        let newBtn = NSButton(title: "+ New Event", target: self, action: #selector(newEventAction))
-        newBtn.bezelStyle = .rounded; newBtn.bezelColor = .calAccent; newBtn.contentTintColor = .white
-
-        let stack = NSStackView(views: [datePicker, newBtn, NSView()])
-        stack.orientation = .vertical; stack.alignment = .centerX; stack.spacing = 14; stack.translatesAutoresizingMaskIntoConstraints = false
-        sideView.addSubview(stack)
-        NSLayoutConstraint.activate([
-            stack.topAnchor.constraint(equalTo: sideView.safeAreaLayoutGuide.topAnchor, constant: 16),
-            stack.leadingAnchor.constraint(equalTo: sideView.leadingAnchor, constant: 14),
-            stack.trailingAnchor.constraint(equalTo: sideView.trailingAnchor, constant: -14),
-            stack.bottomAnchor.constraint(equalTo: sideView.bottomAnchor, constant: -14),
-            newBtn.widthAnchor.constraint(equalTo: stack.widthAnchor),
-        ])
-
-        // 2. Agenda List VC
-        let listVC = NSViewController()
-        let listView = NSView()
-        listVC.view = listView
-
-        scopeSegment.selectedSegment = 0
-        scopeSegment.target = self; scopeSegment.action = #selector(scopeChanged(_:))
-        scopeSegment.translatesAutoresizingMaskIntoConstraints = false
-
-        let col = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("ev")); col.width = 300
-        tableView.addTableColumn(col); tableView.headerView = nil; tableView.rowHeight = 68
-        tableView.gridStyleMask = .solidHorizontalGridLineMask; tableView.gridColor = NSColor.separatorColor.withAlphaComponent(0.35)
-        tableView.dataSource = self; tableView.delegate = self
-
-        let listScroll = NSScrollView(); listScroll.documentView = tableView; listScroll.hasVerticalScroller = true; listScroll.translatesAutoresizingMaskIntoConstraints = false
-        listView.addSubview(scopeSegment); listView.addSubview(listScroll)
-        NSLayoutConstraint.activate([
-            scopeSegment.topAnchor.constraint(equalTo: listView.safeAreaLayoutGuide.topAnchor, constant: 10),
-            scopeSegment.leadingAnchor.constraint(equalTo: listView.leadingAnchor, constant: 12),
-            scopeSegment.trailingAnchor.constraint(equalTo: listView.trailingAnchor, constant: -12),
-            listScroll.topAnchor.constraint(equalTo: scopeSegment.bottomAnchor, constant: 10),
-            listScroll.leadingAnchor.constraint(equalTo: listView.leadingAnchor),
-            listScroll.trailingAnchor.constraint(equalTo: listView.trailingAnchor),
-            listScroll.bottomAnchor.constraint(equalTo: listView.bottomAnchor),
-        ])
-
-        // 3. Event Details VC
-        let detailVC = NSViewController()
-        let detailView = NSView()
-        detailVC.view = detailView
-
-        titleField.placeholderString = "Event Title"; titleField.font = .systemFont(ofSize: 18, weight: .bold)
-        startPicker.datePickerStyle = .textFieldAndStepper; startPicker.datePickerElements = [.yearMonthDay, .hourMinute]
-        endPicker.datePickerStyle = .textFieldAndStepper; endPicker.datePickerElements = [.yearMonthDay, .hourMinute]
-        locationField.placeholderString = "Location"
-        callURLField.placeholderString = "Meeting link (com42://join/... or https://...)"
-
-        let addCallBtn = NSButton(title: "Add COM42 Call Link", target: self, action: #selector(addCOM42LinkAction))
-        addCallBtn.bezelStyle = .rounded
-        joinCallBtn.bezelStyle = .rounded; joinCallBtn.bezelColor = .calAccent; joinCallBtn.contentTintColor = .white
-        joinCallBtn.image = NSImage(systemSymbolName: "video.fill", accessibilityDescription: "Join"); joinCallBtn.imagePosition = .imageLeading
-        joinCallBtn.target = self; joinCallBtn.action = #selector(joinCallAction)
-        let callRow = NSStackView(views: [joinCallBtn, addCallBtn, NSView()]); callRow.orientation = .horizontal; callRow.spacing = 8
-
-        notesView.isRichText = false; notesView.font = .systemFont(ofSize: 13.5); notesView.textContainerInset = NSSize(width: 8, height: 8)
-        let notesScroll = NSScrollView(); notesScroll.documentView = notesView; notesScroll.borderType = .bezelBorder; notesScroll.hasVerticalScroller = true
-
-        let saveBtn = NSButton(title: "Save Event", target: self, action: #selector(saveEventAction))
-        let delBtn = NSButton(title: "Delete", target: self, action: #selector(deleteEventAction))
-        [saveBtn, delBtn].forEach { $0.bezelStyle = .rounded }
-        let actionRow = NSStackView(views: [saveBtn, delBtn, NSView()]); actionRow.orientation = .horizontal; actionRow.spacing = 8
-
-        let timeRow = NSStackView(views: [NSTextField(labelWithString: "Starts:"), startPicker, NSTextField(labelWithString: "Ends:"), endPicker])
-        timeRow.orientation = .horizontal; timeRow.spacing = 8; timeRow.alignment = .centerY
-
-        let form = NSStackView(views: [
-            titleField, timeRow,
-            NSTextField(labelWithString: "Location"), locationField,
-            NSTextField(labelWithString: "Video Call"), callURLField, callRow,
-            NSTextField(labelWithString: "Notes"), notesScroll, actionRow
-        ])
-        form.orientation = .vertical; form.alignment = .leading; form.spacing = 10; form.translatesAutoresizingMaskIntoConstraints = false
-        detailView.addSubview(form)
-        NSLayoutConstraint.activate([
-            form.topAnchor.constraint(equalTo: detailView.safeAreaLayoutGuide.topAnchor, constant: 18),
-            form.leadingAnchor.constraint(equalTo: detailView.leadingAnchor, constant: 22),
-            form.trailingAnchor.constraint(equalTo: detailView.trailingAnchor, constant: -22),
-            form.bottomAnchor.constraint(equalTo: detailView.bottomAnchor, constant: -18),
-            titleField.widthAnchor.constraint(equalTo: form.widthAnchor),
-            locationField.widthAnchor.constraint(equalTo: form.widthAnchor),
-            callURLField.widthAnchor.constraint(equalTo: form.widthAnchor),
-            notesScroll.widthAnchor.constraint(equalTo: form.widthAnchor),
-            notesScroll.heightAnchor.constraint(greaterThanOrEqualToConstant: 140),
-        ])
-
-        let sideItem = NSSplitViewItem(sidebarWithViewController: sideVC); sideItem.minimumThickness = 200; sideItem.maximumThickness = 250
-        let listItem = NSSplitViewItem(contentListWithViewController: listVC); listItem.minimumThickness = 280; listItem.maximumThickness = 380
-        let detailItem = NSSplitViewItem(viewController: detailVC); detailItem.minimumThickness = 400
-        splitVC.addSplitViewItem(sideItem); splitVC.addSplitViewItem(listItem); splitVC.addSplitViewItem(detailItem)
-    }
-
-    func reloadAll() {
-        guard !isReloading else { return }
-        isReloading = true
-        defer { isReloading = false }
-
-        visibleEvents = showAllUpcoming ? store.events : store.events.filter { Calendar.current.isDate($0.startDate, inSameDayAs: selectedDate) }
-        tableView.reloadData()
-        if let sel = selectedEvent, let idx = visibleEvents.firstIndex(where: { $0.id == sel.id }) {
-            if tableView.selectedRow != idx { tableView.selectRowIndexes(IndexSet(integer: idx), byExtendingSelection: false) }
-            populateEditor(visibleEvents[idx])
-        } else if let first = visibleEvents.first {
-            if tableView.selectedRow != 0 { tableView.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false) }
-            populateEditor(first)
-        } else {
-            selectedEvent = nil; titleField.stringValue = ""; locationField.stringValue = ""; callURLField.stringValue = ""; notesView.string = ""; joinCallBtn.isEnabled = false
+        .toolbar {
+            ToolbarItemGroup(placement: .primaryAction) {
+                Button { createNewEvent(on: selectedDay) } label: {
+                    Label("Новое событие", systemImage: "plus")
+                }
+                .keyboardShortcut("n", modifiers: .command)
+                Button { importICS() } label: { Label("Импорт .ics", systemImage: "square.and.arrow.down") }
+                Button { exportICS() } label: { Label("Экспорт .ics", systemImage: "square.and.arrow.up") }
+                Button { showInspector.toggle() } label: { Label("Инспектор", systemImage: "sidebar.right") }
+            }
         }
     }
 
-    private func populateEditor(_ ev: CalEvent) {
-        selectedEvent = ev; titleField.stringValue = ev.title; startPicker.dateValue = ev.startDate; endPicker.dateValue = ev.endDate
-        locationField.stringValue = ev.location; callURLField.stringValue = ev.callURL; notesView.string = ev.notes
-        joinCallBtn.isEnabled = !ev.callURL.trimmingCharacters(in: .whitespaces).isEmpty
+    @ViewBuilder
+    private func dayCell(_ day: Date) -> some View {
+        let isToday = cal.isDateInToday(day)
+        let isSelected = cal.isDate(day, inSameDayAs: selectedDay)
+        let isSameMonth = cal.isDate(day, equalTo: displayedMonth, toGranularity: .month)
+        let dayEvents = eventsOn(day)
+
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text("\(cal.component(.day, from: day))")
+                    .font(.system(size: 12.5, weight: isToday ? .bold : .medium))
+                    .foregroundStyle(isToday ? Color.white : (isSameMonth ? Color.primary : Color.secondary.opacity(0.45)))
+                    .frame(width: 24, height: 24)
+                    .background(isToday ? accent : (isSelected ? accent.opacity(0.18) : Color.clear), in: Circle())
+                Spacer()
+            }
+            ForEach(dayEvents.prefix(3)) { ev in
+                HStack(spacing: 4) {
+                    Circle().fill(ev.calendarName == "Work" ? accent : Color.blue).frame(width: 5, height: 5)
+                    Text(ev.title).font(.system(size: 11, weight: .medium)).lineLimit(1)
+                }
+                .padding(.horizontal, 5)
+                .padding(.vertical, 2)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background((ev.calendarName == "Work" ? accent : Color.blue).opacity(0.14), in: RoundedRectangle(cornerRadius: 5))
+                .onTapGesture {
+                    selectedDay = day
+                    editingEvent = ev
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(6)
+        .frame(minHeight: 88, alignment: .topLeading)
+        .background(isSelected ? accent.opacity(0.05) : Color(NSColor.windowBackgroundColor))
+        .contentShape(Rectangle())
+        .onTapGesture {
+            selectedDay = day
+            editingEvent = dayEvents.first
+        }
+        .onTapGesture(count: 2) {
+            createNewEvent(on: day)
+        }
     }
 
-    func importICSFile(_ url: URL) {
-        guard let str = try? String(contentsOf: url, encoding: .utf8) else { return }
-        for ev in ICSCodec.parse(str) where !store.events.contains(where: { $0.id == ev.id }) { store.events.append(ev) }
-        store.save(); reloadAll()
+    private var eventInspectorPane: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                Text(selectedDay.formatted(date: .complete, time: .omitted))
+                    .font(.headline)
+
+                if let ev = editingEvent {
+                    EventEditorCard(event: ev, accent: accent, onSave: { updated in
+                        store.upsert(updated); editingEvent = updated
+                    }, onDelete: {
+                        store.delete(ev.id); editingEvent = nil
+                    })
+                } else {
+                    VStack(spacing: 12) {
+                        Image(systemName: "calendar.badge.plus").font(.system(size: 32)).foregroundStyle(.secondary)
+                        Text("Нет выбранного события").font(.subheadline).foregroundStyle(.secondary)
+                        Button("Создать событие на этот день") { createNewEvent(on: selectedDay) }
+                            .buttonStyle(.borderedProminent).tint(accent)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 40)
+                }
+            }
+            .padding(18)
+        }
+        .background(Color(NSColor.controlBackgroundColor))
     }
 
-    @objc private func datePicked(_ s: NSDatePicker) { selectedDate = s.dateValue; if !showAllUpcoming { reloadAll() } }
-    @objc private func jumpTodayAction() { selectedDate = Date(); datePicker.dateValue = selectedDate; reloadAll() }
-    @objc private func scopeChanged(_ s: NSSegmentedControl) { showAllUpcoming = (s.selectedSegment == 0); reloadAll() }
-    @objc func newEventAction() {
-        let ev = CalEvent(id: UUID().uuidString, title: "New Event", startDate: selectedDate, endDate: selectedDate.addingTimeInterval(3600), location: "", notes: "", callURL: "", calendarName: "Personal")
-        store.events.append(ev); store.save(); selectedEvent = ev; reloadAll()
+    private func shiftMonth(_ delta: Int) {
+        if let d = cal.date(byAdding: .month, value: delta, to: displayedMonth) { displayedMonth = d }
     }
-    @objc private func addCOM42LinkAction() {
-        let slug = titleField.stringValue.lowercased().filter { $0.isLetter || $0.isNumber }
-        callURLField.stringValue = "com42://join/\(slug.isEmpty ? "meet-\(Int.random(in: 100...999))" : slug)"
-        joinCallBtn.isEnabled = true; saveEventAction()
+
+    private func createNewEvent(on day: Date) {
+        let ev = CalEvent(id: UUID().uuidString, title: "Новая встреча", startDate: day, endDate: day.addingTimeInterval(3600),
+                          location: "", notes: "", callURL: "", calendarName: "Work")
+        store.upsert(ev)
+        selectedDay = day
+        editingEvent = ev
     }
-    @objc private func joinCallAction() {
-        guard let u = URL(string: callURLField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)) else { return }
-        NSWorkspace.shared.open(u)
-    }
-    @objc private func saveEventAction() {
-        guard let sel = selectedEvent, let i = store.events.firstIndex(where: { $0.id == sel.id }) else { return }
-        store.events[i].title = titleField.stringValue.isEmpty ? "(Untitled)" : titleField.stringValue
-        store.events[i].startDate = startPicker.dateValue
-        store.events[i].endDate = max(startPicker.dateValue.addingTimeInterval(300), endPicker.dateValue)
-        store.events[i].location = locationField.stringValue
-        store.events[i].callURL = callURLField.stringValue
-        store.events[i].notes = notesView.string
-        store.save(); selectedEvent = store.events[i]; reloadAll()
-    }
-    @objc private func deleteEventAction() {
-        guard let sel = selectedEvent else { return }
-        store.events.removeAll { $0.id == sel.id }; store.save(); selectedEvent = nil; reloadAll()
-    }
-    @objc func importICSAction() {
+
+    private func importICS() {
         let p = NSOpenPanel(); p.allowedContentTypes = [UTType(filenameExtension: "ics") ?? .data]
-        if p.runModal() == .OK, let u = p.url { importICSFile(u) }
+        if p.runModal() == .OK, let u = p.url { store.importICS(u) }
     }
-    @objc func exportICSAction() {
-        let p = NSSavePanel(); p.nameFieldStringValue = "CAL42-calendar.ics"
+
+    private func exportICS() {
+        let p = NSSavePanel(); p.nameFieldStringValue = "CAL42.ics"
         if p.runModal() == .OK, let u = p.url { try? ICSCodec.export(store.events).write(to: u, atomically: true, encoding: .utf8) }
     }
+}
 
-    func numberOfRows(in tableView: NSTableView) -> Int { visibleEvents.count }
-    func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
-        let ev = visibleEvents[row]
-        let cell = NSTableCellView()
-        let bar = NSView(); bar.wantsLayer = true; bar.layer?.backgroundColor = NSColor.calAccent.cgColor; bar.layer?.cornerRadius = 2
-        bar.translatesAutoresizingMaskIntoConstraints = false
-        bar.widthAnchor.constraint(equalToConstant: 4).isActive = true
-        bar.heightAnchor.constraint(equalToConstant: 42).isActive = true
+private struct EventEditorCard: View {
+    @State var event: CalEvent
+    let accent: Color
+    let onSave: (CalEvent) -> Void
+    let onDelete: () -> Void
 
-        let df = DateFormatter(); df.dateStyle = .medium; df.timeStyle = .short
-        let badge = ev.callURL.isEmpty ? "" : "  🎥 COM42"
-        let t = NSTextField(labelWithString: ev.title); t.font = .systemFont(ofSize: 13.5, weight: .semibold); t.lineBreakMode = .byTruncatingTail
-        let sub = NSTextField(labelWithString: "\(df.string(from: ev.startDate))\(badge)"); sub.font = .systemFont(ofSize: 11.5); sub.textColor = .secondaryLabelColor
-        let col = NSStackView(views: [t, sub]); col.orientation = .vertical; col.alignment = .leading; col.spacing = 3
-        let st = NSStackView(views: [bar, col]); st.orientation = .horizontal; st.alignment = .centerY; st.spacing = 10; st.translatesAutoresizingMaskIntoConstraints = false
-        cell.addSubview(st)
-        NSLayoutConstraint.activate([
-            st.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 10),
-            st.trailingAnchor.constraint(equalTo: cell.trailingAnchor, constant: -10),
-            st.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
-        ])
-        return cell
-    }
-    func tableViewSelectionDidChange(_ notification: Notification) {
-        guard !isReloading else { return }
-        let r = tableView.selectedRow
-        if visibleEvents.indices.contains(r) { populateEditor(visibleEvents[r]) }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            TextField("Название", text: $event.title)
+                .font(.system(size: 16, weight: .bold))
+                .textFieldStyle(.roundedBorder)
+
+            DatePicker("Начало", selection: $event.startDate)
+            DatePicker("Конец", selection: $event.endDate)
+
+            TextField("Место", text: $event.location).textFieldStyle(.roundedBorder)
+            TextField("Ссылка COM42 / видеозвонок", text: $event.callURL).textFieldStyle(.roundedBorder)
+
+            HStack(spacing: 8) {
+                if !event.callURL.trimmingCharacters(in: .whitespaces).isEmpty {
+                    Button {
+                        if let u = URL(string: event.callURL.trimmingCharacters(in: .whitespaces)) { NSWorkspace.shared.open(u) }
+                    } label: {
+                        Label("Войти в COM42", systemImage: "video.fill")
+                    }
+                    .buttonStyle(.borderedProminent).tint(.indigo)
+                }
+                Button("Создать ссылку COM42") {
+                    let slug = event.title.lowercased().filter { $0.isLetter || $0.isNumber }
+                    event.callURL = "com42://join/\(slug.isEmpty ? "meet-\(Int.random(in: 100...999))" : slug)"
+                    onSave(event)
+                }
+                .buttonStyle(.bordered)
+            }
+
+            Text("Заметки").font(.caption).foregroundStyle(.secondary)
+            TextEditor(text: $event.notes)
+                .font(.system(size: 13))
+                .frame(height: 110)
+                .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.primary.opacity(0.12), lineWidth: 1))
+
+            HStack {
+                Button("Сохранить") { onSave(event) }
+                    .buttonStyle(.borderedProminent).tint(accent)
+                Spacer()
+                Button("Удалить", role: .destructive) { onDelete() }
+                    .buttonStyle(.bordered)
+            }
+        }
+        .onChange(of: event.id) { _, _ in }
     }
 }
+
+// MARK: - Self-Test & Entry
 
 enum CalSelfTest {
     static func run() -> Int32 {
@@ -393,30 +400,24 @@ enum CalSelfTest {
 }
 
 final class CalAppDelegate: NSObject, NSApplicationDelegate {
-    private var mainController: CalWindowController?
-    func applicationWillFinishLaunching(_ notification: Notification) {
-        let main = NSMenu()
-        let appItem = NSMenuItem(); let appMenu = NSMenu(title: "CAL42")
-        appMenu.addItem(withTitle: "Quit CAL42", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
-        appItem.submenu = appMenu; main.addItem(appItem)
-        let fileItem = NSMenuItem(); let fileMenu = NSMenu(title: "File")
-        fileMenu.addItem(withTitle: "New Event", action: #selector(newEv), keyEquivalent: "n")
-        fileMenu.addItem(withTitle: "Import .ics…", action: #selector(impICS), keyEquivalent: "o")
-        fileMenu.addItem(withTitle: "Export .ics…", action: #selector(expICS), keyEquivalent: "e")
-        fileItem.submenu = fileMenu; main.addItem(fileItem)
-        NSApp.mainMenu = main
-    }
+    private var window: NSWindow?
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.activate(ignoringOtherApps: true)
-        let vc = CalWindowController(); mainController = vc; vc.showWindow(nil)
+        let win = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1220, height: 760),
+                           styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+                           backing: .buffered, defer: false)
+        win.title = "CAL42"
+        win.toolbarStyle = .unified
+        win.minSize = NSSize(width: 860, height: 560)
+        win.contentViewController = NSHostingController(rootView: CalRootView())
+        win.center()
+        win.makeKeyAndOrderFront(nil)
+        self.window = win
     }
     func application(_ application: NSApplication, open urls: [URL]) {
-        if mainController == nil { let vc = CalWindowController(); mainController = vc; vc.showWindow(nil) }
-        urls.filter { $0.pathExtension.lowercased() == "ics" }.forEach { mainController?.importICSFile($0) }
+        urls.filter { $0.pathExtension.lowercased() == "ics" }.forEach { CalStore.shared.importICS($0) }
     }
-    @objc private func newEv() { mainController?.newEventAction() }
-    @objc private func impICS() { mainController?.importICSAction() }
-    @objc private func expICS() { mainController?.exportICSAction() }
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 }
 
 if CommandLine.arguments.contains("--selftest") { exit(CalSelfTest.run()) }
