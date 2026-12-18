@@ -457,19 +457,20 @@ export class UserDirectory extends DurableObject {
     const q = String(query || "").trim();
     if (!q) return { ok: true, matches: [] };
     const now = Date.now();
+    const qLower = q.toLowerCase();
     const normP = normalizePhone(q);
+    const phoneHash = normP ? await sha256Hex(normP) : "";
     const normE = normalizeEmail(q);
-    const qHash = normP ? await sha256Hex(normP) : (normE ? await sha256Hex(normE) : "");
-    const qUser = q.toLowerCase().replace(/^@/, "");
     const out = [];
     for (const u of this.usersById.values()) {
-      const matchHash = qHash && (u.phoneHash === qHash || (u.contactHashes || []).includes(qHash));
-      const matchEmail = normE && (u.primaryEmail === normE || (u.secondaryEmails || []).includes(normE));
-      const matchUser = qUser && u.username && u.username === qUser;
-      if (matchHash || matchEmail || matchUser) {
+      const matchId = u.userId && u.userId.toLowerCase() === qLower;
+      const matchPhone = Boolean(phoneHash && u.phoneHash && u.phoneHash === phoneHash);
+      const matchPrimaryEmail = Boolean(normE && u.primaryEmail && u.primaryEmail === normE);
+      if (matchId || matchPhone || matchPrimaryEmail) {
         out.push({
           userId: u.userId,
           phoneHash: u.phoneHash || "",
+          primaryEmail: u.primaryEmail || "",
           displayName: u.displayName,
           username: u.username || "",
           online: (now - (u.lastSeen || 0)) < 60000,

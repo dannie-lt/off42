@@ -365,6 +365,21 @@ struct OFF42AccountSheet: View {
 
     private var manageAccountView: some View {
         VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("Ваш OFF42 ID:").font(.caption).foregroundStyle(.secondary)
+                Text(store.account.userId).font(.system(size: 12, design: .monospaced)).textSelection(.enabled)
+                Spacer()
+                Button("Копировать ID") {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(store.account.userId, forType: .string)
+                    store.statusMessage = "OFF42 ID скопирован: \(store.account.userId)"
+                }
+                .buttonStyle(.bordered).controlSize(.mini)
+            }
+            .padding(.horizontal, 8).padding(.vertical, 6)
+            .background(Color.secondary.opacity(0.08))
+            .clipShape(RoundedRectangle(cornerRadius: 8))
+
             // Primary + Secondary Emails
             GroupBox("Email адреса (вход по основному)") {
                 VStack(alignment: .leading, spacing: 8) {

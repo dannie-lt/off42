@@ -1241,41 +1241,44 @@ private struct AddContactSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Добавить контакт").font(.title3.bold())
-            Text("Введите номер телефона или @username. Если человек уже в COM42, мы сразу откроем чат.").font(.caption).foregroundStyle(.secondary)
-            TextField("Имя контакта", text: $name).textFieldStyle(.roundedBorder)
+            Text("Найти пользователя можно тремя способами: по OFF42 ID, по номеру телефона или по основному email.").font(.caption).foregroundStyle(.secondary)
+            TextField("Имя контакта (необязательно)", text: $name).textFieldStyle(.roundedBorder)
             HStack {
-                TextField("+7 999 123-45-67 или @username", text: $phoneOrUser).textFieldStyle(.roundedBorder)
+                TextField("OFF42 ID (u-…), телефон или основной email", text: $phoneOrUser).textFieldStyle(.roundedBorder)
                 Button("Найти") {
                     ComRelayClient.shared.lookupUser(phoneOrUser) { arr in
                         foundMatches = arr
                         searched = true
                     }
                 }
+                .buttonStyle(.borderedProminent)
+                .disabled(phoneOrUser.trimmingCharacters(in: .whitespaces).isEmpty)
             }
             if !foundMatches.isEmpty {
                 ForEach(0..<foundMatches.count, id: \.self) { i in
                     let m = foundMatches[i]
                     let dn = (m["displayName"] as? String) ?? "Пользователь"
-                    let un = (m["username"] as? String) ?? ""
+                    let pe = (m["primaryEmail"] as? String) ?? ""
                     let uid = (m["userId"] as? String) ?? ""
                     HStack {
-                        VStack(alignment: .leading) {
+                        VStack(alignment: .leading, spacing: 2) {
                             Text(dn).fontWeight(.semibold)
-                            if !un.isEmpty { Text("@\(un)").font(.caption).foregroundStyle(.secondary) }
+                            Text(pe.isEmpty ? uid : "\(pe) · \(uid)")
+                                .font(.caption).foregroundStyle(.secondary)
                         }
                         Spacer()
-                        Button("Написать") {
+                        Button("Добавить в список") {
                             let c = OFF42Contact(
                                 id: "u-\(uid)",
                                 name: name.isEmpty ? dn : name,
-                                email: "",
+                                email: pe,
                                 phone: OFF42Contact.normalizePhone(phoneOrUser),
                                 company: "",
                                 com42Slug: "",
                                 favorite: false,
                                 source: "local",
                                 registeredUserId: uid,
-                                username: un,
+                                username: m["username"] as? String,
                                 isOnline: m["online"] as? Bool
                             )
                             OFF42ContactStore.shared.upsert(c)
