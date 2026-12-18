@@ -23,8 +23,31 @@ struct OFF42Account: Codable, Equatable {
     var secondaryEmails: [String] = []
     var phone: String = ""            // Normalized E.164 (`phone_number` claim)
     var phoneVerified: Bool = false   // `phone_number_verified` claim
+    var callsAllowed: Bool = true     // `calls_allowed` OIDC claim (false in call-restricted jurisdictions)
     var subscriptionTier: String = "free"
     var provider: String = "login.dannie.cc"
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        userId = try c.decodeIfPresent(String.self, forKey: .userId) ?? ""
+        dnccId = try c.decodeIfPresent(String.self, forKey: .dnccId) ?? ""
+        sessionToken = try c.decodeIfPresent(String.self, forKey: .sessionToken) ?? ""
+        refreshToken = try c.decodeIfPresent(String.self, forKey: .refreshToken) ?? ""
+        displayName = try c.decodeIfPresent(String.self, forKey: .displayName) ?? (NSFullUserName().isEmpty ? "User" : NSFullUserName())
+        firstName = try c.decodeIfPresent(String.self, forKey: .firstName) ?? ""
+        lastName = try c.decodeIfPresent(String.self, forKey: .lastName) ?? ""
+        username = try c.decodeIfPresent(String.self, forKey: .username) ?? ""
+        primaryEmail = try c.decodeIfPresent(String.self, forKey: .primaryEmail) ?? ""
+        emailVerified = try c.decodeIfPresent(Bool.self, forKey: .emailVerified) ?? false
+        secondaryEmails = try c.decodeIfPresent([String].self, forKey: .secondaryEmails) ?? []
+        phone = try c.decodeIfPresent(String.self, forKey: .phone) ?? ""
+        phoneVerified = try c.decodeIfPresent(Bool.self, forKey: .phoneVerified) ?? false
+        callsAllowed = try c.decodeIfPresent(Bool.self, forKey: .callsAllowed) ?? true
+        subscriptionTier = try c.decodeIfPresent(String.self, forKey: .subscriptionTier) ?? "free"
+        provider = try c.decodeIfPresent(String.self, forKey: .provider) ?? "login.dannie.cc"
+    }
 
     var isSignedIn: Bool { !userId.isEmpty && !sessionToken.isEmpty }
     var displayIdentifier: String {
@@ -50,6 +73,8 @@ final class OFF42AccountStore: ObservableObject {
     var relayBaseURL = "https://com.off42.cc"
 
     private var loopbackListener: NWListener?
+    private var loginTimeoutWork: DispatchWorkItem?
+    private var pendingAuthURL: URL?
     private var pendingVerifier: String?
     private var pendingState: String?
     private var pendingRedirectURI: String?
@@ -90,12 +115,44 @@ final class OFF42AccountStore: ObservableObject {
         }
     }
 
+    func cancelOIDCLogin(message: String? = nil) {
+        loginTimeoutWork?.cancel()
+        loginTimeoutWork = nil
+        loopbackListener?.cancel()
+        loopbackListener = nil
+        pendingVerifier = nil
+        pendingState = nil
+        pendingRedirectURI = nil
+        pendingAuthURL = nil
+        let reset = {
+            self.busy = false
+            self.statusMessage = nil
+            if let message { self.errorMessage = message }
+        }
+        if Thread.isMainThread { reset() } else { DispatchQueue.main.async(execute: reset) }
+    }
+
+    func reopenPendingBrowserAuth() {
+        if let url = pendingAuthURL {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
     // MARK: - Unified OIDC PKCE Sign-In (login.dannie.cc — Email / Phone / DN-XXXXXX / Google)
 
     func startOIDCLogin(passportAction: Bool = false, completion: @escaping (Bool) -> Void) {
+        cancelOIDCLogin()
         errorMessage = nil
         statusMessage = "Открываю единый вход login.dannie.cc…"
         busy = true
+
+        // Auto-cancel if user closes browser tab without signing in (3 min).
+        let timeout = DispatchWorkItem { [weak self] in
+            self?.cancelOIDCLogin(message: "Время ожидания входа истекло. Попробуйте ещё раз.")
+            completion(false)
+        }
+        loginTimeoutWork = timeout
+        DispatchQueue.main.asyncAfter(deadline: .now() + 180, execute: timeout)
 
         // Generate PKCE S256 verifier + challenge
         var bytes = [UInt8](repeating: 0, count: 32)
@@ -123,26 +180,35 @@ final class OFF42AccountStore: ObservableObject {
 
             listener.stateUpdateHandler = { [weak self] st in
                 guard let self else { return }
-                if case .ready = st, let port = listener.port?.rawValue {
-                    let redirectURI = "http://127.0.0.1:\(port)/callback"
-                    self.pendingRedirectURI = redirectURI
-                    var comps = URLComponents(string: "\(self.oidcIssuer)/protocol/openid-connect/auth")!
-                    var items = [
-                        URLQueryItem(name: "client_id", value: self.oidcClientId),
-                        URLQueryItem(name: "redirect_uri", value: redirectURI),
-                        URLQueryItem(name: "response_type", value: "code"),
-                        URLQueryItem(name: "scope", value: "openid profile email"),
-                        URLQueryItem(name: "code_challenge", value: challenge),
-                        URLQueryItem(name: "code_challenge_method", value: "S256"),
-                        URLQueryItem(name: "state", value: state),
-                    ]
-                    if passportAction {
-                        items.append(URLQueryItem(name: "kc_action", value: "dncc-passport"))
+                switch st {
+                case .ready:
+                    if let port = listener.port?.rawValue {
+                        let redirectURI = "http://127.0.0.1:\(port)/callback"
+                        self.pendingRedirectURI = redirectURI
+                        var comps = URLComponents(string: "\(self.oidcIssuer)/protocol/openid-connect/auth")!
+                        var items = [
+                            URLQueryItem(name: "client_id", value: self.oidcClientId),
+                            URLQueryItem(name: "redirect_uri", value: redirectURI),
+                            URLQueryItem(name: "response_type", value: "code"),
+                            URLQueryItem(name: "scope", value: "openid profile email"),
+                            URLQueryItem(name: "code_challenge", value: challenge),
+                            URLQueryItem(name: "code_challenge_method", value: "S256"),
+                            URLQueryItem(name: "state", value: state),
+                        ]
+                        if passportAction {
+                            items.append(URLQueryItem(name: "kc_action", value: "dncc-passport"))
+                        }
+                        comps.queryItems = items
+                        if let authURL = comps.url {
+                            self.pendingAuthURL = authURL
+                            DispatchQueue.main.async { NSWorkspace.shared.open(authURL) }
+                        }
                     }
-                    comps.queryItems = items
-                    if let authURL = comps.url {
-                        DispatchQueue.main.async { NSWorkspace.shared.open(authURL) }
-                    }
+                case .failed(let err):
+                    self.cancelOIDCLogin(message: "Не удалось запустить локальный callback: \(err.localizedDescription)")
+                    completion(false)
+                default:
+                    break
                 }
             }
 
@@ -153,6 +219,11 @@ final class OFF42AccountStore: ObservableObject {
                     guard let self, let data, let raw = String(data: data, encoding: .utf8) else { return }
                     let firstLine = raw.split(separator: "\r\n").first.map(String.init) ?? ""
                     let pathPart = firstLine.split(separator: " ").dropFirst().first.map(String.init) ?? ""
+                    guard pathPart.hasPrefix("/callback") else {
+                        let notFound = "HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n"
+                        conn.send(content: notFound.data(using: .utf8), completion: .contentProcessed { _ in })
+                        return
+                    }
                     let comps = URLComponents(string: "http://127.0.0.1\(pathPart)")
                     let code = comps?.queryItems?.first(where: { $0.name == "code" })?.value
                     let retState = comps?.queryItems?.first(where: { $0.name == "state" })?.value
@@ -161,8 +232,11 @@ final class OFF42AccountStore: ObservableObject {
                     let resp = "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nConnection: close\r\n\r\n\(html)"
                     conn.send(content: resp.data(using: .utf8), completion: .contentProcessed { _ in })
 
+                    self.loginTimeoutWork?.cancel()
+                    self.loginTimeoutWork = nil
                     self.loopbackListener?.cancel()
                     self.loopbackListener = nil
+                    self.pendingAuthURL = nil
 
                     if let code, retState == self.pendingState {
                         self.exchangeOIDCCode(code: code, completion: completion)
@@ -226,6 +300,7 @@ final class OFF42AccountStore: ObservableObject {
                 self.account.emailVerified = (claims["email_verified"] as? Bool) ?? false
                 self.account.phone = (claims["phone_number"] as? String) ?? ""
                 self.account.phoneVerified = (claims["phone_number_verified"] as? Bool) ?? false
+                self.account.callsAllowed = (claims["calls_allowed"] as? Bool) ?? true
                 let fn = (claims["given_name"] as? String) ?? ""
                 let ln = (claims["family_name"] as? String) ?? ""
                 let full = (claims["name"] as? String) ?? [fn, ln].filter { !$0.isEmpty }.joined(separator: " ")
@@ -418,17 +493,11 @@ final class OFF42AccountStore: ObservableObject {
     }
 }
 
-// MARK: - Unified Single-Screen Dannie / OFF42 Sign-In Form (No double prompts!)
+// MARK: - Unified Single-Click Dannie / OFF42 Sign-In (RFC 8252 Browser OIDC PKCE)
 
 struct OFF42SignInCard: View {
     @ObservedObject var store = OFF42AccountStore.shared
     var onSignedIn: (() -> Void)? = nil
-
-    @State private var isSignup = false
-    @State private var email = ""
-    @State private var password = ""
-    @State private var firstName = ""
-    @State private var lastName = ""
 
     var body: some View {
         VStack(spacing: 14) {
@@ -443,7 +512,6 @@ struct OFF42SignInCard: View {
                     .multilineTextAlignment(.center)
             }
 
-            // Primary 1-click browser SSO (like Antigravity)
             Button {
                 store.startOIDCLogin(passportAction: false) { ok in
                     if ok { onSignedIn?() }
@@ -451,7 +519,7 @@ struct OFF42SignInCard: View {
             } label: {
                 HStack(spacing: 8) {
                     Image(systemName: "safari.fill")
-                    Text(store.busy ? "Ожидание входа в браузере…" : "Войти через браузер (login.dannie.cc)")
+                    Text(store.busy ? "Ожидание входа в браузере…" : "Войти через login.dannie.cc")
                         .fontWeight(.semibold)
                 }
                 .frame(maxWidth: .infinity)
@@ -462,44 +530,27 @@ struct OFF42SignInCard: View {
             .controlSize(.large)
             .disabled(store.busy)
 
-            HStack(spacing: 8) {
-                Rectangle().fill(Color.secondary.opacity(0.2)).frame(height: 1)
-                Text("или по email прямо здесь").font(.caption2).foregroundStyle(.secondary)
-                Rectangle().fill(Color.secondary.opacity(0.2)).frame(height: 1)
-            }
-
-            // Clean inline fields — zero second modal!
-            VStack(spacing: 8) {
-                TextField("Email", text: $email)
-                    .textFieldStyle(.roundedBorder)
-                SecureField("Пароль", text: $password)
-                    .textFieldStyle(.roundedBorder)
-                    .onSubmit { submitDirect() }
-                if isSignup {
-                    HStack(spacing: 8) {
-                        TextField("Имя (латиницей)", text: $firstName).textFieldStyle(.roundedBorder)
-                        TextField("Фамилия (латиницей)", text: $lastName).textFieldStyle(.roundedBorder)
+            if store.busy {
+                HStack(spacing: 12) {
+                    Button("Открыть браузер ещё раз") {
+                        store.reopenPendingBrowserAuth()
                     }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+
+                    Button("Отмена") {
+                        store.cancelOIDCLogin()
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .keyboardShortcut(.cancelAction)
                 }
             }
 
-            HStack {
-                Button(isSignup ? "Уже есть аккаунт" : "Создать аккаунт") {
-                    isSignup.toggle()
-                    store.errorMessage = nil
-                }
-                .buttonStyle(.plain)
+            Text("Откроется единая страница входа (Email, телефон, ID или Google). После входа приложение получит токен автоматически.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
-
-                Spacer()
-
-                Button(store.busy ? "Вход…" : (isSignup ? "Зарегистрироваться" : "Войти")) {
-                    submitDirect()
-                }
-                .buttonStyle(.bordered)
-                .disabled(store.busy || !email.contains("@") || password.isEmpty || (isSignup && (password.count < 8 || firstName.count < 2 || lastName.count < 2)))
-            }
+                .multilineTextAlignment(.center)
 
             if let msg = store.statusMessage {
                 Text(msg).font(.caption).foregroundStyle(.green).multilineTextAlignment(.center)
@@ -509,19 +560,6 @@ struct OFF42SignInCard: View {
             }
         }
         .frame(width: 370)
-    }
-
-    private func submitDirect() {
-        guard !store.busy, email.contains("@"), !password.isEmpty else { return }
-        if isSignup {
-            store.signupWithDNN(email: email, password: password, firstName: firstName, lastName: lastName) { ok in
-                if ok { onSignedIn?() }
-            }
-        } else {
-            store.loginWithDNN(email: email, password: password) { ok in
-                if ok { onSignedIn?() }
-            }
-        }
     }
 }
 
@@ -559,6 +597,9 @@ struct OFF42AccountSheet: View {
         .onAppear {
             store.errorMessage = nil; store.statusMessage = nil
             if store.account.isSignedIn { store.refreshProfile() }
+        }
+        .onDisappear {
+            if store.busy { store.cancelOIDCLogin() }
         }
         .alert("Выйти и удалить профиль с устройства?", isPresented: $showDeleteConfirm) {
             Button("Отмена", role: .cancel) {}
@@ -618,7 +659,7 @@ struct OFF42AccountSheet: View {
                     Button {
                         store.openClientPassport()
                     } label: {
-                        Label("Управлять email, телефоном и ID в Паспорте (login.dannie.cc)", systemImage: "arrow.up.right.square")
+                        Label("Аккаунт и контакты (email, телефон, ID)", systemImage: "arrow.up.right.square")
                             .font(.caption)
                     }
                     .buttonStyle(.bordered)
@@ -627,8 +668,11 @@ struct OFF42AccountSheet: View {
             }
 
             HStack(spacing: 6) {
-                Image(systemName: "sparkles").foregroundStyle(.indigo)
-                Text("Доступны: мессенджер COM42, видеозвонки и AI-агент (в рамках подписки).")
+                Image(systemName: store.account.callsAllowed ? "sparkles" : "phone.down.fill")
+                    .foregroundStyle(store.account.callsAllowed ? .indigo : .orange)
+                Text(store.account.callsAllowed
+                     ? "Доступны: мессенджер COM42, видеозвонки и AI-агент (в рамках подписки)."
+                     : "Сервис звонков недоступен в вашей локации. Все остальные сервисы работают без ограничений.")
                     .font(.caption).foregroundStyle(.secondary)
             }
         }
@@ -641,7 +685,13 @@ struct OFF42AccountSidebarFooter: View {
     @State private var showSheet = false
 
     var body: some View {
-        Button { showSheet = true } label: {
+        Button {
+            if store.account.isSignedIn {
+                showSheet = true
+            } else {
+                store.startOIDCLogin(passportAction: false) { _ in }
+            }
+        } label: {
             HStack(spacing: 8) {
                 Circle()
                     .fill(store.account.isSignedIn ? Color.green.opacity(0.2) : Color.accentColor.opacity(0.16))

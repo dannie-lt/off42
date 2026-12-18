@@ -29,6 +29,7 @@ final class ComAppState: ObservableObject {
     @Published var callPeerCount: Int = 1
     @Published var incomingCall: ComIncomingCall? = nil
     @Published var onlineUserIds: Set<String> = []
+    @Published var guestMode: Bool = false
     @Published var showNewRoomSheet = false
     @Published var showJoinLinkSheet = false
     @Published var showProfileSheet = false
@@ -496,14 +497,43 @@ struct ComRootView: View {
 
     var body: some View {
         Group {
-            if !accountStore.account.isSignedIn {
-                // Single-screen sign-in right over the wallpaper — zero extra modal sheets!
+            if !accountStore.account.isSignedIn && !state.guestMode && state.inCallRoomSlug == nil {
+                // Single-screen sign-in right over the wallpaper — with guest bypass for invite links!
                 ZStack {
                     TelegramWallpaperView().ignoresSafeArea()
-                    OFF42SignInCard(onSignedIn: {
-                        state.syncFromStore()
-                        ComRelayClient.shared.matchContacts()
-                    })
+                    VStack(spacing: 14) {
+                        OFF42SignInCard(onSignedIn: {
+                            state.guestMode = false
+                            state.syncFromStore()
+                            ComRelayClient.shared.matchContacts()
+                        })
+
+                        Divider()
+
+                        VStack(spacing: 8) {
+                            Button {
+                                OFF42AccountStore.shared.cancelOIDCLogin()
+                                state.guestMode = true
+                                state.sidebarTab = .calls
+                                state.showJoinLinkSheet = true
+                            } label: {
+                                Label("Войти во встречу по ссылке без регистрации", systemImage: "link")
+                                    .frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.regular)
+
+                            Button("Продолжить как гость") {
+                                OFF42AccountStore.shared.cancelOIDCLogin()
+                                state.guestMode = true
+                                state.sidebarTab = .calls
+                            }
+                            .buttonStyle(.plain)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        }
+                        .frame(width: 370)
+                    }
                     .padding(28)
                     .background(.ultraThinMaterial)
                     .clipShape(RoundedRectangle(cornerRadius: 16))
