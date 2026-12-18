@@ -361,7 +361,21 @@ final class NoteStore: ObservableObject {
 
     func save(url: URL, newText: String) {
         try? newText.write(to: url, atomically: true, encoding: .utf8)
-        reload()
+        let key = url.lastPathComponent
+        let kind = prefs.kinds[key] ?? Self.inferKind(text: newText, attachment: prefs.attachments[key], linkURL: prefs.linkURLs[key])
+        let updated = Self.parseNote(
+            url: url, text: newText, modified: Date(),
+            kind: kind,
+            tint: prefs.tints[key] ?? .none,
+            isPinned: prefs.pinned.contains(key),
+            linkURL: prefs.linkURLs[key],
+            attachment: prefs.attachments[key]
+        )
+        if let idx = notes.firstIndex(where: { $0.url == url }) {
+            notes[idx] = updated
+        } else {
+            reload()
+        }
     }
 
     func setPosition(_ pt: WallPoint, for note: NoteItem) {
@@ -385,10 +399,13 @@ final class NoteStore: ObservableObject {
     func connect(_ a: NoteItem, to b: NoteItem) {
         guard a.fileName != b.fileName else { return }
         let pair = [a.fileName, b.fileName].sorted()
-        if !wallLinks.contains(pair) {
-            wallLinks.append(pair)
+        if let existing = wallLinks.firstIndex(of: pair) {
+            wallLinks.remove(at: existing)
             savePrefs()
+            return
         }
+        wallLinks.append(pair)
+        savePrefs()
         if !a.body.contains("[[\(b.title)]]") {
             save(url: a.url, newText: a.body.trimmingCharacters(in: .whitespacesAndNewlines) + "\n\nСм. [[\(b.title)]]\n")
         }
@@ -487,6 +504,9 @@ final class NoteStore: ObservableObject {
 
     func delete(_ note: NoteItem) {
         let k = note.fileName
+        if let att = prefs.attachments[k], att.storedPath.hasPrefix(filesURL.path) {
+            try? FileManager.default.removeItem(atPath: att.storedPath)
+        }
         wallPositions.removeValue(forKey: k)
         wallLinks.removeAll { $0.contains(k) }
         prefs.tints.removeValue(forKey: k)
@@ -821,14 +841,15 @@ struct NotRootView: View {
     private func installCanvasEventMonitor() {
         guard eventMonitor == nil else { return }
         eventMonitor = NSEvent.addLocalMonitorForEvents(matching: [.scrollWheel, .magnify]) { event in
-            guard viewStyle == .wall, let win = event.window else { return event }
+            guard viewStyle == .wall, !showLinkSheet,
+                  let win = event.window, win.sheetParent == nil else { return event }
             let locInWin = event.locationInWindow
-            let sidebarEstimate: CGFloat = 220
+            let wallOriginX = max(0, win.contentLayoutRect.width - viewportSize.width)
             // Ignore scroll events over the left sidebar so sidebar still scrolls normally
-            guard locInWin.x > sidebarEstimate else { return event }
+            guard locInWin.x > wallOriginX else { return event }
 
             let anchor = CGPoint(
-                x: max(0, locInWin.x - sidebarEstimate),
+                x: max(0, locInWin.x - wallOriginX),
                 y: max(0, win.contentLayoutRect.height - locInWin.y)
             )
 
@@ -931,7 +952,7 @@ struct NotRootView: View {
                     editingText = n.body
                 }
 
-                // World Layer (Groups -> Bezier Threads -> Note Cards)
+                // World Layer (Groups -> Note Cards)
                 ZStack(alignment: .topLeading) {
                     // 1. Groups / Sections (Figma Frames)
                     ForEach(store.wallGroups) { group in
@@ -947,32 +968,13 @@ struct NotRootView: View {
                         )
                     }
 
-                    // 2. Live Bezier connector threads between linked notes
-                    Canvas { ctx, _ in
-                        let visibleNames = Set(filteredNotes.map(\.fileName))
-                        let strokeColor = scheme == .dark ? Color.indigo.opacity(0.58) : Color.indigo.opacity(0.38)
-                        for pair in store.wallLinks where pair.count == 2 {
-                            guard visibleNames.contains(pair[0]), visibleNames.contains(pair[1]),
-                                  let pa = store.wallPositions[pair[0]],
-                                  let pb = store.wallPositions[pair[1]] else { continue }
-                            let a = CGPoint(x: pa.x + 130, y: pa.y + 76)
-                            let b = CGPoint(x: pb.x + 130, y: pb.y + 76)
-                            let midX = (a.x + b.x) / 2
-                            var p = Path()
-                            p.move(to: a)
-                            p.addCurve(to: b, control1: CGPoint(x: midX, y: a.y), control2: CGPoint(x: midX, y: b.y))
-                            ctx.stroke(p, with: .color(strokeColor), style: StrokeStyle(lineWidth: 2, lineCap: .round, dash: [6, 5]))
-                        }
-                    }
-                    .frame(width: 8000, height: 8000)
-                    .allowsHitTesting(false)
-
-                    // 3. Draggable Note / Checklist / Sticky / Link / Any-File Cards
+                    // 2. Draggable Note / Checklist / Sticky / Link / Any-File Cards
                     ForEach(filteredNotes) { note in
                         WallNoteCard(
                             note: note,
                             position: store.wallPositions[note.fileName] ?? WallPoint(x: 64, y: 84),
                             zoom: zoom,
+                            connectMode: connectMode,
                             isConnectSource: connectSource?.id == note.id,
                             accent: accent,
                             onMoveEnd: { newPt in store.setPosition(newPt, for: note) },
@@ -1004,6 +1006,25 @@ struct NotRootView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 .scaleEffect(zoom, anchor: .topLeading)
                 .offset(x: currentPan.width, y: currentPan.height)
+
+                // Screen-space Infinite Bezier Connector Threads (never clipped in negative or huge coords!)
+                Canvas { ctx, _ in
+                    let visibleNames = Set(filteredNotes.map(\.fileName))
+                    let strokeColor = scheme == .dark ? Color.indigo.opacity(0.62) : Color.indigo.opacity(0.42)
+                    for pair in store.wallLinks where pair.count == 2 {
+                        guard visibleNames.contains(pair[0]), visibleNames.contains(pair[1]),
+                              let pa = store.wallPositions[pair[0]],
+                              let pb = store.wallPositions[pair[1]] else { continue }
+                        let a = CGPoint(x: (pa.x + 130) * zoom + currentPan.width, y: (pa.y + 76) * zoom + currentPan.height)
+                        let b = CGPoint(x: (pb.x + 130) * zoom + currentPan.width, y: (pb.y + 76) * zoom + currentPan.height)
+                        let midX = (a.x + b.x) / 2
+                        var p = Path()
+                        p.move(to: a)
+                        p.addCurve(to: b, control1: CGPoint(x: midX, y: a.y), control2: CGPoint(x: midX, y: b.y))
+                        ctx.stroke(p, with: .color(strokeColor), style: StrokeStyle(lineWidth: max(1.2, 2.0 * zoom), lineCap: .round, dash: [6 * zoom, 5 * zoom]))
+                    }
+                }
+                .allowsHitTesting(false)
 
                 // Drop overlay when dragging ANY file from Finder
                 if isDropTargeted {
@@ -1540,6 +1561,7 @@ private struct WallNoteCard: View {
     let note: NoteItem
     let position: WallPoint
     let zoom: CGFloat
+    let connectMode: Bool
     let isConnectSource: Bool
     let accent: Color
     var onMoveEnd: (WallPoint) -> Void
@@ -1745,17 +1767,25 @@ private struct WallNoteCard: View {
             RoundedRectangle(cornerRadius: note.kind == .sticky ? 6 : 10, style: .continuous)
                 .stroke(isConnectSource ? Color.indigo : note.tint.border, lineWidth: isConnectSource ? 2 : 1)
         )
+        .overlay {
+            if connectMode {
+                RoundedRectangle(cornerRadius: note.kind == .sticky ? 6 : 10, style: .continuous)
+                    .fill(isConnectSource ? Color.indigo.opacity(0.14) : Color.indigo.opacity(0.04))
+                    .contentShape(Rectangle())
+                    .onTapGesture { onTapCard() }
+            }
+        }
         .shadow(color: .black.opacity(dragOffset == .zero ? 0.08 : 0.20), radius: dragOffset == .zero ? 8 : 16, y: dragOffset == .zero ? 4 : 9)
         .offset(x: position.x + dragOffset.width, y: position.y + dragOffset.height)
         .onHover { hovered = $0 }
         .onTapGesture(count: 2) {
+            guard !connectMode else { return }
             if note.kind == .file, let att = note.attachment {
                 NSWorkspace.shared.open(URL(fileURLWithPath: att.storedPath))
             } else {
                 onOpenInList()
             }
         }
-        .onTapGesture(count: 1) { onTapCard() }
         .gesture(
             DragGesture()
                 .onChanged { val in

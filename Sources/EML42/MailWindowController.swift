@@ -71,6 +71,13 @@ final class MailAppState: ObservableObject {
         }
     }
 
+    func removeAccount(_ acc: MailAccount) {
+        MailStore.shared.accounts.removeAll { $0.id == acc.id }
+        MailStore.shared.save()
+        syncFromStore()
+        statusText = "Аккаунт \(acc.email) удалён"
+    }
+
     func syncAll() {
         guard !MailStore.shared.accounts.isEmpty else { showAddAccountSheet = true; return }
         isSyncing = true
@@ -119,6 +126,13 @@ final class MailAppState: ObservableObject {
 
 private struct MailHTMLView: NSViewRepresentable {
     let html: String
+
+    final class Coordinator {
+        var lastHTML: String = ""
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
     func makeNSView(context: Context) -> WKWebView {
         let cfg = WKWebViewConfiguration()
         cfg.defaultWebpagePreferences.allowsContentJavaScript = false
@@ -127,6 +141,8 @@ private struct MailHTMLView: NSViewRepresentable {
         return wv
     }
     func updateNSView(_ nsView: WKWebView, context: Context) {
+        guard context.coordinator.lastHTML != html else { return }
+        context.coordinator.lastHTML = html
         nsView.loadHTMLString(html, baseURL: nil)
     }
 }
@@ -168,7 +184,20 @@ struct MailRootView: View {
                             .foregroundStyle(accent)
                     } else {
                         ForEach(state.accounts, id: \.id) { acc in
-                            Label(acc.email, systemImage: "at").font(.caption).lineLimit(1)
+                            HStack(spacing: 6) {
+                                Label(acc.email, systemImage: "at").font(.caption).lineLimit(1)
+                                Spacer()
+                                Button {
+                                    state.removeAccount(acc)
+                                } label: {
+                                    Image(systemName: "xmark").font(.system(size: 10)).foregroundStyle(.secondary)
+                                }
+                                .buttonStyle(.plain)
+                                .help("Удалить аккаунт")
+                            }
+                            .contextMenu {
+                                Button("Удалить аккаунт", role: .destructive) { state.removeAccount(acc) }
+                            }
                         }
                         Button("+ Добавить ещё…") { state.showAddAccountSheet = true }
                             .buttonStyle(.plain)
@@ -305,8 +334,8 @@ struct MailRootView: View {
                     Text(msg.subject).font(.system(size: 20, weight: .bold))
                     Spacer()
                     Button {
-                        let slug = msg.senderDisplayName.lowercased().filter { $0.isLetter || $0.isNumber }
-                        let room = slug.isEmpty ? "mail-call" : "call-\(slug)"
+                        let slug = msg.senderDisplayName.lowercased().filter { $0.isASCII && ($0.isLetter || $0.isNumber) }
+                        let room = slug.isEmpty ? "mail-\(Int.random(in: 1000...9999))" : "call-\(String(slug.prefix(20)))"
                         if let u = URL(string: "com42://join/\(room)") { NSWorkspace.shared.open(u) }
                     } label: {
                         Label("Позвонить в COM42", systemImage: "video.fill")

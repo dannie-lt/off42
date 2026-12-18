@@ -135,6 +135,12 @@ final class CalStore: ObservableObject {
     func refreshSubscriptions() {
         for u in subscribedURLs { subscribeICSURL(u, persist: false) }
     }
+
+    func removeSubscription(_ urlStr: String) {
+        subscribedURLs.removeAll { $0 == urlStr }
+        saveSubscriptions()
+        syncStatus = "Подписка удалена"
+    }
     func load() {
         guard let d = try? Data(contentsOf: url), let arr = try? JSONDecoder().decode([CalEvent].self, from: d) else { return }
         events = arr.sorted { $0.startDate < $1.startDate }
@@ -188,9 +194,14 @@ final class CalStore: ObservableObject {
                         attendees: (ek.attendees ?? []).compactMap { $0.name ?? $0.url.absoluteString },
                         externalSource: "eventkit"
                     )
-                    self.upsert(mapped)
+                    if let idx = self.events.firstIndex(where: { $0.id == mapped.id }) {
+                        self.events[idx] = mapped
+                    } else {
+                        self.events.append(mapped)
+                    }
                     count += 1
                 }
+                self.save()
                 self.syncStatus = "Синхронизировано из macOS: \(count) событий"
             }
         }
@@ -344,6 +355,25 @@ struct CalRootView: View {
                     }
                     .buttonStyle(.plain)
 
+                    if !store.subscribedURLs.isEmpty {
+                        ForEach(store.subscribedURLs, id: \.self) { subURL in
+                            HStack(spacing: 6) {
+                                Image(systemName: "calendar.badge.clock").font(.caption).foregroundStyle(.secondary)
+                                Text(URL(string: subURL)?.host ?? subURL)
+                                    .font(.caption)
+                                    .lineLimit(1)
+                                Spacer()
+                                Button {
+                                    store.removeSubscription(subURL)
+                                } label: {
+                                    Image(systemName: "xmark").font(.system(size: 10)).foregroundStyle(.secondary)
+                                }
+                                .buttonStyle(.plain)
+                                .help("Удалить подписку")
+                            }
+                        }
+                    }
+
                     if !store.syncStatus.isEmpty {
                         Text(store.syncStatus).font(.caption2).foregroundStyle(.secondary)
                     }
@@ -469,12 +499,12 @@ struct CalRootView: View {
         }
     }
 
-    // MARK: - Week Hourly Timeline (07:00 – 22:00)
+    // MARK: - Week Hourly Timeline (Full 24h: 00:00 – 24:00, auto-scrolled to 08:00)
 
     private var weekTimelineView: some View {
         let hourHeight: CGFloat = 54
-        let startHour = 7
-        let endHour = 22
+        let startHour = 0
+        let endHour = 24
         let nowHour = CGFloat(cal.component(.hour, from: Date())) + CGFloat(cal.component(.minute, from: Date())) / 60.0
 
         return VStack(spacing: 0) {
@@ -500,6 +530,7 @@ struct CalRootView: View {
             .frame(height: 54)
             Divider()
 
+            ScrollViewReader { proxy in
             ScrollView {
                 ZStack(alignment: .topLeading) {
                     // Hour horizontal grid lines
@@ -518,6 +549,7 @@ struct CalRootView: View {
                                 }
                             }
                             .frame(height: hourHeight)
+                            .id("hour-\(hr)")
                         }
                     }
 
@@ -575,6 +607,8 @@ struct CalRootView: View {
                 }
                 .padding(.vertical, 8)
             }
+            .onAppear { proxy.scrollTo("hour-8", anchor: .top) }
+            }
         }
     }
 
@@ -608,7 +642,7 @@ struct CalRootView: View {
                                 .padding(.vertical, 2)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .background(CalStore.color(for: ev.calendarName).opacity(0.16), in: RoundedRectangle(cornerRadius: 4))
-                                .onTapGesture { selectedDay = day; editingEvent = ev }
+                                .onTapGesture { selectedDay = day; editingEvent = ev; showInspector = true }
                         }
                         Spacer(minLength: 0)
                     }
@@ -693,7 +727,17 @@ private struct EventEditorCard: View {
                 ForEach(CalStore.calendarCategories, id: \.name) { Text($0.name).tag($0.name) }
             }
             DatePicker("Начало", selection: $event.startDate)
+                .onChange(of: event.startDate) { _, newStart in
+                    if event.endDate <= newStart {
+                        event.endDate = newStart.addingTimeInterval(3600)
+                    }
+                }
             DatePicker("Конец", selection: $event.endDate)
+                .onChange(of: event.endDate) { _, newEnd in
+                    if newEnd <= event.startDate {
+                        event.endDate = event.startDate.addingTimeInterval(900)
+                    }
+                }
             Picker("Повтор", selection: $event.repeatRule) {
                 ForEach(CalRepeat.allCases, id: \.self) { Text($0.rawValue).tag($0) }
             }
@@ -741,8 +785,9 @@ private struct EventEditorCard: View {
                     }.buttonStyle(.borderedProminent).tint(.indigo)
                 }
                 Button("Ссылка COM42") {
-                    let slug = event.title.lowercased().filter { $0.isLetter || $0.isNumber }
-                    event.callURL = "com42://join/\(slug.isEmpty ? "meet-\(Int.random(in: 100...999))" : slug)"
+                    let slug = event.title.lowercased().filter { $0.isASCII && ($0.isLetter || $0.isNumber) }
+                    let code = slug.isEmpty ? "meet-\(Int.random(in: 1000...9999))" : String(slug.prefix(24))
+                    event.callURL = "https://com.off42.cc/join/\(code)"
                     onSave(event)
                 }.buttonStyle(.bordered)
             }
