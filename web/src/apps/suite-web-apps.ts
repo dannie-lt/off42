@@ -9,6 +9,8 @@ import { notify } from '../shell/ui';
 import { $, download } from '../shell/util';
 
 const COM_BASE = 'https://com.off42.cc';
+const isRu = () => (document.documentElement.lang || '').toLowerCase().startsWith('ru');
+const L = (ru: string, en: string) => (isRu() ? ru : en);
 
 function makeAppShell(id: string, logo: string, code: string, title: string, toolbarExtra: HTMLElement[] = []) {
   const screen = el('section', { id, className: 'screen suite-web-screen', hidden: true });
@@ -45,16 +47,18 @@ function injectSuiteStyles() {
     .suite-pane-list { width: 290px; max-width: 40vw; border-right: 1px solid var(--line, rgba(128,128,140,.2)); display: flex; flex-direction: column; overflow: hidden; flex-shrink: 0; }
     .suite-pane-scroll { flex: 1; overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 6px; }
     .suite-pane-main { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow: auto; padding: 18px 22px; gap: 14px; }
-    .suite-item { padding: 10px 12px; border-radius: 10px; border: 1px solid transparent; cursor: pointer; text-align: left; background: transparent; color: inherit; display: flex; flex-direction: column; gap: 3px; width: 100%; }
+    .suite-item { padding: 10px 12px; border-radius: 8px; border: 1px solid transparent; cursor: pointer; text-align: left; background: transparent; color: inherit; display: flex; flex-direction: column; gap: 3px; width: 100%; }
     .suite-item:hover { background: rgba(128,128,140,.10); }
     .suite-item.active { background: rgba(91,83,240,.14); border-color: rgba(91,83,240,.35); }
     .suite-item-title { font-weight: 600; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .suite-item-meta { font-size: 11.5px; opacity: .65; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .suite-input, .suite-textarea { width: 100%; padding: 8px 11px; border-radius: 9px; border: 1px solid var(--line, rgba(128,128,140,.28)); background: var(--surface, transparent); color: inherit; font: inherit; font-size: 13.5px; }
+    .suite-input, .suite-textarea { width: 100%; padding: 8px 11px; border-radius: 7px; border: 1px solid var(--line, rgba(128,128,140,.28)); background: var(--surface, transparent); color: inherit; font: inherit; font-size: 13.5px; }
     .suite-textarea { resize: vertical; min-height: 220px; line-height: 1.55; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
-    .suite-card { padding: 14px 16px; border-radius: 12px; border: 1px solid var(--line, rgba(128,128,140,.22)); background: var(--surface, rgba(128,128,140,.06)); }
+    .suite-card { padding: 14px 16px; border-radius: 10px; border: 1px solid var(--line, rgba(128,128,140,.22)); background: var(--surface, rgba(128,128,140,.06)); }
     .suite-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-    .suite-tag { display: inline-flex; padding: 2px 8px; border-radius: 99px; font-size: 11.5px; background: rgba(91,83,240,.15); color: inherit; }
+    .suite-btn-primary { padding: 7px 14px; border-radius: 7px; border: 0; background: #2563eb; color: #fff; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+    .suite-btn-primary:hover { background: #1d4ed8; }
+    .suite-tag { display: inline-flex; padding: 2px 7px; border-radius: 5px; font-size: 11.5px; background: rgba(91,83,240,.15); color: inherit; }
     .suite-iframe { width: 100%; height: 100%; border: 0; background: #0b0e14; }
     .suite-search-box { padding: 10px; border-bottom: 1px solid var(--line, rgba(128,128,140,.2)); display: flex; gap: 6px; }
     .suite-h2 { margin: 0; font-size: 18px; }
@@ -111,9 +115,12 @@ export function buildMail() {
       id: 'welcome-eml',
       from: 'team@off42.cc',
       to: 'you@off42.cc',
-      subject: 'Добро пожаловать в EML42 Web',
+      subject: L('Добро пожаловать в EML42 Web', 'Welcome to EML42 Web'),
       date: new Date().toISOString().slice(0, 16).replace('T', ' '),
-      body: 'Открывайте локальные файлы .eml, ищите по переписке и сохраняйте новые письма в формате RFC 5322 (.eml) без регистрации и отправки на сторонние серверы.',
+      body: L(
+        'Открывайте локальные файлы .eml, ищите по переписке и сохраняйте новые письма в формате RFC 5322 (.eml) без регистрации и отправки на сторонние серверы.',
+        'Open local .eml files, search your messages and save new RFC 5322 (.eml) emails directly in your browser without registration.',
+      ),
     }];
   }
   let selectedId = items[0].id;
@@ -122,12 +129,12 @@ export function buildMail() {
 
   const save = () => { try { localStorage.setItem(STORAGE_KEY, JSON.stringify(items)); } catch {} };
   const fileInput = el('input', { type: 'file', accept: '.eml,message/rfc822', multiple: true, hidden: true });
-  const openBtn = el('button', { type: 'button', className: 'outline-button', textContent: 'Открыть .eml' });
+  const openBtn = el('button', { type: 'button', className: 'outline-button', textContent: L('Открыть .eml', 'Open .eml') });
   openBtn.addEventListener('click', () => fileInput.click());
-  const newBtn = el('button', { type: 'button', className: 'pill-button', textContent: 'Написать письмо' });
+  const newBtn = el('button', { type: 'button', className: 'suite-btn-primary', textContent: L('Написать письмо', 'New Email') });
 
   const { body } = makeAppShell('mail', 'mail', 'EML42', t('nav.mail'), [openBtn, newBtn, fileInput]);
-  const searchInput = el('input', { className: 'suite-input', placeholder: 'Поиск по письмам…' });
+  const searchInput = el('input', { className: 'suite-input', placeholder: L('Поиск по письмам…', 'Search mail…') });
   const listEl = el('div', { className: 'suite-pane-scroll' });
   const mainEl = el('div', { className: 'suite-pane-main' });
   const leftPane = el('aside', { className: 'suite-pane-list' }, el('div', { className: 'suite-search-box' }, searchInput), listEl);
@@ -138,7 +145,7 @@ export function buildMail() {
     const filtered = items.filter((m) => !q || `${m.subject} ${m.from} ${m.to} ${m.body}`.toLowerCase().includes(q));
     listEl.replaceChildren(...filtered.map((m) => {
       const btn = el('button', { type: 'button', className: 'suite-item' + (!composing && m.id === selectedId ? ' active' : '') },
-        el('div', { className: 'suite-item-title', textContent: m.subject || '(Без темы)' }),
+        el('div', { className: 'suite-item-title', textContent: m.subject || L('(Без темы)', '(No subject)') }),
         el('div', { className: 'suite-item-meta', textContent: `${m.from} · ${m.date}` }),
       );
       btn.addEventListener('click', () => { composing = false; selectedId = m.id; render(); });
@@ -146,17 +153,17 @@ export function buildMail() {
     }));
 
     if (composing) {
-      const fromI = el('input', { className: 'suite-input', placeholder: 'От (you@off42.cc)', value: 'you@off42.cc' });
-      const toI = el('input', { className: 'suite-input', placeholder: 'Кому (colleague@company.com)' });
-      const subjI = el('input', { className: 'suite-input', placeholder: 'Тема письма' });
-      const bodyI = el('textarea', { className: 'suite-textarea', placeholder: 'Текст письма…' });
-      const saveEml = el('button', { type: 'button', className: 'pill-button', textContent: 'Сохранить и скачать .eml' });
+      const fromI = el('input', { className: 'suite-input', placeholder: L('От (you@off42.cc)', 'From (you@off42.cc)'), value: 'you@off42.cc' });
+      const toI = el('input', { className: 'suite-input', placeholder: L('Кому (colleague@company.com)', 'To (colleague@company.com)') });
+      const subjI = el('input', { className: 'suite-input', placeholder: L('Тема письма', 'Subject') });
+      const bodyI = el('textarea', { className: 'suite-textarea', placeholder: L('Текст письма…', 'Write your message…') });
+      const saveEml = el('button', { type: 'button', className: 'suite-btn-primary', textContent: L('Сохранить и скачать .eml', 'Save & Download .eml') });
       saveEml.addEventListener('click', () => {
         const msg: WebEmail = {
           id: `eml-${Date.now()}`,
           from: fromI.value.trim() || 'you@off42.cc',
           to: toI.value.trim() || 'recipient@off42.cc',
-          subject: subjI.value.trim() || 'Новое письмо',
+          subject: subjI.value.trim() || L('Новое письмо', 'New message'),
           date: new Date().toISOString().slice(0, 16).replace('T', ' '),
           body: bodyI.value,
         };
@@ -166,11 +173,11 @@ export function buildMail() {
         save();
         const raw = `From: ${msg.from}\r\nTo: ${msg.to}\r\nSubject: ${msg.subject}\r\nDate: ${new Date().toUTCString()}\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n${msg.body}\r\n`;
         download(new TextEncoder().encode(raw), `${msg.subject.replace(/[^a-zA-Z0-9а-яА-Я_-]+/g, '_') || 'mail'}.eml`, 'message/rfc822');
-        notify('Письмо сохранено в .eml');
+        notify(L('Письмо сохранено в .eml', 'Saved as .eml'));
         render();
       });
       mainEl.replaceChildren(
-        el('h2', { className: 'suite-h2', textContent: 'Новое письмо (.eml)' }),
+        el('h2', { className: 'suite-h2', textContent: L('Новое письмо (.eml)', 'New Email (.eml)') }),
         fromI, toI, subjI, bodyI,
         el('div', { className: 'suite-row' }, saveEml),
       );
@@ -179,15 +186,15 @@ export function buildMail() {
 
     const cur = items.find((m) => m.id === selectedId) ?? filtered[0];
     if (!cur) {
-      mainEl.replaceChildren(el('p', { className: 'suite-web-sub', textContent: 'Нет писем. Откройте файл .eml или создайте новое письмо.' }));
+      mainEl.replaceChildren(el('p', { className: 'suite-web-sub', textContent: L('Нет писем. Откройте файл .eml или создайте новое письмо.', 'No messages yet. Open an .eml file or compose a new email.') }));
       return;
     }
-    const dlBtn = el('button', { type: 'button', className: 'outline-button', textContent: 'Скачать .eml' });
+    const dlBtn = el('button', { type: 'button', className: 'outline-button', textContent: L('Скачать .eml', 'Download .eml') });
     dlBtn.addEventListener('click', () => {
       const raw = `From: ${cur.from}\r\nTo: ${cur.to}\r\nSubject: ${cur.subject}\r\nDate: ${cur.date}\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n${cur.body}\r\n`;
       download(new TextEncoder().encode(raw), `${cur.id}.eml`, 'message/rfc822');
     });
-    const delBtn = el('button', { type: 'button', className: 'text-button', textContent: 'Удалить' });
+    const delBtn = el('button', { type: 'button', className: 'text-button', textContent: L('Удалить', 'Delete') });
     delBtn.addEventListener('click', () => {
       items = items.filter((x) => x.id !== cur.id);
       selectedId = items[0]?.id ?? '';
@@ -200,9 +207,9 @@ export function buildMail() {
           el('h2', { className: 'suite-h2', textContent: cur.subject }),
           el('div', { className: 'suite-row' }, dlBtn, delBtn),
         ),
-        el('div', { className: 'suite-item-meta suite-mt', textContent: `От: ${cur.from}  ·  Кому: ${cur.to || '—'}  ·  ${cur.date}` }),
+        el('div', { className: 'suite-item-meta suite-mt', textContent: `${L('От', 'From')}: ${cur.from}  ·  ${L('Кому', 'To')}: ${cur.to || '—'}  ·  ${cur.date}` }),
       ),
-      el('pre', { className: 'suite-card suite-pre', textContent: cur.body || '(Пустое письмо)' }),
+      el('pre', { className: 'suite-card suite-pre', textContent: cur.body || L('(Пустое письмо)', '(Empty message)') }),
     );
   };
 
@@ -236,12 +243,12 @@ export function buildCom() {
   let activeRoom: WebComRoom | null = null;
   const save = () => { try { localStorage.setItem(STORAGE_KEY, JSON.stringify(rooms.slice(0, 30))); } catch {} };
 
-  const newVoiceBtn = el('button', { type: 'button', className: 'pill-button', textContent: 'Голосовой звонок' });
-  const newVideoBtn = el('button', { type: 'button', className: 'outline-button', textContent: 'Видеозвонок' });
+  const newVoiceBtn = el('button', { type: 'button', className: 'suite-btn-primary', textContent: L('Голосовой звонок', 'Voice Call') });
+  const newVideoBtn = el('button', { type: 'button', className: 'outline-button', textContent: L('Видеозвонок', 'Video Call') });
   const { body } = makeAppShell('com', 'com', 'COM42', t('nav.com'), [newVoiceBtn, newVideoBtn]);
 
-  const joinInput = el('input', { className: 'suite-input', placeholder: 'Вставьте ссылку com.off42.cc/join/… или код комнаты' });
-  const joinBtn = el('button', { type: 'button', className: 'outline-button', textContent: 'Войти' });
+  const joinInput = el('input', { className: 'suite-input', placeholder: L('Ссылка com.off42.cc/join/… или код', 'Paste com.off42.cc/join/… or room code') });
+  const joinBtn = el('button', { type: 'button', className: 'outline-button', textContent: L('Войти', 'Join') });
   const listEl = el('div', { className: 'suite-pane-scroll' });
   const mainEl = el('div', { className: 'suite-pane-main suite-flush' });
   const leftPane = el('aside', { className: 'suite-pane-list' },
@@ -255,7 +262,7 @@ export function buildCom() {
     const existing = rooms.find((r) => r.slug === clean);
     const rec: WebComRoom = existing ?? {
       slug: clean,
-      title: title || `Комната ${clean}`,
+      title: title || `${L('Комната', 'Room')} ${clean}`,
       audioOnly,
       createdAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
     };
@@ -275,19 +282,19 @@ export function buildCom() {
         );
         btn.addEventListener('click', () => { activeRoom = r; render(); });
         return btn;
-      }) : [el('p', { className: 'suite-item-meta suite-pad8', textContent: 'Создайте голосовой или видеозвонок — или вставьте ссылку выше.' })]),
+      }) : [el('p', { className: 'suite-item-meta suite-pad8', textContent: L('Создайте голосовой или видеозвонок — или вставьте ссылку выше.', 'Start a voice or video call, or paste a room link above.') })]),
     );
 
     if (!activeRoom) {
-      const startVoice = el('button', { type: 'button', className: 'pill-button', textContent: 'Начать голосовой звонок (Звуковая нить)' });
+      const startVoice = el('button', { type: 'button', className: 'suite-btn-primary', textContent: L('Начать голосовой звонок', 'Start Voice Call') });
       startVoice.addEventListener('click', () => openRoom(`call-${Math.random().toString(36).slice(2, 8)}`, true));
-      const startVideo = el('button', { type: 'button', className: 'outline-button', textContent: 'Начать видеозвонок' });
+      const startVideo = el('button', { type: 'button', className: 'outline-button', textContent: L('Начать видеозвонок', 'Start Video Call') });
       startVideo.addEventListener('click', () => openRoom(`call-${Math.random().toString(36).slice(2, 8)}`, false));
       mainEl.replaceChildren(
         el('div', { className: 'suite-hero' },
           appLogo('com', 56),
-          el('h2', { className: 'suite-h2', textContent: 'COM42 в браузере без установки' }),
-          el('p', { className: 'suite-web-sub', textContent: 'Акустическая сцена 1-на-1 и 3D-стол для групп, бесшовный переход в видео Cinema-First, показ экрана и работа через Cloudflare TURN.' }),
+          el('h2', { className: 'suite-h2', textContent: L('COM42 в браузере без установки', 'COM42 in your browser — no install') }),
+          el('p', { className: 'suite-web-sub', textContent: L('Акустическая сцена для голоса, бесшовный переход в видео, показ экрана с рисованием и релей через com.off42.cc.', 'Acoustic voice stage, seamless upgrade to video, screen sharing with annotations and TURN relay on com.off42.cc.') }),
           el('div', { className: 'suite-row suite-center' }, startVoice, startVideo),
         ),
       );
@@ -295,13 +302,13 @@ export function buildCom() {
     }
 
     const url = `${COM_BASE}/join/${encodeURIComponent(activeRoom.slug)}${activeRoom.audioOnly ? '?audioOnly=1' : ''}`;
-    const copyBtn = el('button', { type: 'button', className: 'outline-button', textContent: 'Копировать ссылку' });
+    const copyBtn = el('button', { type: 'button', className: 'outline-button', textContent: L('Копировать ссылку', 'Copy Link') });
     copyBtn.addEventListener('click', () => {
       navigator.clipboard?.writeText(`${COM_BASE}/join/${activeRoom!.slug}`).catch(() => {});
-      notify(`Ссылка скопирована: ${COM_BASE}/join/${activeRoom!.slug}`);
+      notify(`${L('Ссылка скопирована', 'Link copied')}: ${COM_BASE}/join/${activeRoom!.slug}`);
     });
-    const extBtn = el('a', { className: 'outline-button', href: url, target: '_blank', rel: 'noopener', textContent: 'В отдельной вкладке' });
-    const closeBtn = el('button', { type: 'button', className: 'text-button', textContent: 'Закрыть' });
+    const extBtn = el('a', { className: 'outline-button', href: url, target: '_blank', rel: 'noopener', textContent: L('В отдельной вкладке', 'Open in New Tab') });
+    const closeBtn = el('button', { type: 'button', className: 'text-button', textContent: L('Закрыть', 'Close') });
     closeBtn.addEventListener('click', () => { activeRoom = null; render(); });
     const iframe = el('iframe', {
       className: 'suite-iframe',
@@ -354,7 +361,7 @@ function parseIcsBasic(text: string): WebEvent[] {
     };
     out.push({
       id: get('UID') || `ev-${Date.now()}-${out.length}`,
-      title: get('SUMMARY') || 'Событие',
+      title: get('SUMMARY') || L('Событие', 'Event'),
       start: toIso(get('DTSTART')),
       end: toIso(get('DTEND')),
       location: get('LOCATION'),
@@ -398,12 +405,12 @@ export function buildCalendar() {
   const save = () => { try { localStorage.setItem(STORAGE_KEY, JSON.stringify(events)); } catch {} };
 
   const fileInput = el('input', { type: 'file', accept: '.ics,text/calendar', hidden: true });
-  const importBtn = el('button', { type: 'button', className: 'outline-button', textContent: 'Импорт .ics' });
+  const importBtn = el('button', { type: 'button', className: 'outline-button', textContent: L('Импорт .ics', 'Import .ics') });
   importBtn.addEventListener('click', () => fileInput.click());
-  const exportBtn = el('button', { type: 'button', className: 'outline-button', textContent: 'Экспорт .ics' });
+  const exportBtn = el('button', { type: 'button', className: 'outline-button', textContent: L('Экспорт .ics', 'Export .ics') });
   exportBtn.addEventListener('click', () => {
     download(new TextEncoder().encode(exportIcsBasic(events)), 'off42-calendar.ics', 'text/calendar');
-    notify('Календарь экспортирован в .ics');
+    notify(L('Календарь экспортирован в .ics', 'Calendar exported to .ics'));
   });
 
   const { body } = makeAppShell('calendar', 'calendar', 'CAL42', t('nav.calendar'), [importBtn, exportBtn, fileInput]);
@@ -412,36 +419,45 @@ export function buildCalendar() {
   body.append(el('aside', { className: 'suite-pane-list' }, listEl), mainEl);
 
   const today = new Date().toISOString().slice(0, 10);
-  const titleI = el('input', { className: 'suite-input', placeholder: 'Название встречи' });
+  const titleI = el('input', { className: 'suite-input', placeholder: L('Название встречи', 'Event title') });
   const startI = el('input', { className: 'suite-input', type: 'datetime-local', value: `${today}T10:00` });
   const endI = el('input', { className: 'suite-input', type: 'datetime-local', value: `${today}T11:00` });
-  const locI = el('input', { className: 'suite-input', placeholder: 'Место или ссылка' });
-  const callI = el('input', { className: 'suite-input', placeholder: 'Ссылка на звонок COM42 (необязательно)' });
-  const genCallBtn = el('button', { type: 'button', className: 'outline-button', textContent: '+ Ссылка COM42' });
+  startI.addEventListener('change', () => {
+    if (endI.value && startI.value && endI.value <= startI.value) {
+      const dt = new Date(startI.value);
+      if (!Number.isNaN(dt.getTime())) {
+        dt.setHours(dt.getHours() + 1);
+        endI.value = dt.toISOString().slice(0, 16);
+      }
+    }
+  });
+  const locI = el('input', { className: 'suite-input', placeholder: L('Место или ссылка', 'Location or link') });
+  const callI = el('input', { className: 'suite-input', placeholder: L('Ссылка на звонок COM42 (необязательно)', 'COM42 call link (optional)') });
+  const genCallBtn = el('button', { type: 'button', className: 'outline-button', textContent: L('+ Ссылка COM42', '+ COM42 Link') });
   genCallBtn.addEventListener('click', () => {
     callI.value = `${COM_BASE}/join/cal-${Math.random().toString(36).slice(2, 8)}`;
   });
-  const addBtn = el('button', { type: 'button', className: 'pill-button', textContent: 'Добавить событие' });
+  const addBtn = el('button', { type: 'button', className: 'suite-btn-primary', textContent: L('Добавить событие', 'Add Event') });
 
   const render = () => {
     const sorted = [...events].sort((a, b) => a.start.localeCompare(b.start));
     listEl.replaceChildren(
       ...(sorted.length ? sorted.map((ev) => {
-        const del = el('button', { type: 'button', className: 'text-button suite-del-sm', textContent: 'Удалить' });
+        const del = el('button', { type: 'button', className: 'text-button suite-del-sm', textContent: L('Удалить', 'Delete') });
         del.addEventListener('click', (e) => { e.stopPropagation(); events = events.filter((x) => x.id !== ev.id); save(); render(); });
         const row = el('div', { className: 'suite-item' },
           el('div', { className: 'suite-item-title', textContent: ev.title }),
           el('div', { className: 'suite-item-meta', textContent: `${ev.start.replace('T', ' ')} — ${ev.end.slice(11)}` }),
-          ...(ev.callUrl ? [el('a', { href: ev.callUrl, target: '_blank', rel: 'noopener', className: 'suite-link-sm', textContent: 'Открыть звонок COM42 ↗' })] : []),
+          ...(ev.callUrl ? [el('a', { href: ev.callUrl, target: '_blank', rel: 'noopener', className: 'suite-link-sm', textContent: L('Открыть звонок COM42 ↗', 'Join COM42 Call ↗') })] : []),
           del,
         );
         return row;
-      }) : [el('p', { className: 'suite-item-meta suite-pad8', textContent: 'Событий пока нет. Создайте встречу справа или импортируйте .ics.' })]),
+      }) : [el('p', { className: 'suite-item-meta suite-pad8', textContent: L('Событий пока нет. Создайте встречу справа или импортируйте .ics.', 'No events yet. Create one on the right or import .ics.') })]),
     );
   };
 
   addBtn.addEventListener('click', () => {
-    if (!titleI.value.trim()) { notify('Укажите название события'); return; }
+    if (!titleI.value.trim()) { notify(L('Укажите название события', 'Enter an event title')); return; }
     events.push({
       id: `ev-${Date.now()}@off42.cc`,
       title: titleI.value.trim(),
@@ -456,7 +472,7 @@ export function buildCalendar() {
     callI.value = '';
     save();
     render();
-    notify('Событие добавлено');
+    notify(L('Событие добавлено', 'Event added'));
   });
 
   fileInput.addEventListener('change', async () => {
@@ -466,12 +482,12 @@ export function buildCalendar() {
     events.push(...parsed);
     save();
     render();
-    notify(`Импортировано событий: ${parsed.length}`);
+    notify(`${L('Импортировано событий', 'Imported events')}: ${parsed.length}`);
     fileInput.value = '';
   });
 
   mainEl.replaceChildren(
-    el('h2', { className: 'suite-h2', textContent: 'Новое событие' }),
+    el('h2', { className: 'suite-h2', textContent: L('Новое событие', 'New Event') }),
     titleI,
     el('div', { className: 'suite-row' }, startI, endI),
     locI,
@@ -489,7 +505,7 @@ type WebNote = { id: string; body: string; updatedAt: string };
 
 function analyzeNote(body: string) {
   const lines = body.split('\n');
-  const h1 = lines.find((l) => l.trim().startsWith('# '))?.trim().slice(2).trim() || 'Без названия';
+  const h1 = lines.find((l) => l.trim().startsWith('# '))?.trim().slice(2).trim() || L('Без названия', 'Untitled');
   const tags = Array.from(new Set((body.match(/(?:^|\s)#([a-zA-Z0-9а-яА-ЯёЁ_-]+)/g) || []).map((s) => s.trim().slice(1).toLowerCase())));
   const links = Array.from(new Set(Array.from(body.matchAll(/\[\[([^\]]+)\]\]/g)).map((m) => m[1].trim())));
   const openTasks = lines.filter((l) => /^[-*]\s+\[\s\]/.test(l.trim())).length;
@@ -505,7 +521,10 @@ export function buildNotes() {
   if (!notes.length) {
     notes = [{
       id: 'welcome-note',
-      body: '# Добро пожаловать в NOT42 Web\n\n#off42 #заметки\n\nХраните заметки в чистом Markdown прямо в браузере:\n- [x] Поддержка #тегов и [[ссылок]]\n- [ ] Импорт и экспорт .md файлов\n',
+      body: L(
+        '# Добро пожаловать в NOT42 Web\n\n#off42 #заметки\n\nХраните заметки в чистом Markdown прямо в браузере:\n- [x] Поддержка #тегов и [[ссылок]]\n- [ ] Импорт и экспорт .md файлов\n',
+        '# Welcome to NOT42 Web\n\n#off42 #notes\n\nKeep local-first Markdown notes right in your browser:\n- [x] #tags and [[wiki-links]]\n- [ ] Import and export plain .md files\n',
+      ),
       updatedAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
     }];
   }
@@ -514,12 +533,12 @@ export function buildNotes() {
   const save = () => { try { localStorage.setItem(STORAGE_KEY, JSON.stringify(notes)); } catch {} };
 
   const fileInput = el('input', { type: 'file', accept: '.md,.markdown,.txt', multiple: true, hidden: true });
-  const importBtn = el('button', { type: 'button', className: 'outline-button', textContent: 'Открыть .md' });
+  const importBtn = el('button', { type: 'button', className: 'outline-button', textContent: L('Открыть .md', 'Open .md') });
   importBtn.addEventListener('click', () => fileInput.click());
-  const newBtn = el('button', { type: 'button', className: 'pill-button', textContent: 'Новая заметка' });
+  const newBtn = el('button', { type: 'button', className: 'suite-btn-primary', textContent: L('Новая заметка', 'New Note') });
 
   const { body } = makeAppShell('notes', 'notes', 'NOT42', t('nav.notes'), [importBtn, newBtn, fileInput]);
-  const searchInput = el('input', { className: 'suite-input', placeholder: 'Поиск по заметкам и #тегам…' });
+  const searchInput = el('input', { className: 'suite-input', placeholder: L('Поиск по заметкам и #тегам…', 'Search notes & #tags…') });
   const listEl = el('div', { className: 'suite-pane-scroll' });
   const mainEl = el('div', { className: 'suite-pane-main' });
   body.append(
@@ -529,8 +548,8 @@ export function buildNotes() {
 
   const metaBar = el('div', { className: 'suite-row' });
   const editor = el('textarea', { className: 'suite-textarea suite-editor-tall' });
-  const dlBtn = el('button', { type: 'button', className: 'outline-button', textContent: 'Скачать .md' });
-  const delBtn = el('button', { type: 'button', className: 'text-button', textContent: 'Удалить' });
+  const dlBtn = el('button', { type: 'button', className: 'outline-button', textContent: L('Скачать .md', 'Download .md') });
+  const delBtn = el('button', { type: 'button', className: 'text-button', textContent: L('Удалить', 'Delete') });
   mainEl.append(el('div', { className: 'suite-row suite-between' }, metaBar, el('div', { className: 'suite-row' }, dlBtn, delBtn)), editor);
 
   const renderMeta = (text: string) => {
@@ -538,7 +557,7 @@ export function buildNotes() {
     metaBar.replaceChildren(
       ...m.tags.map((tg) => el('span', { className: 'suite-tag', textContent: `#${tg}` })),
       ...m.links.map((lk) => el('span', { className: 'suite-tag', textContent: `[[${lk}]]` })),
-      el('span', { className: 'suite-item-meta', textContent: `Задачи: ${m.doneTasks}/${m.openTasks + m.doneTasks}` }),
+      el('span', { className: 'suite-item-meta', textContent: `${L('Задачи', 'Tasks')}: ${m.doneTasks}/${m.openTasks + m.doneTasks}` }),
     );
   };
 
@@ -575,7 +594,7 @@ export function buildNotes() {
   });
 
   newBtn.addEventListener('click', () => {
-    const n: WebNote = { id: `note-${Date.now()}`, body: '# Новая заметка\n\n- [ ] ', updatedAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) };
+    const n: WebNote = { id: `note-${Date.now()}`, body: L('# Новая заметка\n\n- [ ] ', '# New Note\n\n- [ ] '), updatedAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) };
     notes.unshift(n);
     selectedId = n.id;
     save();
