@@ -1227,12 +1227,12 @@
   "prov.r.sigAlg": "不支援的簽章演算法 {alg}",
   "prov.r.hashAlg": "不支援的雜湊演算法 {alg}",
   "prov.r.binding": "此讀取器不檢查內容繫結 {name}",
-  "nav.mail": "Mail",
-  "nav.com": "Messenger & Calls",
-  "nav.calendar": "Calendar",
-  "nav.notes": "Notes",
-  "landing.mail": "Open, read, search and compose RFC 5322 .eml emails locally in your browser.",
-  "landing.com": "Instant browser voice and video calls with acoustic stage, screen sharing and rooms on com.off42.cc.",
-  "landing.calendar": "Manage schedules, import and export .ics calendars, and attach 1-click COM42 call links.",
-  "landing.notes": "Local-first Markdown notes with #tags, [[wiki-links]], checklists and instant search."
+  "nav.mail": "郵件",
+  "nav.com": "通話與聊天",
+  "nav.calendar": "行事曆",
+  "nav.notes": "筆記",
+  "landing.mail": "在瀏覽器中本機開啟、閱讀、搜尋與撰寫 RFC 5322 .eml 郵件。",
+  "landing.com": "透過 com.off42.cc 在瀏覽器中即時發起語音與視訊通話，支援螢幕分享與多人房間。",
+  "landing.calendar": "管理行程、匯入匯出 .ics 行事曆，並一鍵附加 COM42 通話連結。",
+  "landing.notes": "支援 #標籤、[[雙向連結]]、待辦清單與即時搜尋的本機 Markdown 筆記。"
 }

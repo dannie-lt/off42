@@ -1227,12 +1227,12 @@
   "prov.r.sigAlg": "Nem támogatott aláírási algoritmus: {alg}",
   "prov.r.hashAlg": "Nem támogatott hash-algoritmus: {alg}",
   "prov.r.binding": "Ez az olvasó nem ellenőrzi a(z) {name} tartalomkötést",
-  "nav.mail": "Mail",
-  "nav.com": "Messenger & Calls",
-  "nav.calendar": "Calendar",
-  "nav.notes": "Notes",
-  "landing.mail": "Open, read, search and compose RFC 5322 .eml emails locally in your browser.",
-  "landing.com": "Instant browser voice and video calls with acoustic stage, screen sharing and rooms on com.off42.cc.",
-  "landing.calendar": "Manage schedules, import and export .ics calendars, and attach 1-click COM42 call links.",
-  "landing.notes": "Local-first Markdown notes with #tags, [[wiki-links]], checklists and instant search."
+  "nav.mail": "Levelezés",
+  "nav.com": "Hívások és csevegés",
+  "nav.calendar": "Naptár",
+  "nav.notes": "Jegyzetek",
+  "landing.mail": "Nyisson meg, olvasson, keressen és írjon .eml leveleket helyben, a böngészőjében.",
+  "landing.com": "Azonnali hang- és videohívások a böngészőben képernyőmegosztással és szobákkal a com.off42.cc címen.",
+  "landing.calendar": "Kezelje időpontjait, importáljon/exportáljon .ics naptárakat, és csatoljon COM42 híváslinkeket.",
+  "landing.notes": "Helyi Markdown-jegyzetek #címkékkel, [[wiki-hivatkozásokkal]], teendőlistákkal és azonnali kereséssel."
 }

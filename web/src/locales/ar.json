@@ -1227,12 +1227,12 @@
   "prov.r.sigAlg": "خوارزمية توقيع غير مدعومة {alg}",
   "prov.r.hashAlg": "خوارزمية تجزئة غير مدعومة {alg}",
   "prov.r.binding": "لا يتحقق هذا القارئ من ربط المحتوى {name}",
-  "nav.mail": "Mail",
-  "nav.com": "Messenger & Calls",
-  "nav.calendar": "Calendar",
-  "nav.notes": "Notes",
-  "landing.mail": "Open, read, search and compose RFC 5322 .eml emails locally in your browser.",
-  "landing.com": "Instant browser voice and video calls with acoustic stage, screen sharing and rooms on com.off42.cc.",
-  "landing.calendar": "Manage schedules, import and export .ics calendars, and attach 1-click COM42 call links.",
-  "landing.notes": "Local-first Markdown notes with #tags, [[wiki-links]], checklists and instant search."
+  "nav.mail": "البريد",
+  "nav.com": "المكالمات والدردشة",
+  "nav.calendar": "التقويم",
+  "nav.notes": "الملاحظات",
+  "landing.mail": "افتح واقرأ وابحث وأنشئ رسائل البريد الإلكتروني .eml محلياً في متصفحك.",
+  "landing.com": "مكالمات صوتية ومرئية فورية في المتصفح مع مشاركة الشاشة وغرف عبر com.off42.cc.",
+  "landing.calendar": "نظّم جدولك واستورد وصدّر تقويمات .ics وأضف روابط مكالمات COM42 بنقرة واحدة.",
+  "landing.notes": "ملاحظات Markdown محلية مع الوسوم # والروابط [[wiki]] وقوائم المهام والبحث الفوري."
 }

@@ -1227,12 +1227,12 @@
   "prov.r.sigAlg": "Desteklenmeyen imza algoritması {alg}",
   "prov.r.hashAlg": "Desteklenmeyen karma algoritması {alg}",
   "prov.r.binding": "{name} içerik bağlaması bu okuyucu tarafından denetlenmiyor",
-  "nav.mail": "Mail",
-  "nav.com": "Messenger & Calls",
-  "nav.calendar": "Calendar",
-  "nav.notes": "Notes",
-  "landing.mail": "Open, read, search and compose RFC 5322 .eml emails locally in your browser.",
-  "landing.com": "Instant browser voice and video calls with acoustic stage, screen sharing and rooms on com.off42.cc.",
-  "landing.calendar": "Manage schedules, import and export .ics calendars, and attach 1-click COM42 call links.",
-  "landing.notes": "Local-first Markdown notes with #tags, [[wiki-links]], checklists and instant search."
+  "nav.mail": "E-posta",
+  "nav.com": "Aramalar ve Sohbet",
+  "nav.calendar": "Takvim",
+  "nav.notes": "Notlar",
+  "landing.mail": "RFC 5322 .eml e-postalarını tarayıcınızda yerel olarak açın, okuyun, arayın ve yazın.",
+  "landing.com": "com.off42.cc üzerinde ekran paylaşımı ve odalarla tarayıcıda anında sesli ve görüntülü aramalar.",
+  "landing.calendar": "Programınızı yönetin, .ics takvimleri içe/dışa aktarın ve tek tıkla COM42 arama bağlantısı ekleyin.",
+  "landing.notes": "#etiketler, [[wiki bağlantıları]], kontrol listeleri ve anlık arama ile yerel Markdown notları."
 }

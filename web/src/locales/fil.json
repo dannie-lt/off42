@@ -1228,11 +1228,11 @@
   "prov.r.hashAlg": "Hindi suportadong hash algorithm: {alg}",
   "prov.r.binding": "Hindi sinusuri ng reader na ito ang content binding na {name}",
   "nav.mail": "Mail",
-  "nav.com": "Messenger & Calls",
-  "nav.calendar": "Calendar",
-  "nav.notes": "Notes",
-  "landing.mail": "Open, read, search and compose RFC 5322 .eml emails locally in your browser.",
-  "landing.com": "Instant browser voice and video calls with acoustic stage, screen sharing and rooms on com.off42.cc.",
-  "landing.calendar": "Manage schedules, import and export .ics calendars, and attach 1-click COM42 call links.",
-  "landing.notes": "Local-first Markdown notes with #tags, [[wiki-links]], checklists and instant search."
+  "nav.com": "Tawag at Chat",
+  "nav.calendar": "Kalendaryo",
+  "nav.notes": "Mga Tala",
+  "landing.mail": "Magbukas, magbasa, maghanap, at gumawa ng mga .eml email nang lokal sa browser.",
+  "landing.com": "Agarang voice at video call sa browser na may screen sharing at mga kwarto sa com.off42.cc.",
+  "landing.calendar": "Pamahalaan ang iskedyul, mag-import at mag-export ng .ics, at magdagdag ng link ng COM42.",
+  "landing.notes": "Mga lokal na Markdown note na may #tag, [[wiki-link]], checklist, at mabilis na paghahanap."
 }

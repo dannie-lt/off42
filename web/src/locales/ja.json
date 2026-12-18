@@ -1227,12 +1227,12 @@
   "prov.r.sigAlg": "未対応の署名アルゴリズム {alg}",
   "prov.r.hashAlg": "未対応のハッシュアルゴリズム {alg}",
   "prov.r.binding": "コンテンツバインディング {name} はこのリーダーでは確認しません",
-  "nav.mail": "Mail",
-  "nav.com": "Messenger & Calls",
-  "nav.calendar": "Calendar",
-  "nav.notes": "Notes",
-  "landing.mail": "Open, read, search and compose RFC 5322 .eml emails locally in your browser.",
-  "landing.com": "Instant browser voice and video calls with acoustic stage, screen sharing and rooms on com.off42.cc.",
-  "landing.calendar": "Manage schedules, import and export .ics calendars, and attach 1-click COM42 call links.",
-  "landing.notes": "Local-first Markdown notes with #tags, [[wiki-links]], checklists and instant search."
+  "nav.mail": "メール",
+  "nav.com": "通話・チャット",
+  "nav.calendar": "カレンダー",
+  "nav.notes": "ノート",
+  "landing.mail": "RFC 5322 形式の .eml メールをブラウザ上でローカルに閲覧・検索・作成できます。",
+  "landing.com": "com.off42.cc で画面共有やルームに対応した音声・ビデオ通話をブラウザからすぐ開始できます。",
+  "landing.calendar": "予定を管理し、.ics カレンダーの読み書きや COM42 通話リンクの追加ができます。",
+  "landing.notes": "#タグ、[[ウィキリンク]]、チェックリスト、高速検索を備えたローカル Markdown ノート。"
 }

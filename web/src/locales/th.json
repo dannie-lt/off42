@@ -1227,12 +1227,12 @@
   "prov.r.sigAlg": "ไม่รองรับอัลกอริทึมลายเซ็น {alg}",
   "prov.r.hashAlg": "ไม่รองรับอัลกอริทึมแฮช {alg}",
   "prov.r.binding": "ตัวอ่านนี้ไม่ตรวจการผูกเนื้อหา {name}",
-  "nav.mail": "Mail",
-  "nav.com": "Messenger & Calls",
-  "nav.calendar": "Calendar",
-  "nav.notes": "Notes",
-  "landing.mail": "Open, read, search and compose RFC 5322 .eml emails locally in your browser.",
-  "landing.com": "Instant browser voice and video calls with acoustic stage, screen sharing and rooms on com.off42.cc.",
-  "landing.calendar": "Manage schedules, import and export .ics calendars, and attach 1-click COM42 call links.",
-  "landing.notes": "Local-first Markdown notes with #tags, [[wiki-links]], checklists and instant search."
+  "nav.mail": "อีเมล",
+  "nav.com": "โทรและแชท",
+  "nav.calendar": "ปฏิทิน",
+  "nav.notes": "โน้ต",
+  "landing.mail": "เปิด อ่าน ค้นหา และเขียนอีเมล .eml แบบออฟไลน์ได้โดยตรงในเบราว์เซอร์",
+  "landing.com": "โทรเสียงและวิดีโอในเบราว์เซอร์ได้ทันที พร้อมแชร์หน้าจอและห้องประชุมบน com.off42.cc",
+  "landing.calendar": "จัดการตารางเวลา นำเข้า/ส่งออกปฏิทิน .ics และแนบลิงก์โทร COM42 ได้ในคลิกเดียว",
+  "landing.notes": "โน้ต Markdown บนเครื่องพร้อม #แท็ก [[ลิงก์วิกิ]] รายการตรวจสอบ และการค้นหาทันใจ"
 }

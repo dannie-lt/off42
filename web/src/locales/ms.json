@@ -1227,12 +1227,12 @@
   "prov.r.sigAlg": "Algoritma tandatangan tidak disokong: {alg}",
   "prov.r.hashAlg": "Algoritma cincang tidak disokong: {alg}",
   "prov.r.binding": "Pengikatan kandungan {name} tidak disemak oleh pembaca ini",
-  "nav.mail": "Mail",
-  "nav.com": "Messenger & Calls",
-  "nav.calendar": "Calendar",
-  "nav.notes": "Notes",
-  "landing.mail": "Open, read, search and compose RFC 5322 .eml emails locally in your browser.",
-  "landing.com": "Instant browser voice and video calls with acoustic stage, screen sharing and rooms on com.off42.cc.",
-  "landing.calendar": "Manage schedules, import and export .ics calendars, and attach 1-click COM42 call links.",
-  "landing.notes": "Local-first Markdown notes with #tags, [[wiki-links]], checklists and instant search."
+  "nav.mail": "Mel",
+  "nav.com": "Panggilan & Sembang",
+  "nav.calendar": "Kalendar",
+  "nav.notes": "Nota",
+  "landing.mail": "Buka, baca, cari dan karang e-mel .eml secara tempatan dalam pelayar anda.",
+  "landing.com": "Panggilan suara dan video segera dalam pelayar dengan perkongsian skrin di com.off42.cc.",
+  "landing.calendar": "Urus jadual, import dan eksport kalendar .ics serta lampirkan pautan panggilan COM42.",
+  "landing.notes": "Nota Markdown tempatan dengan #tag, [[pautan wiki]], senarai semak dan carian pantas."
 }

@@ -1227,12 +1227,12 @@
   "prov.r.sigAlg": "지원하지 않는 서명 알고리즘 {alg}",
   "prov.r.hashAlg": "지원하지 않는 해시 알고리즘 {alg}",
   "prov.r.binding": "이 판독기는 콘텐츠 바인딩 {name}을(를) 확인하지 않습니다",
-  "nav.mail": "Mail",
-  "nav.com": "Messenger & Calls",
-  "nav.calendar": "Calendar",
-  "nav.notes": "Notes",
-  "landing.mail": "Open, read, search and compose RFC 5322 .eml emails locally in your browser.",
-  "landing.com": "Instant browser voice and video calls with acoustic stage, screen sharing and rooms on com.off42.cc.",
-  "landing.calendar": "Manage schedules, import and export .ics calendars, and attach 1-click COM42 call links.",
-  "landing.notes": "Local-first Markdown notes with #tags, [[wiki-links]], checklists and instant search."
+  "nav.mail": "메일",
+  "nav.com": "통화 및 채팅",
+  "nav.calendar": "캘린더",
+  "nav.notes": "노트",
+  "landing.mail": "브라우저에서 로컬로 RFC 5322 .eml 이메일을 열고 읽고 검색하고 작성하세요.",
+  "landing.com": "com.off42.cc에서 화면 공유와 회의실을 지원하는 브라우저 음성·영상 통화를 바로 시작하세요.",
+  "landing.calendar": "일정을 관리하고 .ics 캘린더를 가져오기/내보내기 하며 COM42 통화 링크를 추가하세요.",
+  "landing.notes": "#태그, [[위키 링크]], 체크리스트 및 즉시 검색을 지원하는 로컬 Markdown 노트."
 }

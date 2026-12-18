@@ -1227,12 +1227,12 @@
   "prov.r.sigAlg": "Thuật toán chữ ký không được hỗ trợ: {alg}",
   "prov.r.hashAlg": "Thuật toán băm không được hỗ trợ: {alg}",
   "prov.r.binding": "Trình đọc này không kiểm tra liên kết nội dung {name}",
-  "nav.mail": "Mail",
-  "nav.com": "Messenger & Calls",
-  "nav.calendar": "Calendar",
-  "nav.notes": "Notes",
-  "landing.mail": "Open, read, search and compose RFC 5322 .eml emails locally in your browser.",
-  "landing.com": "Instant browser voice and video calls with acoustic stage, screen sharing and rooms on com.off42.cc.",
-  "landing.calendar": "Manage schedules, import and export .ics calendars, and attach 1-click COM42 call links.",
-  "landing.notes": "Local-first Markdown notes with #tags, [[wiki-links]], checklists and instant search."
+  "nav.mail": "Thư điện tử",
+  "nav.com": "Gọi & Nhắn tin",
+  "nav.calendar": "Lịch",
+  "nav.notes": "Ghi chú",
+  "landing.mail": "Mở, đọc, tìm kiếm và soạn email .eml cục bộ ngay trong trình duyệt của bạn.",
+  "landing.com": "Gọi thoại và video tức thì trên trình duyệt với chia sẻ màn hình và phòng họp tại com.off42.cc.",
+  "landing.calendar": "Quản lý lịch trình, nhập/xuất tệp lịch .ics và đính kèm liên kết cuộc gọi COM42.",
+  "landing.notes": "Ghi chú Markdown cục bộ với #thẻ, [[liên kết wiki]], danh sách việc cần làm và tìm kiếm nhanh."
 }
