@@ -77,6 +77,9 @@ OFF42 has exactly two design systems. Every interface belongs to one of them.
     wells (theme colours + Other…). PDF42 has a Markups list (⌃⌥⌘M) with numbered margin markers and Sign Here
     places a signature into the chosen field. DOC42 margin comment cards narrow, then collapse to initials markers.
     SCN42 is always dark with the page strip on the right. EML42 shows attachments right under the body.
+  - EML42 HTML mail blocks remote content by default on the Mac as on iPhone/iPad (2026-12-20): a strip above the
+    body ("Remote content is hidden to protect your privacy.", `eyeOff`, secondary text, rounded rectangle radius 10)
+    with a small Load Remote Content button that allows it for that message only.
   - The toolbar mode switch's accessibility/customization label is the key "Work Mode" (the key "Mode" is the
     statistics term in XLS42).
 
@@ -232,6 +235,22 @@ paints them.
 - Dark mode follows the system app mode (`theme.rs`): chrome, menu bar (drawn through `WM_UAHDRAWMENU*`), strip and
   panels turn dark; pages, slides and the DOC42 editor stay white.
 
+**Windows pane host (`win42::pane`, added 2026-12-20).** EML42, CAL42, NOT42 and COM42 run on Windows through
+`win42::pane::run(Box<dyn pane42::PaneApp>)`. The window (class `OFF42.<APP>.Pane`) keeps win42's 40 px title row
+with the app icon and a menu bar built from `Screen::menus`; the host adds View ▸ Appearance (System, Light, Dark,
+saved in `%LOCALAPPDATA%\off42\Preferences\appearance.json`) and View ▸ Language (applies on restart, as in the
+other apps) and Help ▸ About. Menu shortcuts come from `MenuItem::shortcut`; plain keys and Ctrl+A/C/V/X/Y/Z stay
+with a focused text field. Below the title row the host draws the cross-platform kit from `pane_layout.rs`
+(portable, unit-tested): 48 px top bar (app icon, title and subtitle, navigation, search capsule, segmented control
+with 8/6 px radii, actions, busy text), the optional tool strip, sidebar (tinted) / list / detail separated by 1 px
+lines, each a scrolling child window with pinned footer blocks and an overlay scroll thumb, the status text at the
+bottom right and the shared snackbar at the bottom left. Text fields, editors, search, choices and form checkboxes
+are native EDIT/COMBOBOX/BUTTON controls drawn borderless inside kit outlines; they are created once per id and
+keep caret and selection across renders. Dialogs (the app's and the host's confirmations) are owned rounded popups;
+Escape sends `<id>:cancel`, Enter the primary button. KIT accents for the four apps equal `pane42::accent`.
+A chat bubble with a non-empty `id` is a button: clicking it sends `Event::Click(id)` (COM42 opens the message's
+actions — Reply, reactions, Copy, Delete own, Report…, Block… — in a dialog); system lines have no id and are inert.
+
 ## Web editing (`web/`, `crates/edit42`)
 
 The document and spreadsheet editors follow the approved mockups. Their toolbars and the web assistant use the same
@@ -306,10 +325,21 @@ Apps compose these pieces; they do not style their own controls.
     bold label; a soft row background at radius 8 is allowed in side lists.
   - Each app's accent, soft and on-text: DOC #1659D6/#D6E3FB/#0B2F6B, XLS #0E8A4A/#CDEBD9/#073D21, PPT
     #E5671A/#FBDDC9/#5C2606, PDF #D81E35/#F8D3D8/#5E0A15, IMG #6A2BD9/#E2D5F8/#2C0F66, SCN #0F7C86/#CBE9EC/#053A3F,
-    LBL #E2522C/#F9D8CE/#5A1C0B. Inside an app the selected states use its accent, not system blue (the spreadsheet
+    LBL #E2522C/#F9D8CE/#5A1C0B; web EML, COM, CAL and NOT below ("Communication apps"). Inside an app the selected states use its accent, not system blue (the spreadsheet
     cell selection on the web still uses `--select`).
   - Native window frames stay native (Windows title bar, Linux client-side header); only the content follows the kit.
 
+- **Communication apps (web) — added 2026-12-20** (`apps/comm.ts`, `mail.ts`, `calls.ts`, `calendar.ts`, `notes.ts`,
+  `contacts.ts`; style.css section "Communication apps"), after the desktop boards WebEml and WebNot: no start screen;
+  a 56 px bar (logo button opening the drawer, product code in the accent, title, search capsule, actions, settings),
+  a 256 px side column on `--chrome` (primary pill, navigation list without indicator pill — current row on the soft
+  container at radius 8 —, section lists, a note) with the storage note at its foot, and the content. Lists use
+  `comm-row` rows (avatar, title, time, one line), sheets use `formSheet` (`sheet-form`, `sheet-row`, pill primary,
+  text-button secondary), filters are `chips`, view switches `kit-segmented`, NOT42's tools the standard tool strip.
+  Accents (icon darker end) EML `#1D4ED8`/`#D8E1FB`/`#0B2266`, COM `#4338CA`/`#DDDBF7`/`#1E1760`, CAL
+  `#E11D48`/`#FAD2DB`/`#5F0A1D`, NOT `#D97706`/`#FBE3C2`/`#5A3002`; NOT42 card tints are tokens on `.app-not`
+  (`--tint-*`, dark variants); calendar colours come from the calendar (`--cal`). Below 900 px the side column stacks
+  above the content. COM42 is the only page allowed to connect to other origins (README, "Website distribution").
 - **Code layout**: `shell/util.ts` (names, MIME, downloads), `shell/ui.ts` (snackbar, buttons, dialogs, menus, menu
   bar), `shell/app.ts` (app list, routing, top bar, recent files, home screen, editor frame, zoom, edit sessions),
   `shell/kit.ts` (controls below), `apps/<app>.ts` (one module per app), `shared/marks.ts` (signatures and stamps).
@@ -461,6 +491,33 @@ seven apps from the `App` contract; app models are unchanged.
   egui modals; file choice uses an in-window file browser.
 - `egui42::testing` (feature `kittest`) drives these states headlessly and asserts the named regions; CI renders them
   to PNG (`linux-ui-shots` artifact).
+- **Pane host** (`egui42::pane`, added 2026-12-20) draws the communication apps EML42, CAL42, NOT42 and COM42 from
+  their `pane42::Screen` with the same theme, fonts, icons, menus and snackbar: a 48 pt top bar on the chrome colour
+  (the app icon, which opens a switcher that starts the other OFF42 apps as sibling executables; title and subtitle;
+  navigation buttons; the search capsule; the segmented switch, 8 outside / 6 inside; actions; a busy spinner with its
+  tooltip; the close button under client-side decorations), the egui menu bar (the app's menus with their shortcuts,
+  plus View ▸ Appearance and Language and Help ▸ About), the optional tool strip (groups and 30×28 tools as in the
+  editors), then flat columns separated by 1 px lines — the sidebar on the start window's chrome tint, the list and
+  the detail on the background — each scrolling on its own with its footer pinned at the bottom (a conversation that
+  ends its column stays at the latest message). Blocks follow the kit: capsule primary/secondary buttons, chips 8,
+  underline tabs, list rows with avatars, swatches, checkboxes, marks and trailing time on a soft row at radius 8, file
+  cards 12 with a 1 px border, forms with a 110 pt label column (labels above in narrow columns), chat bubbles 16 with
+  a 4 pt corner (own messages on the soft container), Markdown-like rich text with task boxes, the CAL42 day/week grid
+  (52 pt hours, today tinted, events on a soft mix of their colour with a 3 pt bar, the now line in the accent), month
+  cells with chips and "+N", the mini month and NOT42's dotted wall (cards 12 with shadow, tinted groups, dashed
+  connections, pan and Ctrl+wheel zoom). Dialogs and confirmations are egui modals (radius 12, Escape cancels); toasts
+  and notifications use the one snackbar; the status line is the chip at the bottom right, above a detail footer.
+  `egui42::testing::{pane_harness, pane_shot}` drive pane apps headlessly; links, files and choosers stay inside the
+  harness (`PaneHost::opened`, `answer_pick`, `answer_confirm`).
+  Chat bubbles with an id are click targets (accessibility role Button, labelled with the text) that send
+  `Event::Click(id)`; their text is not selectable, so Copy is in the message's actions.
+- **COM42 safety on Windows and Linux (2026-12-20).** The terms-of-use sheet (summary points, Read the Terms of Use,
+  Cancel / I Agree) comes before the first message, file, meeting, join or call, also for guests; Settings shows the
+  accepted version, Blocked People (select a row → Unblock confirmation) and the report address. Block… and Report…
+  are in a message's actions, in the person header of a direct chat and on the incoming-call dialog; Report opens a
+  form (reason choice, details, Also block this person, the note on what the email contains) whose primary button is
+  Continue in Mail — it opens a prefilled `mailto:` and nothing is sent by the app. Removing people from a call is
+  only on the browser call page (the room dialog says so to the host).
 
 ## Window layout (macOS)
 
@@ -1862,6 +1919,34 @@ iPhone and iPad follow the Apple design system with macOS. Android and the brows
     centred, Undo/Redo and the screen's own items at the right; when the tools do not fit (portrait, Split View) they
     move to a centred format bar under it. The inspector is 320 pt, the status bar 32 pt on the bar material. Every
     editor takes its product's accent (SCN42 teal, not PDF red). Settings is an inset-grouped form.
+  - **COM42 blocking, reporting and removing people — added 2026-12-20 (Mac and iPhone/iPad, local, not released).**
+    Same model on both (`Sources/COM42/ComSafety.swift`, `ios/OFF42/Views/Suite/ComSafety.swift`): Block, Report… and
+    (host, in a call) Remove from Call are menu items wherever a person appears — the message context menu, the direct
+    chat's More menu, a contact row's context menu and the call's Participants list (Mac: a "person.2" button over
+    the expanded call opens a popover; iPhone/iPad: the participants sheet, swipe or long-press). Icons from the Apple
+    set: Block/Unblock `xCircle`, Report `warn`, hidden message `eyeOff`, Remove from Call `close`. Block and Remove
+    from Call always confirm in a system alert with a destructive button; Unblock does not. A blocked person's
+    message is a one-line placeholder ("Message from a blocked person", `eyeOff`, secondary text) with a Show button
+    that reveals that one message; previews skip it. Report is a sheet: six reasons as a single-choice list, an
+    optional details field, "Also block this person" (hidden when already blocked), a note naming info@dnn.cc, and
+    Cancel / Continue in Mail — it opens a prefilled email the user sends; nothing is sent automatically. Settings
+    lists Blocked People with Unblock per row and an empty-state line. Blocked contacts lose their presence dot and
+    Call action; Add Contact shows "Blocked" and disables Add. Mac sheets/popovers are AppKit-styled; iPhone/iPad use
+    a Form sheet, `.contextMenu` and `.alert`.
+  - **COM42 terms of use — added 2026-12-20 (Mac and iPhone/iPad, local, not released).** Same model on both
+    (`Sources/COM42/ComTerms.swift`, `ios/OFF42/Views/Suite/ComTerms.swift`; the page is off42-site `/<lang>/terms/`).
+    Before the first message, file (voice messages too), reaction, new room or meeting link, scheduled call, quick reply
+    to a ring, and before starting, joining by link or answering a call — for guests too — a sheet asks for the terms;
+    the Saved Messages room is exempt. Sheet: title "COM42 Terms of Use", one intro line (or "have changed" when an
+    older version was accepted), five short points (13+, what is not allowed, the user's responsibility, Report… or
+    info@dnn.cc with the 24-hour working-day target, blocking and host removal), "Read the Terms of Use" (link to the
+    site in the app's language), Cancel and "I Agree". Mac: a 460 pt AppKit-styled sheet with bullet points, Cancel /
+    I Agree (default) at the bottom right. iPhone/iPad: a large navigation sheet, Cancel in the toolbar, the points on a
+    `Theme.fill` card with accent dots, the full-width primary card button "I Agree"; swipe-to-dismiss is off. Cancel
+    sends and creates nothing and keeps the draft in the composer; I Agree closes the sheet and then runs the waiting
+    action once. The sheet waits until any other sheet has closed (join-by-link, new meeting, share-to-chat). Settings
+    has a "Terms of Use" section with "Version of <effective date>, accepted on <date>" (or "Not accepted yet…") and the
+    link. The acceptance (version + date) is `terms.json` in COM42's data folder; a new `ComTerms.version` asks again.
 
 - **Cross-platform system on Android — approved 2026-12-20; kit moved to it the same day (local, not released).**
   In code: `ui/theme/KitColors.kt` and `Theme.kt` (tokens and app tones), `ui/Kit.kt` (`KitToolGroup`, `KitTool` 40×36,
@@ -1871,8 +1956,17 @@ iPhone and iPad follow the Apple design system with macOS. Android and the brows
   device; `KitActionBar`, accent icon and bold label, tags `home-nav-*`); the drawer keeps storages, the apps, Settings
   and About, and on wide screens it stays open in place of the bottom bar. The Create row starts with the Blank tile
   in the app's soft colour with its mark and a "+" badge, then the templates' previews (radius 8). IMG42 opens videos
-  in its player (`ui/VideoScreen.kt`): picture on black, a transport row (±10 s, play/pause, speed) and underline tabs
-  Trim / Clips / Export; trimming and joining are written by `VideoEdit.kt` without re-encoding. Generator `design/android/gen.py`, previews `design/android/*.png`. Sketches: the canvas "OFF42 для Android — дизайн-система и эскизы" (13 phone screens and a tablet
+  in its player (`ui/VideoScreen.kt`): the picture on black in its own aspect, titles and subtitles drawn over it by the
+  same painter that draws them into a saved video (`VideoOverlay.kt`; sizes are shares of the picture's shorter side,
+  titles bold with an outline in the opposite tone, subtitles white on a 67 % black plate at radius 0.2 × letter size),
+  a transport row (±10 s, play/pause, speed, subtitles on/off in the accent when shown) and four short underline tabs
+  Trim / Clips / Text / Export. Text has a segmented Titles | Subtitles switch: titles are rows (radius 12, the
+  chosen one on the soft container) opening a text field, Start/End here chips, Position, Size and Colour choices
+  (white, near-black, yellow and the IMG, PDF and DOC accents); subtitles show the file, a Show switch, the shift with
+  ±0.1/±0.5 s chips and the cues (tap: go to it and edit its text). Export offers Keep sound and, with subtitles, a
+  separate SRT file / burn into the picture / leave out. Without titles or burned-in subtitles `VideoEdit.kt` copies
+  the clips without re-encoding; with them `VideoRender.kt` re-encodes the picture (exact cuts, sound copied) with
+  progress and Cancel. Generator `design/android/gen.py`, previews `design/android/*.png`. Sketches: the canvas "OFF42 для Android — дизайн-система и эскизы" (13 phone screens and a tablet
   DOC42). Not modelled on the iPhone or Mac screens; the web kit's tokens with Material 3 structure:
   - Colours from the web kit unchanged (`--bg` #FFFFFF, `--chrome` #F6F6F7 for bars, `--field` #EEF1F5 for search,
     `--line` #E2E2E5, `--text` #1D1D1F, `--muted` #6E6E73, `--snack` #30333A; dark `--bg` #1F1F21, `--chrome`
@@ -1894,6 +1988,35 @@ iPhone and iPad follow the Apple design system with macOS. Android and the brows
     editor and the inspector.
   - Suite icon set only (stroke 1.6, 24 grid); no Apple icons. Touch targets at least 48 dp; list rows 56 dp,
     spreadsheet rows 44 dp.
+- **Communication apps on Android (EML42, COM42, CAL42, NOT42, Contacts) — added 2026-12-20, local, not released.**
+  Source set `android/app/src/comm` (`CommGate.kt` routes, one `Scaffold` with a snackbar for messages tagged
+  `comm-toast`). Same kit as the editors, each screen in its app's accent (EML, COM, CAL, NOT; Contacts uses COM's):
+  - Navigation: a standalone app opens straight into its screen; EML42 and COM42 add Contacts, and the combined preview
+    adds all five plus Files, in a modal drawer opened by the app bar's menu button (`comm-menu`, items
+    `comm-nav-*`). No bottom navigation in these apps.
+  - Lists: `KitAppBar` with search and More; rows 56–72 dp with avatar/initial, bold when unread; filter chips (mail
+    All/Unread/Flagged, note tags) below the bar. A `KitFab` for the main new item (message, meeting, event, note,
+    contact) with `KitFabClearance` under the list.
+  - Sheets (`KitSheet`, primary button below the scrolling content): account setup, mailboxes, event editor, calendars,
+    subscribe, quick add, walls, trash, contact, new/join meeting, report, terms, call participants. Choices use
+    `KitChoices` chips; switches `KitOption` rows. Destructive rows red and confirmed in a dialog.
+  - Reading mail: header block, a `KitBanner` for blocked remote content, the body in a WebView, `KitActionBar` with
+    Reply / Reply All / Forward / Archive / Delete. Compose is a full screen with the send arrow in the accent.
+  - Calendar: `KitTabs` Day / Week / Month; month cells with up to three event chips in the calendar's colour and the
+    selected day's list below; the time grid draws lanes from the engine's day layout, all-day row on top, a now line.
+  - Chats: bubbles (own messages in the accent's soft container, right; others left with the sender), reply preview,
+    reactions under the bubble, delivery marks; long press opens a sheet with reactions, Reply, Copy, Report…, Block,
+    Delete. Blocked people and a "hidden messages" count are shown as a line, not as bubbles. The chat's More menu has
+    **Room Details**: a sheet with People (role line Host · Guest · You) and, for the host, a close (Remove from Room)
+    and a red `xCircle` (Ban) on each other person and a Banned section with Unban; every action asks first in a
+    dialog whose confirm button is red (Unban in the accent). **Add by Dannie ID…** is a row of the New sheet (signed
+    in only): a field, Find, and the match as a row that opens the direct chat.
+  - Calls: dark full screen (the relay page in a WebView, its own bars hidden), title and status at the top, a row of
+    56 dp round buttons at the bottom (microphone `wave`/`xCircle`, camera `camera`/`eyeOff`, flip, participants, leave
+    in red; the suite set has no microphone icon). Incoming call: notification with Answer/Decline, and a dialog with
+    a busy reply while the app is open.
+  - Notification icon `res/drawable/ic_stat_comm.xml` (a speech bubble, monochrome); channels for mail, calls and
+    calendar alerts.
 
 - On iPhone, section, file list and editor use successive screens in both orientations. iPad uses the system split view. The width of the slide editor itself determines whether thumbnails are beside the slide (600 pt or more) or below it. Spreadsheet rows and sheet tabs provide at least 44 pt of touch height.
 - Android uses bottom navigation in compact windows and a navigation rail in wider windows. The file list and editor share a row only when the window is expanded and has enough height. At less than 600 dp of editor width the export toolbar groups formats in the **Save as** menu. Changing the window layout preserves the selected worksheet and its pending edit.
