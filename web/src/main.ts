@@ -13,10 +13,14 @@ import { setupSlideThemes, viewPresentation } from './apps/presentations';
 import { docTemplates, setupTemplates, sheetTemplates } from './apps/templates';
 import { viewSpreadsheet } from './apps/spreadsheets';
 import { buildScans } from './apps/scans';
+import { setupMail } from './apps/mail';
+import { setupCalls } from './apps/calls';
+import { setupCalendar } from './apps/calendar';
+import { setupNotes } from './apps/notes';
 import { type Progress, startEngine } from './engine';
 import { chooseLanguage, loadLanguage, t, translatePage } from './i18n';
 import { placeIcons } from './icons';
-import { type FileApp, buildFileApp, createBlank, current, fileAppFor, fileApps, openFile, pickFile, route, setupDrawer } from './shell/app';
+import { type FileApp, buildFileApp, screenDrop, createBlank, current, fileAppFor, fileApps, openFile, pickFile, route, setupDrawer } from './shell/app';
 import { applyTheme } from './shell/settings';
 import { attempt, button, setupDialog } from './shell/ui';
 import { $, MAC, bytesText, message } from './shell/util';
@@ -43,6 +47,7 @@ function setupDrop(addScans: (files: File[]) => Promise<void>) {
     depth = 0;
     overlay.hidden = true;
     if (current === 'scans') return addScans(Array.from(e.dataTransfer?.files ?? []));
+    if (screenDrop[current]) return screenDrop[current]!(Array.from(e.dataTransfer?.files ?? []));
     const dropped = e.dataTransfer?.files[0];
     if (!dropped) return;
     // Chromium hands over the dropped file's handle, so it can be saved in place like a file chosen with Open….
@@ -198,6 +203,11 @@ async function start() {
   setupDrawer();
   ['about', 'stats', 'confirm'].forEach((id) => setupDialog($<HTMLDialogElement>(id)));
   setupDrop(buildScans());
+  // Mail, calls, calendar and notes are built when first shown (shell/app.ts route).
+  setupMail();
+  setupCalls();
+  setupCalendar();
+  setupNotes();
   setupKeys();
   window.addEventListener('popstate', route);
   route();

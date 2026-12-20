@@ -35,6 +35,7 @@ export const ICON_PATHS: Record<string, string> = {
   "brush": "M18.5 3.5a2.1 2.1 0 0 1 3 3L13 15l-3-3z M10 12c-3 0-4 2-4 4s-1 3-3 3c2 2 8 2 9.5-1.5.6-1.4.5-2.5.5-2.5",
   "bulletList": "M9 6h11 M9 12h11 M9 18h11 M4 6h1 M4 12h1 M4 18h1",
   "calendar": "M4 6h16v14H4z M4 10h16 M8 3v5 M16 3v5",
+  "camera": "M5 7h2.5l1.5-2h6l1.5 2H19a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2z M12 10a3 3 0 1 0 0 6a3 3 0 1 0 0-6z",
   "character": "M6 19l6-14 6 14 M8.2 14h7.6",
   "chart": "M4 20h16 M7 16v-5 M11 16V6 M15 16v-7 M19 16v-3",
   "check": "M5 12.5l4.5 4.5L19 7.5",

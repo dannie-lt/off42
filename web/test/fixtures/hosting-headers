@@ -17,3 +17,7 @@
   ! Content-Security-Policy
   Content-Security-Policy: default-src 'self'; script-src 'self' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; connect-src 'self' https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; frame-ancestors 'self'; base-uri 'none'
   X-Robots-Tag: noindex
+# COM42 talks to its relay and to Dannie ID sign-in (web/scripts/tool-pages.mjs, networkOrigins). Only these pages.
+/app/:lang/calls/*
+  ! Content-Security-Policy
+  Content-Security-Policy: default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' https://com.off42.cc https://login.dannie.cc; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'

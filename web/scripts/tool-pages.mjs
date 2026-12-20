@@ -6,7 +6,22 @@ import { createHash } from 'node:crypto';
 import products from '../src/products.json' with { type: 'json' };
 
 export const toolNames = { documents: 'nav.documents', spreadsheets: 'nav.spreadsheets', presentations: 'nav.presentations',
-  pdf: null, images: 'nav.images', scans: 'nav.scans', lbl42: 'nav.labels' };
+  pdf: null, images: 'nav.images', scans: 'nav.scans', lbl42: 'nav.labels',
+  mail: 'nav.mail', calls: 'nav.calls', calendar: 'nav.calendar', notes: 'nav.notes' };
+/** The only origins a page may connect to besides its own, by app: COM42 reaches its relay and the Dannie ID sign-in
+ * service (com42-core: links::DEFAULT_BASE_URL and account::ISSUER). Every other page keeps connect-src 'self'. The
+ * hosting headers carry the same exception for /app/:lang/calls/* (test/fixtures/hosting-headers). */
+export const networkOrigins = { calls: ['https://com.off42.cc', 'https://login.dannie.cc'] };
+/** The page's Content-Security-Policy meta with the app's network origins added to connect-src. */
+export function pagePolicy(html, id) {
+  const origins = networkOrigins[id];
+  if (!origins) return html;
+  const policy = /(<meta http-equiv="Content-Security-Policy" content=")([^"]+)(")/;
+  if (!policy.test(html)) throw new Error('the page has no Content-Security-Policy meta');
+  return html.replace(policy, (_, start, content, end) => start + content.split(';').map(d => d.trim())
+    .map(d => d.startsWith('connect-src ') ? [d, ...origins].join(' ') : d).join('; ') + end)
+    .replace('<html ', '<html data-network="com42" ');
+}
 /** Former tool paths: the same page under the old name, with the new page as canonical URL (old links keep working). */
 export const toolAliases = { labels: 'lbl42', signatures: 'pdf' };
 export const toolPath = (lang, tool) => '/app/' + lang + '/' + tool + '/';
@@ -36,9 +51,9 @@ export function buildToolPages(dir) {
       const head = '<title>'+title+'</title>\n<meta name="description" content="'+description+'">\n<link rel="canonical" href="'+canonical+'">\n'+alternates
         + `<link rel="manifest" href="${path}manifest.webmanifest"><link rel="apple-touch-icon" href="${icons[0].src}">`;
       const entry = '<main id="tool-entry"><h1>'+escape(name(id))+'</h1><p>'+description+'</p><nav aria-label="'+escape(strings['bar.menu'])+'">'+nav+'</nav></main>';
-      const html = template.replace('<html lang="en">','<html lang="'+lang+'" dir="'+(lang==='ar'?'rtl':'ltr')+'">')
+      const html = pagePolicy(template.replace('<html lang="en">','<html lang="'+lang+'" dir="'+(lang==='ar'?'rtl':'ltr')+'">')
         .replaceAll('href="/en/','href="/'+lang+'/')
-        .replace(/<title>[^<]*<\/title>/,head).replace('<body>','<body>'+entry);
+        .replace(/<title>[^<]*<\/title>/,head).replace('<body>','<body>'+entry), id);
       for (const path of [id, ...Object.keys(toolAliases).filter(alias => toolAliases[alias] === id)]) {
         const dest = join(dir,lang,path);
         mkdirSync(dest,{recursive:true});

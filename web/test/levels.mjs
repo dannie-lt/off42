@@ -1,7 +1,8 @@
 // The web checks in levels: quick ones first, deeper runs only where something failed.
 //
 //   unit   npm test (engine smoke, offline, text files) — always first; a failure stops here
-//   smoke  one browser step per area (shell, phone, doc, xls, ppt, pdf, image, label, scan, assistant, i18n, frame)
+//   smoke  one browser step per area (shell, phone, doc, xls, ppt, pdf, image, label, scan, assistant, i18n, frame,
+//          eml, com, cal, not)
 //   area   every step of the areas that failed (a step that fails in smoke and passes here is reported as flaky)
 //   full   the whole of test/ui.mjs; run when the area level still fails, to see how far the failure reaches
 //
@@ -26,6 +27,10 @@ const level = arg('--level') ?? 'auto';
 
 // Area of a step: the first pattern that matches its name.
 const AREAS = [
+  ['eml', /^EML42/],
+  ['com', /^COM42/],
+  ['cal', /^CAL42/],
+  ['not', /^NOT42/],
   ['assistant', /assistant|chat|spending/i],
   ['scan', /^(scans|SCN42)\b/],
   ['label', /^LBL42/],
@@ -53,6 +58,10 @@ const SMOKE = {
   assistant: 'assistant consent, local tools',
   i18n: 'browser language is the default',
   frame: 'frame: Open/Save',
+  eml: 'EML42: ',
+  com: 'COM42: ',
+  cal: 'CAL42: ',
+  not: 'NOT42: ',
 };
 const BASE = 'loading screen';
 

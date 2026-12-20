@@ -2,7 +2,7 @@
 
 The web editors are the reference of OFF42's cross-platform design system, which Windows, Linux and Android follow. The Mac and iPhone/iPad apps use a separate Apple design system. See [DESIGN.md](../DESIGN.md#two-design-systems--decided-2026-12-19).
 
-A build served at `/app/` over HTTPS or localhost offers seven separate Chrome installations. For example, open `/app/en/scans/`, choose **Install SCN42** in Chrome and open SCN42 from the installed apps. DOC42, XLS42, PPT42, IMG42, PDF42 and LBL42 each have their own icon and launch directly into their editor. The installed app uses the language of its installation page. After the service worker has downloaded the editor, it can reopen offline. Optional fonts are cached when used.
+A build served at `/app/` over HTTPS or localhost offers eleven separate Chrome installations. For example, open `/app/en/scans/`, choose **Install SCN42** in Chrome and open SCN42 from the installed apps. DOC42, XLS42, PPT42, IMG42, PDF42, LBL42, EML42, COM42, CAL42 and NOT42 each have their own icon and launch directly into their app. The installed app uses the language of its installation page. After the service worker has downloaded the editor, it can reopen offline. Optional fonts are cached when used.
 
 SCN42 accepts pages from images and unencrypted PDFs. **Add files** opens the file picker. On a supported phone, **Take a photo** offers the device camera. Move or remove pages in the list, then choose **Save PDF** to download the current order. Pages stay in the tab until saved; direct access to a desktop scanner and OCR are available in the native scanner where supported.
 
@@ -10,9 +10,9 @@ OFF42 opens and saves files in the browser with its Rust cores compiled to WebAs
 
 ## What it does
 
-Each tool has a localized entry page at `/app/<language>/<tool>/`. The tool names are `documents`, `spreadsheets`, `presentations`, `pdf`, `images`, `scans` and `lbl42`. The former `labels` and `signatures` paths open LBL42 and PDF. Older bookmarks such as `/app/#signatures` also open the corresponding editor. Each page includes the tool description, canonical URL, language alternates and navigation in its initial HTML. The drawer switches tools while preserving open files in the tab.
+Each tool has a localized entry page at `/app/<language>/<tool>/`. The tool names are `documents`, `spreadsheets`, `presentations`, `pdf`, `images`, `scans`, `lbl42`, `mail`, `calls`, `calendar` and `notes`. The former `labels` and `signatures` paths open LBL42 and PDF. Older bookmarks such as `/app/#signatures` also open the corresponding editor. Each page includes the tool description, canonical URL, language alternates and navigation in its initial HTML. The drawer switches tools while preserving open files in the tab.
 
-- **Top bar** (start screens): ☰ opens a slide-in drawer with all seven apps, a link to the site's download
+- **Top bar** (start screens): ☰ opens a slide-in drawer with all eleven apps, a link to the site's download
   page, About/Privacy links and the engine version (scrim, Esc, focus kept inside); the wordmark; Help opens About.
 - **Start screen**, the same in every app: a left column with the app icon, name and one line about it, *New …*
   (primary; also File ▸ New in the editor; a new file is called "Untitled document.docx" and so on until renamed) and
@@ -81,6 +81,52 @@ browser for Word-like files and for Markdown/HTML. The assistant's round button 
 | PNG, JPEG, BMP, WebP, GIF (first frame) | The image on a canvas with zoom (fit, steps, Ctrl/⌘+wheel, pinch, double-click), panning (Hand tool, Space-drag, middle button) and a checkerboard behind transparency. Tools: crop frame with handles, aspect presets (free, original, 1:1, 4:3, 3:2, 16:9) and numeric X/Y/W/H; resize dialog (pixels or percent, keep proportions, Lanczos/bicubic/bilinear/nearest); Adjust colour inspector (brightness, contrast, saturation, exposure, gamma, temperature, shadows, highlights, sharpness) with a live preview, Reset and Apply; pen, highlighter, line, arrow, rectangle, ellipse, text and eraser with colour and width; signature or stamp from the shared marks dialog, placed with a movable, resizable, rotatable frame; rotate and flip. Every operation is one Undo step (the history keeps 4–64 steps depending on image size, about 640 MB). Image ▸ Add images… or dropping files opens several pictures in a filmstrip, each with its own history (← / → switch) | PNG, JPEG with a quality choice, BMP, lossless WebP, GIF; Download writes the current picture in its own format |
 
 The magnifying glass in each editor finds commands from its current menus. Type part of a command or its menu name, then press Enter. Arrow keys move through the matches and Escape returns to the editor. The shortcut is Alt+Q on Windows and Linux, and Shift+Command+K on Mac.
+
+### Mail, calls, calendar and notes (added 2026-12-20)
+
+EML42, COM42, CAL42 and NOT42 have no files to open like the editors; each opens straight into its window (bar with
+the app logo, code, title and search; a side column with the primary action, navigation and where the data is kept;
+the content). Their data is kept in this browser's IndexedDB (`off42-comm`); if the browser refuses storage, the side
+column says that it is lost when the tab closes. Their logic is the shared core through the engine worker: `mail*`
+(MIME parse, search, reply/forward, .eml build, mbox), `cal*` (calendars, RRULE, layout, ICS, Undo), `notes*` (walls,
+Markdown, tasks, archives), `contacts*` (vCard/CSV, merge) and `calls*` (Dannie ID, relay requests, safety).
+
+- **EML42** opens `.eml` files and `.mbox` mailboxes (Open, or drop them on the window) into Inbox; Flagged, Drafts,
+  Trash and Contacts. Reading shows plain text, or HTML in a sandboxed frame with its own policy (`default-src 'none'`)
+  after scripts, forms, frames and every remote picture, style and font are removed ("Remote content is hidden to
+  protect your privacy."); `cid:` pictures inside the message are shown. Attachments save or open in the matching
+  OFF42 app. Reply, Reply all and Forward come from the core; a message is written in a sheet with address
+  suggestions from Contacts and attachments, then **downloaded as .eml** (kept in Drafts) or handed to the email app as
+  a `mailto:` link (text only; the files must be attached there). Search covers headers and text. A folder exports as
+  `.mbox`, a message as `.eml`.
+- **CAL42**: day, week and month, a month in the side column, calendars (Work, Meetings, Personal, Family by default;
+  add, rename, recolour, hide, delete), events with all-day, repeat (daily/weekly/monthly/yearly; other rules from
+  imported files are kept), an alert and "this event only / all events" for a repeating event. Drag an event to move
+  it (15-minute steps). Quick add reads phrases like "Lunch tomorrow at 1pm". Undo/Redo (⌘/Ctrl+Z, ⇧⌘Z/Ctrl+Y), search,
+  `.ics` import (also by drop) and export of one calendar or all. Reminders appear while the page is open — as system
+  notifications after **Allow reminders**, otherwise in the page.
+- **NOT42**: walls of cards (notes, checklists, links, files), groups, connections, arrange and zoom; drag and resize
+  cards; a list view, tags and search; the open note as Markdown with its tasks, colour, pin, links back to it and
+  move to another wall; trash with restore. Imports Markdown, text, Evernote `.enex` and NOT42 `.zip`; exports a note
+  as Markdown, text or HTML and a wall or everything as a `.zip` archive the Mac and desktop apps open.
+- **Contacts** (in EML42 and COM42): add, edit, delete, import vCard or CSV, export vCard 4.0 or Google CSV, merge
+  duplicates. Contacts are never uploaded.
+- **COM42**: sign in with Dannie ID (`login.dannie.cc`, OpenID Connect authorization code with PKCE; the page never
+  shows a password field). Chats (rooms by name or invitation link, direct chats with people from a room or Contacts,
+  **Add by Dannie ID…** for an exact `DN-` ID, local **Saved Messages** that never go to the relay),
+  messages and files up to 8 MiB through the COM42 relay, read receipts, reply, delete own messages, presence, export
+  and import of a chat (JSON, HTML, text) and a scheduled call as `.ics`. A voice or video call opens the relay's call
+  page in a new tab (in a direct chat the other person is rung); an incoming call shows Answer / Decline. Before the
+  first message, file, call or room the COM42 Terms of Use (version 2026-12-20) must be accepted. **Report…** opens the
+  email app with a report to info@dnn.cc (reason, details, "Also block"); blocked people's messages are hidden and
+  their calls declined; **Blocked people** lists them with Unblock. The account menu has **Account & contacts** and
+  **Delete account…** (both on login.dannie.cc) and Sign out; sign-in registers the name in the relay's directory
+  and sign-out removes it. Without Dannie ID, **Join by link as a guest** takes part in that one room under a name.
+  Every relay request carries `Authorization: Bearer` with the access token, or for a guest the room's token (12 h, one
+  room, renewed before expiry; a refused credential is renewed and the request repeated once). The call page gets the
+  room token and the room's host key in its URL fragment (`#hk=…&rt=…`), never the access token. **Room details…**
+  lists members; the host (the creator, whose random host key stays in this browser and is never exported) can
+  **Remove…**, **Ban…** and **Unban** with confirmation. A banned member sees a note and can no longer write.
 
 ### Editing
 
@@ -182,6 +228,17 @@ If the engine cannot load, choose *Reload* to retry with the file already select
 
 ### Limitations
 
+- Mail has no mail server connection (no IMAP, POP or SMTP; a web page cannot open those connections): messages come
+  from files and go out as `.eml` downloads or through the email app (`mailto:` carries no attachments). Remote
+  content in messages is never loaded. S/MIME, PGP and threads are not shown.
+- Calendar has no subscriptions by URL: under the page's policy (`connect-src 'self'`) it cannot fetch other sites, so
+  a feed is downloaded and imported as `.ics`. Reminders work only while the page is open. Time zones follow the browser.
+- Notes and Calendar keep no history between sessions besides their content; NOT42 has no Undo for card edits.
+- COM42 on the web: calls run on the relay's call page in a new tab, not inside OFF42. Finding a person needs their exact
+  Dannie ID (no search by name, email or phone). Reactions, editing sent messages and the waiting room are not in the
+  web app. The relay gives only the time of day of a message: one received later is dated when it arrives. New messages arrive by polling every 4 s while the
+  page is visible; there are no push notifications when it is closed. Sign-in needs the redirect address
+  `https://off42.cc/app/en/calls/` registered for the `off42` client and the site's per-page CSP (below).
 - Presentations: no transitions, animations, media, comments, object groups, chart editing, slide masters, outline or sorter views, copy/paste of objects, Find/Replace or notes pages. Rows and columns of tables imported from a file cannot be added or deleted (their cells can be edited); text boxes whose formatting the file cannot keep after an edit open read-only. *Download as ▸ PDF* is laid out by the engine, one page per visible slide; only when the engine cannot write it does the download fall back to one JPEG picture per slide drawn by the browser. Slide PDFs are not given the font library's or the Noto script fonts the way documents are. Older XLS workbooks open for viewing.
 - PDF: certificate signing reads a .p12/.pfx file in the browser (RSA or ECDSA keys) and writes an `adbe.pkcs7.detached`
   signature without a trusted timestamp or long-term validation data; smart cards, the operating system's certificate
@@ -239,7 +296,9 @@ translated in the catalogs (keys `sig.form.<n>`, `sig.pen.<n>`, `ink.<name>`).
 ## Layout
 
 - `rust/crates/off42-wasm` — the bytes-in/bytes-out API (plain Rust, tested natively with `cargo test`) and its
-  wasm-bindgen exports (`src/bindings.rs`, compiled only for `wasm32`).
+  wasm-bindgen exports (`src/bindings.rs`, compiled only for `wasm32`). The mail, calendar, notes, contacts and
+  calls exports (`mail*`, `cal*`, `notes*`, `contacts*`, `calls*`) are documented in
+  [rust/crates/off42-wasm/README.md](../rust/crates/off42-wasm/README.md).
 - `web/src` — the page (`index.html`, `src/main.ts`, `src/style.css`, SVG line icons and app logos in
   `src/icons.ts`; system fonts only, no font downloads), the engine
   worker (`src/engine.worker.ts`) and its async wrapper (`src/engine.ts`: every export becomes
@@ -258,6 +317,18 @@ translated in the catalogs (keys `sig.form.<n>`, `sig.pen.<n>`, `ink.<name>`).
   (format list, loss lines, Markdown → Word becoming the open file, cp1251 Markdown → Word), HTML underline, a Python
   file with BOM/CRLF edited by keys, Go to Line, Wrap Lines, find and Replace all in a `.txt`); standalone:
   `node test/text-files-ui.mjs`.
+- `web/test/comm-ui.mjs` — run from `ui.mjs` (steps `EML42:`, `CAL42:`, `NOT42:`, `COM42:`, areas `eml`, `cal`, `not`,
+  `com` in `test/levels.mjs`): mail files with remote content and scripts blocked, attachments, reply all as `.eml`,
+  search, contacts/vCard, Trash and reload; a weekly event with an alert, Undo/Redo, month, `.ics` export/import,
+  reload; notes with tasks and tags, drag, list, search, wall archive, reload, trash/restore; COM42 against a fake
+  relay and a fake Dannie ID inside Playwright (no request reaches com.off42.cc or login.dannie.cc; the relay's paths
+  come from the core's request builders): PKCE sign-in and the return to the starting language, terms gate, room,
+  directory sync, Saved Messages kept local, an expired token renewed and the request repeated, Add by Dannie ID,
+  message and file with the bearer token and the sender taken from the credential, the call page with `#hk=`/`#rt=`,
+  a guest in a second browser with a room token only (account endpoints answer 401 `account_required`), Room
+  details with Ban/Unban confirmed and the banned guest shut out, unlink on sign-out, a message from someone else, the call page, an incoming call declined,
+  Report… as a `mailto:` to info@dnn.cc with Also block, automatic decline of a blocked caller, Unblock, Account &
+  contacts (`kc_action=dncc-passport`), the mail page unable to reach the relay, Sign out.
 - `web/test/ui.mjs` — headless Chromium (Playwright) drives the built page served at `/app/` with the hosting headers in
   `test/fixtures/hosting-headers` by default (`test/serve.mjs`, so the site's Content-Security-Policy applies as on off42.cc): the
   loading screen and the worker; the start screen in every app (left column with New…/Open… and the language menu, the New and Recent tabs and which one
@@ -367,6 +438,28 @@ its Content-Security-Policy allows `'wasm-unsafe-eval'` and `blob:` images for t
 `<meta>` policy (scripts, styles, wasm and fetches from its own origin only) applies on top of it. The engine
 worker is a same-origin script, allowed by `script-src 'self'`. Editor pages revalidate on every visit and carry `no-transform` to prevent edge script injection. Content-hashed
 files under `/app/assets/` can be compressed and cached for a year.
+
+**COM42 is the one page that connects elsewhere.** `scripts/tool-pages.mjs` (`networkOrigins`) gives only
+`/app/<lang>/calls/` a meta policy with `connect-src 'self' https://com.off42.cc https://login.dannie.cc` and marks
+its `<html>` with `data-network="com42"`; every other page, `/app/` itself and the bundle keep `connect-src 'self'`.
+Because a meta policy cannot widen the site's header policy, the site's `public/_headers` needs the matching per-path
+rule (as in `test/fixtures/hosting-headers`):
+
+```
+/app/:lang/calls/*
+  ! Content-Security-Policy
+  Content-Security-Policy: default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' https://com.off42.cc https://login.dannie.cc; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'
+```
+
+All apps share one bundle and switch in place, so moving between COM42 and another app crosses the policy boundary
+with a full page load (`crossesPolicy` in `shell/app.ts`; a session flag stops a reload loop when an offline copy of
+the wrong page is served). The bundle holds no remote address: the relay and Dannie ID come from `com42-core`
+(`callsInviteLink`, `callsOidcEndpoints`). In a production build COM42 refuses to connect from any page without the
+marker and says so. `test/offline.mjs` checks all 260 pages (meta policy, marker, the hosting rule per path) and that
+the two origins equal the core's. Owner steps outside this repository: register `https://off42.cc/app/en/calls/` (and
+`http://127.0.0.1:*/app/en/calls/` for local runs if wanted) as a redirect URI and `https://off42.cc` as a Web Origin
+of the `off42` client in the `projects` realm; the relay already allows `https://off42.cc` (CORS with
+`Authorization`).
 
 ## Core crates on wasm32-unknown-unknown
 

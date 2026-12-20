@@ -27,6 +27,7 @@ import { checkImageEditor, checkImageFilmstrip, checkImagePhone, checkImageProve
 import { checkDocumentEditor } from './documents-ui.mjs';
 import { checkNumberTab, checkRulerDrag, checkRulerIndents, checkSaveInPlace, checkScanThumbnails, checkSlideToolbar, checkStatusBar, checkTemplates } from './frame-ui.mjs';
 import { fileSave, saveAsFormat, withoutFilePickers } from './frame.mjs';
+import { checkCalendar, checkCalls, checkMail, checkNotes } from './comm-ui.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const fixtures = join(root, 'test', 'fixtures');
@@ -350,7 +351,7 @@ try {
     await page.click('#documents .menu-button');
     await page.waitForSelector('#drawer[open]');
     assert.deepEqual(await drawer.locator('.drawer-app').evaluateAll(links => links.map(a => a.dataset.app)),
-      ['documents', 'spreadsheets', 'presentations', 'images', 'pdf', 'scans', 'lbl42']);
+      ['documents', 'spreadsheets', 'presentations', 'images', 'pdf', 'scans', 'lbl42', 'mail', 'calls', 'calendar', 'notes']);
     assert.equal(await page.getAttribute('#drawer .drawer-app[data-app="documents"]', 'aria-current'), 'page');
     assert.match(await page.getAttribute('#drawer-download', 'href'), /^\/en\/download\/$/);
     assert.match(await page.textContent('#drawer .engine-version'), /OFF42 engine \d+\.\d+\.\d+ · WebAssembly/);
@@ -527,11 +528,27 @@ try {
   });
 
   await step('one snackbar at the bottom start: the next message replaces the previous one', async () => {
-    await page.waitForSelector('#snackbar:has-text("Saved sample.html")');
-    assert.equal(await page.locator('#snackbar .snack-text').count(), 1);
-    assert.equal(await page.locator('.toast, .toasts').count(), 0);
-    const box = await page.locator('#snackbar').boundingBox();
-    assert.ok(box.x < 60 && box.y + box.height > 820, `bottom-left ${JSON.stringify(box)}`);
+    // Self-contained (runs alone in the shell area): two saves in a fresh tab, only the second message stays.
+    const tab = await newPage();
+    try {
+      await tab.goto(app + 'en/documents/');
+      await ready(tab);
+      const doc = driver(tab);
+      await doc.open('documents', 'snack.txt', Buffer.from('Snackbar check'));
+      await doc.opened('documents', 'snack.txt');
+      assert.equal((await doc.saveAs('documents', 'md')).name, 'snack.md');
+      await tab.waitForSelector('#snackbar:has-text("Saved snack.md")');
+      await doc.opened('documents', 'snack.md');
+      assert.equal((await doc.saveAs('documents', 'html')).name, 'snack.html');
+      await tab.waitForSelector('#snackbar:has-text("Saved snack.html")');
+      assert.equal(await tab.locator('#snackbar .snack-text').count(), 1);
+      assert.equal(await tab.locator('#snackbar:has-text("Saved snack.md")').count(), 0);
+      assert.equal(await tab.locator('.toast, .toasts').count(), 0);
+      const box = await tab.locator('#snackbar').boundingBox();
+      assert.ok(box.x < 60 && box.y + box.height > 820, `bottom-left ${JSON.stringify(box)}`);
+    } finally {
+      await tab.close();
+    }
   });
 
   await step('Search editor commands by keyboard, cancel a rename and download with the original name', async () => {
@@ -2601,6 +2618,21 @@ try {
     await phone.waitForSelector('#snackbar:not([hidden])');
     await clearOf(phone, '#snackbar', '#spreadsheets .sheet-bar');
   });
+
+  // The communication apps (test/comm-ui.mjs), each in a fresh browser context.
+  const commPage = async (check) => {
+    const p = await newPage();
+    try { await check(p, { app, ready }); } finally { await p.context().close(); }
+  };
+  await step('EML42: .eml and .mbox open, HTML read with remote content and scripts blocked, attachments, reply all as .eml, '
+    + 'search, contacts and vCard, Trash and persistence', () => commPage(checkMail));
+  await step('CAL42: week view, weekly event with an alert through the sheet, Undo/Redo, month, .ics export and import, persistence',
+    () => commPage(checkCalendar));
+  await step('NOT42: note on the wall with tasks and tags, drag, list and search, wall archive, persistence, trash and restore',
+    () => commPage(checkNotes));
+  await step('COM42: Dannie ID sign-in with PKCE, terms gate, room, messages and files through the relay, call page, '
+    + 'incoming call, report by email, block and unblock, Account & contacts, strict policy elsewhere, sign out',
+  () => checkCalls(browser, { app, origin, ready, foreign, errors }));
 
   assert.deepEqual(foreign, [], 'requests outside the app origin');
   assert.deepEqual(errors, [], 'page errors');

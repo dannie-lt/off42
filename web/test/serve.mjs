@@ -1,6 +1,7 @@
 // A static server that mimics how off42.cc serves the web app: the build is mounted at /app/ and every response
 // carries the headers that the supplied hosting configuration assigns to its path (Cloudflare semantics: all matching rules
-// apply in file order, a repeated header is joined with ", ", "! Name" removes what earlier rules added). The
+// apply in file order, a repeated header is joined with ", ", "! Name" removes what earlier rules added; `*` is a splat
+// and `:name` a placeholder for one path segment). The
 // site's Content-Security-Policy header is therefore enforced together with the policy in the page's own <meta>.
 import { createServer } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
@@ -19,7 +20,8 @@ export function parseHeaders(text) {
   for (const line of text.split('\n')) {
     if (!line.trim() || line.trim().startsWith('#')) continue;
     if (!/^\s/.test(line)) {
-      const pattern = new RegExp('^' + line.trim().replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*') + '$');
+      const pattern = new RegExp('^' + line.trim().replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*')
+        .replace(/:\w+/g, '[^/]+') + '$'); // a splat matches anything, a :placeholder one path segment
       rules.push({ pattern, lines: [] });
     } else if (line.trim().startsWith('!')) {
       rules.at(-1).lines.push({ detach: line.trim().slice(1).trim().toLowerCase() });

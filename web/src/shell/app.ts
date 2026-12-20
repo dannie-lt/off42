@@ -27,14 +27,40 @@ export const APPS: { id: AppId; logo: string; name: () => string }[] = [
   { id: 'pdf', logo: 'pdf', name: () => 'PDF' },
   { id: 'scans', logo: 'scan', name: () => t('nav.scans') },
   { id: 'lbl42', logo: 'labels', name: () => t('nav.labels') },
+  { id: 'mail', logo: 'mail', name: () => t('nav.mail') },
+  { id: 'calls', logo: 'calls', name: () => t('nav.calls') },
+  { id: 'calendar', logo: 'calendar', name: () => t('nav.calendar') },
+  { id: 'notes', logo: 'notes', name: () => t('nav.notes') },
 ];
+/** COM42 talks to its relay and to login.dannie.cc, so its pages (`/app/<lang>/calls/`) are built with a Content
+ * Security Policy of their own that allows exactly those two origins (scripts/tool-pages.mjs, `data-network`); every
+ * other app page allows only its own origin. Moving between COM42 and another app therefore loads the other page
+ * instead of switching screens in place, so no document is ever edited under the COM42 policy. */
+export const NETWORK_APPS = new Set<AppId>(['calls']);
+const networkPage = () => document.documentElement.dataset.network === 'com42';
+/** Whether showing `id` here would run it under the wrong page policy (never in the dev server, which has none). */
+export const crossesPolicy = (id: AppId) => import.meta.env.PROD && NETWORK_APPS.has(id) !== networkPage();
 export const appInfo = (id: AppId) => APPS.find((a) => a.id === id)!;
 export const toolSetup: Partial<Record<AppId, () => void>> = {
 };
+/** Files dropped on the window while an app without an editor is shown (mail files on EML42, .ics on CAL42…). */
+export const screenDrop: Partial<Record<AppId, (files: File[]) => void>> = {};
 /** Former tool ids that now open another app (old links and bookmarks). Signatures and stamps live in PDF ▸ Sign. */
 export const APP_ALIASES: Record<string, AppId> = { labels: 'lbl42', signatures: 'pdf' };
 export const initialised = new Set<string>();
 export let current: AppId = 'documents';
+
+function policyReload(set?: string): string | null {
+  try {
+    if (set === undefined) return sessionStorage.getItem('off42.policyReload');
+    if (set) sessionStorage.setItem('off42.policyReload', set);
+    else sessionStorage.removeItem('off42.policyReload');
+  } catch {
+    // Storage unavailable: count this page as tried, so a wrong offline copy never reloads in a loop.
+    return location.pathname;
+  }
+  return null;
+}
 
 export function route() {
   const root = location.pathname === '/app/' || location.pathname === '/';
@@ -42,6 +68,16 @@ export function route() {
   const segment = root ? location.hash.slice(1) : location.pathname.split('/')[3];
   const requested = (APP_ALIASES[segment] ?? segment) as AppId;
   const id = APPS.some((a) => a.id === requested) ? requested : 'documents';
+  if (crossesPolicy(id)) {
+    // Load the app's own page (once: an offline copy of the wrong page must not reload for ever).
+    const target = toolPath(id);
+    if (policyReload() !== target) {
+      policyReload(target);
+      location.replace(target);
+      return;
+    }
+  }
+  policyReload('');
   current = id;
   closeMenus(0);
   document.querySelectorAll<HTMLElement>('#app > .screen').forEach((s) => (s.hidden = s.id !== id));
@@ -73,6 +109,10 @@ export function toolPath(id: AppId, lang = language) { return '/app/' + lang + '
 
 export function navigate(id: AppId) {
   const path = toolPath(id);
+  if (crossesPolicy(id)) {
+    location.assign(path);
+    return;
+  }
   if (location.pathname === path && current === id) return closeMenus(0);
   if (location.pathname !== path) history.pushState(null, '', path);
   route();
