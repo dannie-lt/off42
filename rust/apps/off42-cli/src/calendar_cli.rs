@@ -152,7 +152,7 @@ mod tests {
             call_url: Some("com42://join/release-sync".into()),
             calendar_name: "Work".into(),
         };
-        let ics = export_ics(&[ev.clone()]);
+        let ics = export_ics(std::slice::from_ref(&ev));
         let parsed = parse_ics(&ics);
         assert_eq!(parsed.len(), 1);
         assert_eq!(parsed[0].title, "Релиз OFF42");

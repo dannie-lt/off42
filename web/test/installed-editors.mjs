@@ -45,7 +45,11 @@ try {
     }
     console.log(`ok   ${name} (${manifest.id})`);
   }
-  assert.equal(identities.size, 7);
+  assert.deepEqual(Object.values(products).sort(), [
+    'CAL42', 'COM42', 'DOC42', 'EML42', 'IMG42', 'LBL42',
+    'NOT42', 'PDF42', 'PPT42', 'SCN42', 'XLS42',
+  ]);
+  assert.equal(identities.size, 11, 'each editor needs a distinct install identity');
   for (const { manifestId, path } of installed) {
     const newPage = context.waitForEvent('page');
     const { targetId } = await cdp.send('PWA.launch', { manifestId });
