@@ -39,6 +39,13 @@ struct Notice: Identifiable, Equatable {
     let isError: Bool
 }
 
+/// A file or link handed to one of the communication and productivity sections.
+struct SuiteIncoming: Equatable {
+    let id: Int
+    let section: AppSection
+    let url: URL
+}
+
 /// The app's state: open files, navigation, pending saves and messages. Engine work runs off the main thread;
 /// everything here is changed on the main actor. Open files live only in memory for the session.
 @MainActor
@@ -62,6 +69,12 @@ final class AppModel {
     private var savedBytes: [Int: Data] = [:]
     var closing: OpenedFile?
     var importing: AppSection?
+    /// IMG42's video player, full screen over the browser (videos are played from where they live, not loaded).
+    var video: VideoOpen?
+    /// A file or link for EML42, COM42, CAL42 or NOT42 ("Open in", a webcal:// or com42:// link), waiting for that
+    /// section's screen to take it (`takeIncoming`).
+    var suiteIncoming: SuiteIncoming?
+    private var nextIncomingID = 0
 
     /// The open file's editor on top of the document browser (iPhone and iPad alike).
     var path: [Int] = []
@@ -75,19 +88,55 @@ final class AppModel {
     /// Per file: whether it is saved where it lives.
     var saveStates: [Int: SaveState] = [:]
     private var autosaves: [Int: Task<Void, Never>] = [:]
+    // Keep the live session through a navigation swipe. A failed save must return to that same draft.
+    @ObservationIgnored private var editors: [Int: any PendingFileEditor] = [:]
+    @ObservationIgnored private var closingIDs = Set<Int>()
+
+    func editor<T: PendingFileEditor>(for id: Int, make: @autoclosure () -> T) -> T {
+        if let editor = editors[id] as? T { return editor }
+        let editor = make()
+        if files.contains(where: { $0.id == id }) { editors[id] = editor }
+        return editor
+    }
+
+    private var writing: [Int: Task<Void, Never>] = [:]
+    private var indexing: [String: Task<Void, Never>] = [:]
     /// How long after a change the file is written back.
     static let autosaveDelay: Duration = .milliseconds(700)
 
     /// Back from the editor: an edited file that is saved in place is written and closed; a file that cannot be
     /// saved where it lives asks first when it has changes.
     func requestClose(_ file: OpenedFile) {
-        let file = syncText(file)
-        if savedBytes[file.id] == file.bytes { close(file); return }
+        guard files.contains(where: { $0.id == file.id }) else { return }
+        if let editor = editors[file.id], editor.hasPendingChanges {
+            guard closingIDs.insert(file.id).inserted else { return }
+            Task {
+                let saved = await editor.flush()
+                closingIDs.remove(file.id)
+                guard files.contains(where: { $0.id == file.id }) else { return }
+                if saved { requestClose(file) }
+                else if path.isEmpty { path = [file.id] }
+            }
+            return
+        }
+        guard let file = synchronizedFile(file) else {
+            if path.isEmpty { path = [file.id] }
+            return
+        }
+        if writing[file.id] == nil, savedBytes[file.id] == file.bytes { close(file); return }
         if FileStore.savesInPlace(file) {
             Task {
                 await saveNow(file.id)
-                if let current = files.first(where: { $0.id == file.id }), savedBytes[file.id] == current.bytes { close(current) }
-                else if let current = files.first(where: { $0.id == file.id }) { closing = current }
+                if editors[file.id]?.hasPendingChanges == true { requestClose(file); return }
+                guard let open = files.first(where: { $0.id == file.id }) else { return }
+                // A text view can receive another edit while Files finishes the coordinated write.
+                guard let latest = synchronizedFile(open) else {
+                    if path.isEmpty { path = [file.id] }
+                    return
+                }
+                if savedBytes[file.id] == latest.bytes { close(latest) }
+                else if case .failed = saveStates[file.id] { closing = latest }
+                else { requestClose(latest) }
             }
         } else {
             closing = file
@@ -147,39 +196,84 @@ final class AppModel {
 
     /// Text and Markdown editors change their session, not the model: polled by the editor and on leaving it.
     func noteTextEdits(_ file: OpenedFile) {
-        let current = syncText(file)
+        guard let current = synchronizedFile(file) else { return }
         if savedBytes[current.id] != current.bytes, saveStates[current.id] != .edited, saveStates[current.id] != .saving {
             scheduleAutosave(current.id)
         }
     }
 
     /// Writes the open file's current bytes over the file in place (when its format is saved in place).
-    func saveNow(_ id: Int) async {
+    func saveNow(_ id: Int, write: @escaping @MainActor (Data, URL) async throws -> Void = { data, url in
+        try await Engine.run { try FileStore.write(data, to: url) }
+    }) async {
         autosaves[id]?.cancel()
         autosaves[id] = nil
-        guard let file = files.first(where: { $0.id == id }).map(syncText), let url = file.url, FileStore.savesInPlace(file) else { return }
+        // Never let an older coordinated write finish after a newer one, including Undo to the saved bytes.
+        while let active = writing[id] { await active.value }
+        guard let source = files.first(where: { $0.id == id }),
+              let file = synchronizedFile(source), let url = file.url, FileStore.savesInPlace(file) else { return }
         guard savedBytes[id] != file.bytes else { saveStates[id] = .saved; return }
         saveStates[id] = .saving
         let bytes = file.bytes
-        do {
-            try await Engine.run { try FileStore.write(bytes, to: url) }
-            savedBytes[id] = bytes
-            if files.first(where: { $0.id == id })?.bytes == bytes { saveStates[id] = .saved } else { scheduleAutosave(id) }
-            if let latest = files.first(where: { $0.id == id }) { recents.updateText(path: url.resolvingSymlinksInPath().standardizedFileURL.path, text: FileStore.searchText(latest)) }
-        } catch {
-            saveStates[id] = .failed(tr("file_unwritable"))
-            notify(tr("file_unwritable") + " " + error.localizedDescription, error: true)
+        let task = Task { @MainActor [self] in
+            defer { writing[id] = nil }
+            do {
+                try await write(bytes, url)
+                guard let open = files.first(where: { $0.id == id }) else { return }
+                savedBytes[id] = bytes
+                guard let current = synchronizedFile(open) else {
+                    saveStates[id] = .failed(tr("file_unwritable"))
+                    return
+                }
+                if current.bytes == bytes { saveStates[id] = .saved } else { scheduleAutosave(id) }
+                index(file, at: url)
+            } catch {
+                guard files.contains(where: { $0.id == id }) else { return }
+                saveStates[id] = .failed(tr("file_unwritable"))
+                notify(tr("file_unwritable") + " " + error.localizedDescription, error: true)
+            }
+        }
+        writing[id] = task
+        await task.value
+    }
+
+    private func index(_ file: OpenedFile, at url: URL) {
+        let path = url.resolvingSymlinksInPath().standardizedFileURL.path
+        indexing.removeValue(forKey: path)?.cancel()
+        let work: Task<String, Never>
+        switch file.content {
+        case .pdf?:
+            let bytes = file.bytes
+            work = Task.detached(priority: .utility) { FileStore.pdfSnippet(bytes) }
+        case let .document(html, _)?:
+            work = Task.detached(priority: .utility) { FileStore.plain(html) }
+        default:
+            recents.updateText(path: path, text: FileStore.searchText(file))
+            return
+        }
+        indexing[path] = Task { [weak self] in
+            let text = await withTaskCancellationHandler(operation: { await work.value }, onCancel: { work.cancel() })
+            guard !Task.isCancelled else { return }
+            self?.indexing[path] = nil
+            self?.recents.updateText(path: path, text: text)
         }
     }
 
     /// Saves every open file (the app goes to the background).
     func saveAll() async {
-        for file in files { await saveNow(file.id) }
+        for file in files {
+            if let editor = editors[file.id], editor.hasPendingChanges, !(await editor.flush()) { continue }
+            await saveNow(file.id)
+        }
     }
 
     /// Takes the current bytes of an edited text or markup file into the open file (before saving or closing).
     @discardableResult
     func syncText(_ file: OpenedFile) -> OpenedFile {
+        synchronizedFile(file) ?? file
+    }
+
+    func synchronizedFile(_ file: OpenedFile) -> OpenedFile? {
         guard let i = files.firstIndex(where: { $0.id == file.id }) else { return file }
         let current = files[i]
         do {
@@ -188,7 +282,7 @@ final class AppModel {
             return files[i]
         } catch {
             notify(error.engineMessage, error: true)
-            return current
+            return nil
         }
     }
 
@@ -224,12 +318,16 @@ final class AppModel {
         }
     }
 
-    /// One engine edit of the open file: the new bytes are read again, the step joins the file's Undo history and
+    /// Use the supplied document preview when it came from the same save. The step joins the file's Undo history and
     /// the file is written back where it lives shortly after. An image in a format without an encoder becomes a PNG
     /// copy (`asPNG`), saved with Save As.
-    func replace(_ source: OpenedFile, with bytes: Data, asPNG: Bool = false) async throws {
-        var edited = try await Engine.run {
-            OpenedFile.load(id: source.id, name: asPNG ? source.stem + ".png" : source.name, ext: asPNG ? "png" : source.ext, kind: source.kind,
+    func replace(_ source: OpenedFile, with bytes: Data, asPNG: Bool = false, preview: DocumentPreview? = nil) async throws {
+        var edited: OpenedFile = try await Engine.run {
+            if let preview, source.kind == .document {
+                return OpenedFile(id: source.id, name: source.name, ext: source.ext, kind: source.kind, bytes: bytes,
+                                  content: .document(html: preview.html, info: preview.info), error: nil, folder: source.folder)
+            }
+            return OpenedFile.load(id: source.id, name: asPNG ? source.stem + ".png" : source.name, ext: asPNG ? "png" : source.ext, kind: source.kind,
                             bytes: bytes, folder: source.folder)
         }
         if let error = edited.error { throw NSError(domain: "OFF42", code: 1, userInfo: [NSLocalizedDescriptionKey: error]) }
@@ -240,7 +338,10 @@ final class AppModel {
         edited.url = asPNG ? nil : source.url
         let id = source.id
         files[i] = edited
-        undoManager(for: id).registerUndo(withTarget: self) { model in
+        let manager = undoManager(for: id)
+        let depth = max(1, (96 * 1024 * 1024) / max(1, source.bytes.count, bytes.count))
+        if depth < manager.levelsOfUndo { manager.levelsOfUndo = depth }
+        manager.registerUndo(withTarget: self) { model in
             MainActor.assumeIsolated { model.restore(id, to: source) }
         }
         historyRevision += 1
@@ -286,18 +387,27 @@ final class AppModel {
         productName = bundle.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? "OFF42"
         let names = bundle.object(forInfoDictionaryKey: "OFF42Sections") as? [String]
         sections = names?.compactMap(AppSection.init(rawValue:)) ?? AppSection.allCases
+        #if DEBUG || OFF42_AUDIT
         testExportDirectory = environment["OFF42_UITEST_EXPORT_DIR"].map { URL(fileURLWithPath: $0, isDirectory: true) }
         testCreateDirectory = environment["OFF42_UITEST_CREATE_DIR"].map { URL(fileURLWithPath: $0, isDirectory: true) }
         widthOverride = environment["OFF42_UITEST_WIDTH"] == "regular" ? .regular : (environment["OFF42_UITEST_WIDTH"] == "compact" ? .compact : nil)
         showsWidthToggle = environment["OFF42_UITEST_WIDTH_TOGGLE"] == "1"
         // Tests keep their recent files in memory, apart from the user's list.
         recents = RecentStore(storage: environment["OFF42_UITEST_EXPORT_DIR"] == nil ? RecentStore.defaultStorage() : nil)
+        #else
+        testExportDirectory = nil
+        testCreateDirectory = nil
+        showsWidthToggle = false
+        recents = RecentStore(storage: RecentStore.defaultStorage())
+        #endif
         places = GrantedFolders(persistent: testExportDirectory == nil, defaultSaveFolder: testExportDirectory ?? FileStore.documents)
         if names != nil {
             section = sections.first
             compactColumn = sections.count == 1 ? .sidebar : .content
         }
+        #if DEBUG || OFF42_AUDIT
         if let path = environment["OFF42_UITEST_WIDTH_FILE"] { followWidthFile(URL(fileURLWithPath: path)) }
+        #endif
     }
 
     func files(of section: AppSection) -> [OpenedFile] {
@@ -310,6 +420,7 @@ final class AppModel {
     }
 
     func close(_ file: OpenedFile) {
+        editors[file.id] = nil
         savedBytes[file.id] = nil
         undoManagers[file.id]?.removeAllActions()
         undoManagers[file.id] = nil
@@ -338,6 +449,11 @@ final class AppModel {
     /// Opens a file from the document browser, the document picker, "Open in"/share (onOpenURL) or a UI test. The
     /// file is edited where it lives and saved back after each change; a file already open is shown again.
     func open(url: URL) async {
+        if let section = suiteSection(for: url) {
+            route(url, to: section)
+            return
+        }
+        guard url.isFileURL else { return }
         var url = url
         // A copy "Open in" left in Documents/Inbox moves into the app's folder, where it is then edited.
         if FileStore.isInbox(url) {
@@ -345,6 +461,7 @@ final class AppModel {
                                              ext: url.pathExtension)
             if (try? FileManager.default.moveItem(at: url, to: target)) != nil { url = target }
         }
+        if VideoFormats.isVideo(url) { openVideo(url); return }
         if let open = files.first(where: { $0.url?.standardizedFileURL == url.standardizedFileURL }) {
             show(file: open)
             return
@@ -361,11 +478,55 @@ final class AppModel {
                         values?.contentType, data)
             }
             if let file = await openBytes(name: name, type: type, bytes: bytes, folder: url.deletingLastPathComponent(), url: url) {
-                recents.record(url: url, section: AppSection.of(file.kind), text: FileStore.searchText(file))
+                recents.record(url: url, section: AppSection.of(file.kind))
+                index(file, at: url)
             }
         } catch {
             notify(tr("file_unreadable") + " " + error.localizedDescription, error: true)
         }
+    }
+
+    /// The communication and productivity section that takes a URL: mail files go to EML42, calendars and webcal://
+    /// links to CAL42 (to COM42 in an app without CAL42, which joins the call an invitation links to), contact cards
+    /// and com42:// call links to COM42. In EML42, COM42, CAL42 or NOT42 alone, everything else goes to that app too
+    /// (COM42 offers it to a chat, NOT42 imports it as notes). Nil: the files home and editors open it.
+    func suiteSection(for url: URL) -> AppSection? {
+        let scheme = url.scheme?.lowercased() ?? ""
+        let candidates: [AppSection]
+        switch scheme {
+        case "webcal", "webcals": candidates = [.calendar]
+        case "com42": candidates = [.com]
+        case "file":
+            switch url.pathExtension.lowercased() {
+            case "eml", "mbox": candidates = [.mail]
+            case "ics": candidates = [.calendar, .com]
+            case "vcf", "vcard": candidates = [.com]
+            default: candidates = []
+            }
+        default: candidates = []
+        }
+        if let section = candidates.first(where: sections.contains) { return section }
+        if sections.count == 1, let only = sections.first, only.isSuiteApp { return only }
+        return nil
+    }
+
+    /// Shows the section and leaves the URL for its screen.
+    func route(_ url: URL, to section: AppSection) {
+        guard sections.contains(section) else { return }
+        if self.section != section {
+            path = []
+            self.section = section
+        }
+        compactColumn = sections.count == 1 ? .sidebar : .content
+        nextIncomingID += 1
+        suiteIncoming = SuiteIncoming(id: nextIncomingID, section: section, url: url)
+    }
+
+    /// The URL waiting for `section`'s screen, taken once.
+    func takeIncoming(for section: AppSection) -> URL? {
+        guard let incoming = suiteIncoming, incoming.section == section else { return nil }
+        suiteIncoming = nil
+        return incoming.url
     }
 
     /// Opens a recent file; one that is gone is taken off the list.
@@ -436,7 +597,7 @@ final class AppModel {
         busy += 1
         defer { busy -= 1 }
         // Markdown, HTML and text files save their edited source; other formats convert it through the rich path.
-        let file = syncText(file)
+        guard let file = synchronizedFile(file) else { return }
         let from = file.isTextEditor && !TextFiles.richFormats.contains(file.ext) ? "txt" : file.ext
         // A document's PDF: its options, pictures and text (for its emoji) are gathered here, on the main thread.
         let pdfJob = file.kind == .document && format == "pdf" ? PdfOutput.job(file) : nil
@@ -494,6 +655,28 @@ final class AppModel {
         }
     }
 
+    /// A saved copy is a checkpoint for a detached draft. A file edited in place
+    /// still needs its own coordinated write, even when the copy has the same format.
+    private func recordExport(_ source: OpenedFile, to url: URL) {
+        guard let current = files.first(where: { $0.id == source.id }),
+              current.url == source.url, current.ext == source.ext else { return }
+        if FileStore.savesInPlace(current) {
+            guard current.url?.standardizedFileURL == url.standardizedFileURL else {
+                if savedBytes[current.id] != current.bytes, saveStates[current.id] != .saving {
+                    scheduleAutosave(current.id)
+                }
+                return
+            }
+            // A coordinated write may still complete after the export.
+            guard writing[current.id] == nil else { return }
+            savedBytes[current.id] = source.bytes
+            if current.bytes == source.bytes { saveStates[current.id] = .saved }
+            else { scheduleAutosave(current.id) }
+        } else if current.bytes == source.bytes {
+            savedBytes[current.id] = source.bytes
+        }
+    }
+
     /// Asks for a destination for bytes (the system save dialog through fileExporter).
     /// Returns the written file when UI tests replace the dialog (the caller then reopens a converted file).
     @discardableResult
@@ -521,7 +704,7 @@ final class AppModel {
                     if let error = failure ?? coordination { throw error }
                     return url
                 }
-                if let source, !reopen { savedBytes[source.id] = source.bytes }
+                if let source, !reopen { recordExport(source, to: url) }
                 if !reopen, let section = AppSection.allCases.first(where: { section in
                     section.fileKind.map { Files.pickerTypes($0).contains(Files.contentType(ext: ext)) } ?? false
                 }) {
@@ -539,7 +722,7 @@ final class AppModel {
                 try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
                 let url = directory.appendingPathComponent(name)
                 try bytes.write(to: url, options: .atomic)
-                if let source, !reopen { savedBytes[source.id] = source.bytes }
+                if let source, !reopen { recordExport(source, to: url) }
                 notify(tr("saved", name))
                 return url
             } catch {
@@ -556,22 +739,30 @@ final class AppModel {
     /// Save As in another format: the open file, unchanged since, is replaced by the saved one (its name, format and
     /// folder), saved and without Undo history. The saved name is the chosen one when it kept the format's extension.
     func reopen(_ source: OpenedFile, as url: URL, suggested: String, bytes: Data) async {
-        guard let current = files.first(where: { $0.id == source.id }), syncText(current).bytes == source.bytes else { return }
+        guard let current = files.first(where: { $0.id == source.id }), synchronizedFile(current)?.bytes == source.bytes else { return }
         let format = (suggested as NSString).pathExtension
         let name = SaveAs.canonical(url.pathExtension) == SaveAs.canonical(format) ? url.lastPathComponent : suggested
         let ext = Files.engineExtension(name: name, type: nil)
         let folder = url.deletingLastPathComponent()
         guard var reopened = try? await Engine.run({
             OpenedFile.load(id: source.id, name: name, ext: ext, kind: .document, bytes: bytes, folder: folder)
-        }), let i = files.firstIndex(where: { $0.id == source.id }) else { return }
+        }), reopened.error == nil else { return }
+        while let active = writing[source.id] { await active.value }
+        guard let i = files.firstIndex(where: { $0.id == source.id }),
+              synchronizedFile(files[i])?.bytes == source.bytes else { return }
         // The saved file is the one edited from now on (the test folder stands in for the save dialog's choice).
         reopened.url = testExportDirectory == nil || url.isFileURL ? url : nil
+        guard editors[source.id]?.hasPendingChanges != true else { return }
+        editors[source.id] = nil
         files[i] = reopened
         savedBytes[source.id] = bytes
         undoManagers[source.id]?.removeAllActions()
         historyRevision += 1
         saveStates[source.id] = FileStore.savesInPlace(reopened) ? .saved : .readOnly
-        if let target = reopened.url { recents.record(url: target, section: .documents, text: FileStore.searchText(reopened)) }
+        if let target = reopened.url {
+            recents.record(url: target, section: .documents)
+            index(reopened, at: target)
+        }
 
     }
 
@@ -588,7 +779,7 @@ final class AppModel {
         switch result {
         case let .success(url):
             if let item = exportInFlight, let source = item.source, files.contains(where: { $0.id == source.id }) {
-                if item.reopen { Task { await reopen(source, as: url, suggested: item.name, bytes: item.bytes) } } else { savedBytes[source.id] = source.bytes }
+                if item.reopen { Task { await reopen(source, as: url, suggested: item.name, bytes: item.bytes) } } else { recordExport(source, to: url) }
             }
             notify(tr("saved", url.lastPathComponent))
         case let .failure(error):

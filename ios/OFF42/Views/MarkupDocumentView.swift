@@ -150,7 +150,8 @@ struct MarkupDocumentView: View {
             }
         }
         .frame(height: 48)
-        .background(Color(.secondarySystemBackground))
+        .background(.bar)
+        .overlay(alignment: .top) { Rectangle().fill(Color(.separator)).frame(height: 0.5) }
         .environment(model)
     }
 
@@ -302,7 +303,7 @@ private struct FormattingBar: View {
             .padding(.horizontal, 10)
             .padding(.vertical, 4)
         }
-        .background(Color(.secondarySystemBackground))
+        .background(.bar)
         .accessibilityIdentifier("formatting-bar")
     }
 
@@ -356,8 +357,8 @@ private struct FormattingBar: View {
         Image(suite: symbol)
             .font(.body.weight(.medium))
             .frame(minWidth: 40, minHeight: 40)
-            .background(active ? Color.accentColor.opacity(0.18) : Color.clear, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-            .foregroundStyle(active ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
+            .background(active ? Theme.on : Color.clear, in: RoundedRectangle(cornerRadius: Theme.buttonRadius, style: .continuous))
+            .foregroundStyle(active ? Theme.onText : Theme.text)
             .contentShape(Rectangle())
             .accessibilityLabel(title)
     }
@@ -417,7 +418,7 @@ private struct FormattedText: UIViewRepresentable {
             let host = UIHostingController(rootView: accessory)
             host.view.frame = CGRect(x: 0, y: 0, width: 390, height: 48)
             host.view.autoresizingMask = [.flexibleWidth]
-            host.view.backgroundColor = .secondarySystemBackground
+            host.view.backgroundColor = .clear
             host.sizingOptions = []
             context.coordinator.accessoryHost = host
             view.inputAccessoryView = host.view

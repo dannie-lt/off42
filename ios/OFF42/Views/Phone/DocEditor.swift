@@ -36,7 +36,7 @@ struct CurrentFormat: Equatable {
 /// pauses and after each command: each save is one step of the file's Undo history and is written in place.
 @MainActor
 @Observable
-final class DocEditor: NSObject, UITextViewDelegate {
+final class DocEditor: NSObject, UITextViewDelegate, PendingFileEditor {
     private(set) var document = RichDocument()
     var editing = false
     var format = CurrentFormat()
@@ -66,12 +66,12 @@ final class DocEditor: NSObject, UITextViewDelegate {
     @ObservationIgnored private var session: EditSession?
     @ObservationIgnored private var ranges: [NSRange] = []
     @ObservationIgnored private var loadedBytes: Data?
-    @ObservationIgnored private(set) var dirty = false
-    @ObservationIgnored private var saveTask: Task<Void, Never>?
-    @ObservationIgnored private var saving = false
+    private var saves = EditorSaveQueue()
+    var dirty: Bool { saves.dirty }
+    var hasPendingChanges: Bool { dirty }
     @ObservationIgnored private var pendingMarks: [String: Any] = [:]
     @ObservationIgnored private var typedCaret: Int?
-    @ObservationIgnored private var images: [UInt64: UIImage] = [:]
+    private let images = EditorImageCache(mebibytes: 32)
     @ObservationIgnored weak var textView: DocTextView?
     var hasSession: Bool { session != nil }
     /// The selection in the current text view, carried to the one a live width change puts in its place (`reattach`).
@@ -93,14 +93,15 @@ final class DocEditor: NSObject, UITextViewDelegate {
         do {
             let (session, json) = try await Engine.run { () -> (EditSession, String) in
                 let session = try documentSessionOpen(bytes: bytes, ext: ext)
+                session.useFileHistory()
                 return (session, try session.snapshot(optionsJson: ""))
             }
-            guard model.files.first(where: { $0.id == file.id })?.bytes == bytes else { return }
+            guard !Task.isCancelled, !dirty, fileID == file.id, model.files.first(where: { $0.id == file.id })?.bytes == bytes else { return }
             self.session = session
             loadedBytes = bytes
-            images = [:]
+            images.removeAll()
             pendingMarks = [:]
-            dirty = false
+            saves = EditorSaveQueue()
             failure = nil
             apply(snapshot: json, keepSelection: true)
             canEdit = ["docx", "odt", "rtf"].contains(ext) && document.editable
@@ -168,9 +169,9 @@ final class DocEditor: NSObject, UITextViewDelegate {
     }
 
     private func image(_ id: UInt64) -> UIImage? {
-        if let image = images[id] { return image }
+        if let image = images[String(id)] { return image }
         guard let data = try? session?.image(id: id), let image = UIImage(data: data) else { return nil }
-        images[id] = image
+        images[String(id)] = image
         return image
     }
 
@@ -318,51 +319,53 @@ final class DocEditor: NSObject, UITextViewDelegate {
 
     /// A command that changes paragraphs: the text is laid out again from the session with the caret it returned.
     private func structural(_ command: Any, caretAt: (UInt64, Int)?) {
-        guard let result = run(command), let session, let json = try? session.snapshot(optionsJson: "") else { return }
+        guard let result = run(command), let session else { return }
+        // A failed redraw must not hide a committed command from the save queue.
+        scheduleSave()
+        let json: String
+        do { json = try session.snapshot(optionsJson: "") }
+        catch { model?.notify(error.engineMessage, error: true); return }
         var caret = caretAt
         if caret == nil, let dict = result as? [String: Any], let c = dict["caret"] as? [String: Any],
            let id = (c["id"] as? NSNumber)?.uint64Value, let offset = (c["offset"] as? NSNumber)?.intValue {
             caret = (id, offset)
         }
         apply(snapshot: json, keepSelection: caret == nil, caret: caret)
-        changed()
     }
 
     private func changed() {
-        dirty = true
         scheduleSave()
         countPages()
     }
 
     // MARK: Saving and history
 
-    func scheduleSave(after delay: Duration = saveDelay) {
-        saveTask?.cancel()
-        saveTask = Task { [weak self] in
-            try? await Task.sleep(for: delay)
-            guard !Task.isCancelled else { return }
-            await self?.flush()
-        }
+    private func scheduleSave() {
+        saves.changed(after: Self.saveDelay) { [weak self] in _ = await self?.saveSession() }
     }
 
-    /// Writes the session into the file now (one Undo step of the file, saved in place).
-    func flush() async {
-        saveTask?.cancel()
-        while saving { try? await Task.sleep(for: .milliseconds(20)) }
-        guard dirty, let session, let model, let file = model.files.first(where: { $0.id == fileID }) else { return }
-        saving = true
-        defer { saving = false }
-        dirty = false
-        let ext = ext
-        do {
-            let bytes = try await Engine.run { try session.save(ext: ext, dropPackageParts: false) }
-            loadedBytes = bytes
-            try await model.replace(file, with: bytes)
-        } catch is CancellationError {
-        } catch {
-            dirty = true
-            model.notify(error.engineMessage, error: true)
-        }
+    @discardableResult
+    func flush() async -> Bool {
+        return await saveSession()
+    }
+
+    private func saveSession() async -> Bool {
+        guard dirty else { return true }
+        guard let session, let model else { return false }
+        let id = fileID, ext = ext, queue = saves
+        return await queue.flush({ [self] in
+            guard saves === queue, fileID == id,
+                  let file = model.files.first(where: { $0.id == id }),
+                  file.bytes == loadedBytes else { throw CancellationError() }
+            let saved = try await Engine.run { try session.saveDocumentWithPreview(ext: ext) }
+            let bytes = saved.bytes
+            guard saves === queue, fileID == id else { throw CancellationError() }
+            if bytes != file.bytes {
+                try await model.replace(file, with: bytes, preview: saved.preview)
+                guard saves === queue, fileID == id else { throw CancellationError() }
+                loadedBytes = bytes
+            }
+        }, model: model)
     }
 
     var canUndo: Bool { dirty || (model?.canUndo(fileID) ?? false) }
@@ -370,7 +373,7 @@ final class DocEditor: NSObject, UITextViewDelegate {
 
     func history(undo: Bool) {
         Task {
-            await flush()
+            guard await flush() else { return }
             guard let model, let file = model.files.first(where: { $0.id == fileID }) else { return }
             model.history(file, undo: undo)
         }

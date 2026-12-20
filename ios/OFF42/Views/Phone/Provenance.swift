@@ -50,7 +50,7 @@ enum ProvenanceText {
         return who.isEmpty ? name : name + " · " + who
     }
 
-    /// Outline SF Symbol of the verdict.
+    /// The verdict's outline icon (OFF42's Apple set, by its SF Symbol alias).
     static func symbol(_ p: ImageProvenance) -> String {
         if p.signature == .invalid { return "exclamationmark.triangle" }
         switch p.verdict {
@@ -109,16 +109,16 @@ struct ProvenanceBadge: View {
             let ai = ProvenanceText.isAI(provenance), invalid = provenance.signature == .invalid
             Button(action: open) {
                 HStack(spacing: 6) {
-                    Image(systemName: ProvenanceText.symbol(provenance))
+                    Image(suite: ProvenanceText.symbol(provenance), side: 16)
                         .foregroundStyle(invalid ? Theme.danger : (ai ? Theme.onText : Theme.text))
                     Text(text).lineLimit(1)
-                    if provenance.signature == .valid { Image(systemName: "checkmark.seal") }
+                    if provenance.signature == .valid { Image(suite: "checkmark.seal", side: 16) }
                 }
-                .font(.system(size: 13, weight: .medium))
+                .font(.footnote.weight(.medium))
                 .foregroundStyle(ai ? Theme.onText : Theme.text)
                 .padding(.horizontal, 12).frame(minHeight: 32)
-                .background(ai ? Theme.on : Theme.surface, in: Capsule())
-                .contentShape(Capsule())
+                .background(ai ? Theme.on : Theme.surface, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             }
             .buttonStyle(.plain)
             .frame(minHeight: Theme.touch)
@@ -142,7 +142,7 @@ struct ProvenanceSection: View {
             KitLabel(text: tr("prov_section"))
             if let p = provenance {
                 if p.verdict == .unknown && p.signature == .none {
-                    Text(tr("prov_none")).font(.system(size: 15)).frame(minHeight: 44, alignment: .leading)
+                    Text(tr("prov_none")).font(.subheadline).frame(minHeight: 44, alignment: .leading)
                         .accessibilityIdentifier("prov-none")
                 } else {
                     rows(p)
@@ -151,7 +151,7 @@ struct ProvenanceSection: View {
                 ProgressView().frame(minHeight: 44)
             }
             Text(tr("prov_footnote"))
-                .font(.system(size: 12)).foregroundStyle(Theme.sub)
+                .font(.caption).foregroundStyle(Theme.sub)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 8)
                 .accessibilityIdentifier("prov-footnote")
@@ -193,15 +193,15 @@ struct ProvenanceSection: View {
                 HStack {
                     Text(tr("prov_prompt")).foregroundStyle(Theme.sub)
                     Spacer()
-                    Image(systemName: showPrompt ? "chevron.up" : "chevron.down").foregroundStyle(Theme.sub)
+                    Image(suite: showPrompt ? "chevron.up" : "chevron.down", side: 16).foregroundStyle(Theme.sub)
                 }
-                .font(.system(size: 15)).frame(minHeight: 44).contentShape(Rectangle())
+                .font(.subheadline).frame(minHeight: 44).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityValue(showPrompt ? "expanded" : "collapsed")
             .accessibilityIdentifier("prov-prompt-toggle")
             if showPrompt {
-                Text(p.prompt).font(.system(size: 15)).textSelection(.enabled)
+                Text(p.prompt).font(.subheadline).textSelection(.enabled)
                     .accessibilityIdentifier("prov-prompt")
                 if !p.negativePrompt.isEmpty { row("prov_negative", p.negativePrompt, "prov-negative") }
                 if !p.seed.isEmpty { row("prov_seed", p.seed, "prov-seed") }
@@ -209,7 +209,7 @@ struct ProvenanceSection: View {
                 Button {
                     UIPasteboard.general.string = p.prompt
                 } label: {
-                    Label(tr("prov_copy"), systemImage: "doc.on.doc").font(.system(size: 15)).frame(minHeight: 44)
+                    Label(tr("prov_copy"), suite: "copy").font(.subheadline).frame(minHeight: 44)
                 }
                 .accessibilityIdentifier("prov-prompt-copy")
             }
@@ -222,20 +222,20 @@ struct ProvenanceSection: View {
                 HStack {
                     Text(tr("prov_all_fields")).foregroundStyle(Theme.sub)
                     Spacer()
-                    Image(systemName: showFields ? "chevron.up" : "chevron.down").foregroundStyle(Theme.sub)
+                    Image(suite: showFields ? "chevron.up" : "chevron.down", side: 16).foregroundStyle(Theme.sub)
                 }
-                .font(.system(size: 15)).frame(minHeight: 44).contentShape(Rectangle())
+                .font(.subheadline).frame(minHeight: 44).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("prov-all-fields")
             if showFields {
                 let groups = p.fields.reduce(into: [String]()) { if !$0.contains($1.group) { $0.append($1.group) } }
                 ForEach(groups, id: \.self) { group in
-                    Text(group).font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.sub).padding(.top, 6)
+                    Text(group).font(.caption.weight(.semibold)).foregroundStyle(Theme.sub).padding(.top, 6)
                     ForEach(Array(p.fields.filter { $0.group == group }.enumerated()), id: \.offset) { _, f in
                         VStack(alignment: .leading, spacing: 1) {
-                            Text(f.label).font(.system(size: 12)).foregroundStyle(Theme.sub)
-                            Text(f.value).font(.system(size: 14)).textSelection(.enabled).lineLimit(8)
+                            Text(f.label).font(.caption).foregroundStyle(Theme.sub)
+                            Text(f.value).font(.subheadline).textSelection(.enabled).lineLimit(8)
                         }
                         .accessibilityElement(children: .combine)
                         .accessibilityIdentifier("prov-field-" + f.key)
@@ -251,7 +251,7 @@ struct ProvenanceSection: View {
             Spacer(minLength: 12)
             Text(value).multilineTextAlignment(.trailing).foregroundStyle(tint ?? Theme.text)
         }
-        .font(.system(size: 15))
+        .font(.subheadline)
         .frame(minHeight: 44)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(tr(key))

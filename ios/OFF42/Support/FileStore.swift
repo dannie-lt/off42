@@ -224,7 +224,8 @@ enum FileStore {
               let urls = try? FileManager.default.contentsOfDirectory(at: documents, includingPropertiesForKeys: [.contentModificationDateKey],
                                                                       options: [.skipsHiddenFiles]) else { return [] }
         let matching = urls.filter { url in
-            !url.hasDirectoryPath && fileKind(name: normalizedExtension(name: url.lastPathComponent)) == kind
+            !url.hasDirectoryPath && (fileKind(name: normalizedExtension(name: url.lastPathComponent)) == kind
+                                      || (kind == .image && VideoFormats.isVideo(url)))
         }
         func date(_ url: URL) -> Date { (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast }
         return matching.sorted { date($0) > date($1) }
@@ -238,13 +239,53 @@ enum FileStore {
         case let .markup(session)?: return session.renderedText
         case let .text(session)?: return String(session.text.prefix(RecentStore.textLimit))
         case let .spreadsheet(workbook)?:
-            return workbook.sheets.flatMap { sheet in [sheet.name] + sheet.cells.prefix(400).map(\.text) }.joined(separator: " ")
+            var snippet = Snippet()
+            for sheet in workbook.sheets {
+                if snippet.append(sheet.name) { break }
+                for cell in sheet.cells.prefix(400) where !snippet.full {
+                    if snippet.append(cell.text) { break }
+                }
+            }
+            return snippet.text
         case let .presentation(slides)?:
-            return slides.map { ([$0.title, $0.body] + $0.objects.map(\.text)).joined(separator: " ") }.joined(separator: " ")
-        case .pdf?:
-            return String((PDFDocument(data: file.bytes)?.string ?? "").prefix(RecentStore.textLimit))
+            var snippet = Snippet()
+            for slide in slides {
+                if snippet.append(slide.title) || snippet.append(slide.body) { break }
+                for object in slide.objects {
+                    if snippet.append(object.text) { break }
+                }
+                if snippet.full { break }
+            }
+            return snippet.text
+        case .pdf?: return pdfSnippet(file.bytes)
         default: return ""
         }
+    }
+
+    private struct Snippet {
+        var text = ""
+        var room = RecentStore.textLimit
+        var full: Bool { room == 0 }
+
+        mutating func append(_ item: String) -> Bool {
+            guard !full else { return true }
+            if !text.isEmpty { text.append(" "); room -= 1 }
+            let part = item.prefix(room)
+            text.append(contentsOf: part)
+            room -= part.count
+            return full
+        }
+    }
+
+    static func pdfSnippet(_ bytes: Data) -> String {
+        guard let pdf = PDFDocument(data: bytes) else { return "" }
+        var snippet = Snippet()
+        for index in 0..<pdf.pageCount {
+            if Task.isCancelled { break }
+            let text = autoreleasepool { pdf.page(at: index)?.string ?? "" }
+            if snippet.append(text) { break }
+        }
+        return snippet.text
     }
 
     /// Text of an HTML document without its markup (only for search; entities are left as they are).

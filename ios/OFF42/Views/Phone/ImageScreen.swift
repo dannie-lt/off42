@@ -20,7 +20,7 @@ struct ImageScreen: View {
 
     var body: some View {
         ZStack {
-            Color(rgb: 0x111214).ignoresSafeArea()
+            Color.black.ignoresSafeArea()
             if let picture {
                 Image(uiImage: picture).resizable().scaledToFit()
                     .accessibilityLabel(file.name)
@@ -36,14 +36,13 @@ struct ImageScreen: View {
                 ProvenanceBadge(provenance: provenance) { info = .provenance }
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 4)
-                    .background(Color(rgb: 0x111214))
                     .environment(\.colorScheme, .dark)
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             KitActionBar(items: [
-                KitAction(symbol: "rotate", label: tr("image_rotate"), identifier: "image-rotate", enabled: !working) { run(action: "rotate") },
-                KitAction(symbol: "flip", label: tr("image_flip"), identifier: "image-flip", enabled: !working) { run(action: "flip") },
+                KitAction(symbol: "rotate", label: tr("mob_img_rotate"), identifier: "image-rotate", enabled: !working) { run(action: "rotate") },
+                KitAction(symbol: "flip", label: tr("mob_img_flip"), identifier: "image-flip", enabled: !working) { run(action: "flip") },
                 KitAction(symbol: "adjust", label: tr("mob_img_adjust"), identifier: "image-adjust", enabled: !working) { adjusting = true },
                 KitAction(symbol: "pencil.tip.crop.circle", label: tr("mob_img_markup"), identifier: "image-markup", enabled: !working && picture != nil) { marking = true },
                 KitAction(symbol: "info", label: tr("mob_img_info"), identifier: "image-info") { info = .top },
@@ -84,6 +83,9 @@ struct ImageScreen: View {
                 }
             }
         }
+        // The stage is dark in both themes: the bar's title, status and buttons are drawn light over it.
+        .toolbarColorScheme(.dark, for: .navigationBar)
+        .toolbarBackground(.visible, for: .navigationBar)
         .task(id: preview) { picture = UIImage(data: preview) }
         // Read once per version of the file (again after an edit, Save As or reload).
         .task(id: file.bytes) {
@@ -204,7 +206,7 @@ private struct ImageInfoSheet: View {
                                 danger: true, identifier: "info-remove-location") { removeLocation() }
                     // The location is emptied in place: Content Credentials stay, but they cover these bytes.
                     if let provenance, provenance.signature != .none {
-                        Text(tr("prov_location_note")).font(.system(size: 13)).foregroundStyle(Theme.sub)
+                        Text(tr("prov_location_note")).font(.footnote).foregroundStyle(Theme.sub)
                             .fixedSize(horizontal: false, vertical: true)
                             .accessibilityIdentifier("prov-location-note")
                     }
@@ -226,7 +228,7 @@ private struct ImageInfoSheet: View {
             Spacer(minLength: 12)
             Text(value).multilineTextAlignment(.trailing)
         }
-        .font(.system(size: 15))
+        .font(.subheadline)
         .frame(minHeight: 44)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier(id)
@@ -291,14 +293,18 @@ private struct ImageMarkupScreen: View {
                     if hypot(b.x - a.x, b.y - a.y) > 6 { shapes.append(Shape(tool: tool, from: a, to: b)) }
                 })
             }
-            .background(Color(rgb: 0x111214))
-            KitToolStrip {
-                ForEach(Tool.allCases, id: \.self) { item in
-                    KitTool(symbol: symbol(item), label: title(item), identifier: "markup-\(item.rawValue)", on: tool == item) { tool = item }
-                }
-            }
+            .background(Color.black)
+        }
+        .background(Color.black.ignoresSafeArea())
+        // The tools in the floating dock (icon and name), the chosen one tinted.
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            KitActionBar(items: Tool.allCases.map { item in
+                KitAction(symbol: symbol(item), label: title(item), identifier: "markup-\(item.rawValue)", kind: tool == item ? .on : .normal) { tool = item }
+            })
             .environment(\.colorScheme, .dark)
         }
+        .toolbarColorScheme(.dark, for: .navigationBar)
+        .toolbarBackground(.visible, for: .navigationBar)
         .kitAppBar(tr("mob_img_markup"), nav: .close, navIdentifier: "markup-close", trailingCount: 2, onNav: { done(nil) }) {
             IconButton(symbol: "undo", label: tr("editor_undo"), identifier: "markup-undo") { _ = shapes.popLast() }
                 .disabled(shapes.isEmpty).opacity(shapes.isEmpty ? 0.4 : 1)

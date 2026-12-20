@@ -63,9 +63,12 @@ struct FileDetailView: View {
                 // SCN42 opens its scans with the page inspector beside them on iPad (its settings are a work tool);
                 // UI tests and store captures can ask for it with OFF42_UITEST_INSPECTOR. It opens once the push has
                 // finished: changing the layout during the transition stops the push.
-                let wanted = (regular && model.productName == "SCN42")
-                    || ProcessInfo.processInfo.environment["OFF42_UITEST_INSPECTOR"] != nil
-                guard wanted else { return }
+                #if DEBUG || OFF42_AUDIT
+                let requested = ProcessInfo.processInfo.environment["OFF42_UITEST_INSPECTOR"] != nil
+                #else
+                let requested = false
+                #endif
+                guard requested || (regular && model.productName == "SCN42") else { return }
                 try? await Task.sleep(for: .milliseconds(500))
                 withAnimation(.snappy) { state.inspector = true }
             }
@@ -116,7 +119,7 @@ struct FileDetailView: View {
     private var topBar: some ToolbarContent {
         ToolbarItemGroup(placement: .topBarLeading) {
             Button { model.requestClose(file) } label: {
-                Label(tr("back"), suite: "back")
+                Label(tr("back"), suite: "prev")
             }
             .accessibilityIdentifier("editor-back")
             if hasSidebar {

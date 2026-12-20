@@ -406,7 +406,7 @@ struct FormulaAssist: View {
                 Text(" — " + tr("mob_fn_\(name.lowercased())")).foregroundStyle(Theme.sub)
             }
         }
-        .font(.system(size: 13))
+        .font(.footnote)
         .lineLimit(2)
     }
 }
@@ -421,7 +421,7 @@ struct SheetChartCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             if !chart.title.isEmpty {
-                Text(chart.title).font(.system(size: 14, weight: .semibold)).lineLimit(1)
+                Text(chart.title).font(.subheadline.weight(.semibold)).lineLimit(1)
             }
             plot
         }
@@ -487,11 +487,11 @@ struct SheetChartSheet: View {
             KitChoices(items: SheetChart.kinds.map { ($0, SheetChart.kindTitle($0)) }, selection: $kind, identifier: "chart-kind")
             HStack(spacing: 10) {
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(tr("mob_chart_data")).font(.system(size: 12)).foregroundStyle(Theme.sub)
-                    Text(chart?.range ?? controller.chartRange).font(.system(size: 15)).accessibilityIdentifier("chart-range")
+                    Text(tr("mob_chart_data")).font(.caption).foregroundStyle(Theme.sub)
+                    Text(chart?.range ?? controller.chartRange).font(.subheadline.monospaced()).accessibilityIdentifier("chart-range")
                 }
                 .padding(.horizontal, 14).frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
-                .background(Theme.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .background(Theme.fill, in: RoundedRectangle(cornerRadius: Theme.buttonRadius, style: .continuous))
                 .accessibilityElement(children: .combine)
                 KitField(text: $title, placeholder: tr("mob_chart_title"), identifier: "chart-title")
                     .frame(maxWidth: .infinity)
@@ -542,10 +542,10 @@ struct SheetFilterSheet: View {
             KitLabel(text: tr("mob_filter_hint", Sheets.columnName(column)))
             HStack(spacing: 10) {
                 KitIcon(name: "search", side: 18).foregroundStyle(Theme.sub)
-                TextField(tr("mob_filter_contains"), text: $text).font(.system(size: 16)).accessibilityIdentifier("filter-field")
+                TextField(tr("mob_filter_contains"), text: $text).font(.body).accessibilityIdentifier("filter-field")
             }
-            .padding(.horizontal, 16).frame(height: 48)
-            .background(Theme.surface, in: Capsule())
+            .padding(.horizontal, 12).frame(height: 44)
+            .background(Theme.fill, in: RoundedRectangle(cornerRadius: Theme.buttonRadius, style: .continuous))
             let values = controller.columnValues(column)
             if !values.isEmpty {
                 VStack(spacing: 0) {
@@ -555,9 +555,9 @@ struct SheetFilterSheet: View {
                             HStack(spacing: 14) {
                                 KitIcon(name: text == value.text ? "checkCircle" : "circle", side: 22)
                                     .foregroundStyle(text == value.text ? Theme.accent : Theme.sub)
-                                Text(value.text).font(.system(size: 15)).lineLimit(1)
+                                Text(value.text).font(.body).lineLimit(1)
                                 Spacer(minLength: 0)
-                                Text("\(value.count)").font(.system(size: 13)).foregroundStyle(Theme.sub)
+                                Text("\(value.count)").font(.footnote.monospacedDigit()).foregroundStyle(Theme.sub)
                             }
                             .frame(minHeight: 44).contentShape(Rectangle())
                         }

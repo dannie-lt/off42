@@ -1,14 +1,15 @@
 import SwiftUI
 
-/// XLS42 on a phone: the formula bar, the grid with frozen headers and range handles, the sum and average of the
-/// selection, a tool row (format, insert, AutoSum, sort, filter, freeze) and the sheets as pills with "+" (rename and
-/// delete on a long press).
+/// XLS42 on a phone (Apple system): the formula bar, the sheets as rounded-rectangle tabs under it with "+" (rename
+/// and delete on a long press; at the top, as in Numbers), the grid with frozen headers and range handles, the sum and
+/// average of the selection, and a floating dock of labelled tools (Format, Insert, Sum, Sort, Filter, Chart); Freeze
+/// is in More.
 struct SheetScreen: View {
     @Environment(AppModel.self) private var model
     @Environment(\.horizontalSizeClass) private var sizeClass
     let file: OpenedFile
     let workbook: Workbook
-    @State private var controller = SheetController()
+    let controller: SheetController
     @State private var formatting = false
     @State private var filtering = false
     @State private var charting = false
@@ -42,7 +43,7 @@ struct SheetScreen: View {
         .task(id: file.bytes) { await controller.load(file, model: model) }
         .onChange(of: controller.editingInput) { _, editing in inputFocused = editing }
         .onChange(of: inputFocused) { _, focused in if !focused && controller.editingInput { controller.commitInput(move: false) } }
-        .onDisappear { Task { await controller.flush() } }
+        .onDisappear { if controller.hasPendingChanges { Task { await controller.flush() } } }
         .sheet(isPresented: $formatting) {
             CellFormatSheet(controller: controller).presentationDetents([.height(380), .large]).presentationDragIndicator(.visible)
         }
@@ -91,7 +92,7 @@ struct SheetScreen: View {
         VStack(spacing: 0) {
             TabletBar(file: file, sidebar: $noSidebar, hasSidebar: false, canUndo: controller.canUndo, canRedo: controller.canRedo,
                       undo: { controller.history(undo: true) }, redo: { controller.history(undo: false) },
-                      back: { Task { await controller.flush(); model.requestClose(file) } }) {
+                      back: { Task { if await controller.flush() { model.requestClose(file) } } }) {
                 if !controller.readOnly {
                     TabletPill(title: NumberKind.of(controller.sheet.formats[controller.selection.anchor] ?? "").title, identifier: "tab-number-format") {
                         ForEach(NumberKind.allCases) { kind in
@@ -103,16 +104,10 @@ struct SheetScreen: View {
                     TabletTool(symbol: "underline", label: tr("text_underline"), identifier: "tab-underline", on: look.underline) {
                         controller.textStyle("underline", !look.underline)
                     }
-                    toolButtons
                 }
             } trailing: {
                 MoreMenu(file: file, sheet: controller.index, flush: { await controller.flush() }) {
-                    Button {
-                        let index = controller.index
-                        let name = workbook.sheets.indices.contains(index) ? workbook.sheets[index].name : ""
-                        Task { await controller.flush(); await model.saveSheetValues(file, sheet: index, sheetName: name) }
-                    } label: { Label(tr("sheet_values_csv"), suite: "table") }
-                    .accessibilityIdentifier("values-csv")
+                    moreItems
                 }
                 IconButton(symbol: "inspector", label: tr("editor_inspector"), identifier: "inspector-toggle", selected: inspector) {
                     withAnimation(.snappy) { inspector.toggle() }
@@ -125,8 +120,9 @@ struct SheetScreen: View {
                             .padding(.horizontal, 12).padding(.vertical, 6).background(Theme.surface)
                             .accessibilityIdentifier("sheet-note")
                     }
+                    csvBanner
                     formulaBar
-                    Divider()
+                    sheetTabs
                     SheetGridRepresentable(controller: controller)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .overlay(alignment: .top) { lineBar }
@@ -135,7 +131,7 @@ struct SheetScreen: View {
                             controller.insertFunction(name)
                         }
                     }
-                    pills
+                    if !controller.readOnly && !inputFocused { dock }
                 }
                 if inspector && !controller.readOnly {
                     TabletInspector(tabs: [(0, tr("xls_tab_number")), (1, tr("mob_cell")), (2, tr("mob_sheet"))], tab: $inspectorTab,
@@ -154,7 +150,7 @@ struct SheetScreen: View {
                         default:
                             KitLabel(text: tr("sheet_name"))
                             Text(controller.sheets.indices.contains(controller.index) ? controller.sheets[controller.index] : "")
-                                .font(.system(size: 17, weight: .semibold)).accessibilityIdentifier("inspector-sheet-name")
+                                .font(.headline).accessibilityIdentifier("inspector-sheet-name")
                             Button(tr("sheet_rename")) { newName = controller.sheets[controller.index]; renaming = controller.index }
                                 .frame(minHeight: 44)
                                 .accessibilityIdentifier("inspector-sheet-rename")
@@ -177,6 +173,17 @@ struct SheetScreen: View {
 
     // MARK: Phone
 
+    /// XlsCsv: a CSV opens as a table; the banner says what CSV keeps and offers XLSX (at both widths).
+    @ViewBuilder
+    private var csvBanner: some View {
+        if ["csv", "tsv"].contains(file.ext.lowercased()) && !csvDismissed {
+            KitBanner(text: tr("mob_csv_banner"), actions: [
+                (tr("mob_save_as_xlsx"), "csv-save-xlsx", { Task { if await controller.flush() { savingXlsx = true } } }),
+                (tr("close"), "csv-banner-close", { csvDismissed = true }),
+            ])
+        }
+    }
+
     private var phoneScreen: some View {
         VStack(spacing: 0) {
             if let reason = controller.reason {
@@ -184,16 +191,9 @@ struct SheetScreen: View {
                     .padding(.horizontal, 12).padding(.vertical, 6).background(Theme.surface)
                     .accessibilityIdentifier("sheet-note")
             }
-            // XlsCsv: a CSV opens as a table; the banner says what CSV keeps and offers XLSX.
-            if ["csv", "tsv"].contains(file.ext.lowercased()) && !csvDismissed {
-                KitBanner(text: tr("mob_csv_banner"), actions: [
-                    (tr("mob_save_as_xlsx"), "csv-save-xlsx", { Task { await controller.flush(); savingXlsx = true } }),
-                    (tr("close"), "csv-banner-close", { csvDismissed = true }),
-                ])
-                .padding(.horizontal, 12).padding(.vertical, 8)
-            }
+            csvBanner
             formulaBar
-            Divider()
+            sheetTabs
             SheetGridRepresentable(controller: controller)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .overlay(alignment: .top) { lineBar }
@@ -203,36 +203,56 @@ struct SheetScreen: View {
                 }
             }
             if let summary = controller.summary {
-                HStack {
+                // The selection totals: a status line under the grid (the Mac shows them in a small panel).
+                HStack(spacing: 12) {
                     Spacer()
-                    Text(tr("mob_average", Self.number(summary.average))).accessibilityIdentifier("sheet-average")
+                    Text(tr("mob_average", Self.number(summary.average))).foregroundStyle(Theme.sub).accessibilityIdentifier("sheet-average")
                     Text(tr("mob_sum", Self.number(summary.sum))).fontWeight(.semibold).accessibilityIdentifier("sheet-sum")
                 }
                 .font(.footnote.monospacedDigit())
-                .padding(.horizontal, 12).frame(minHeight: 30)
-                .background(Theme.surface)
+                .padding(.horizontal, 16).frame(minHeight: 28)
+                .overlay(alignment: .top) { Rectangle().fill(Theme.line).frame(height: 0.5) }
             }
-            if !controller.readOnly && !inputFocused { tools }
-            pills
+            if !controller.readOnly && !inputFocused { dock }
         }
         .background(Theme.background)
         .kitAppBar(file.stem, subtitle: EditorTitle.subtitle(file, model: model), titleValue: file.name, onNav: {
-            Task { await controller.flush(); model.requestClose(file) }
+            Task { if await controller.flush() { model.requestClose(file) } }
         }) {
             IconButton(symbol: "undo", label: tr("editor_undo"), identifier: "undo") { controller.history(undo: true) }
                 .disabled(!controller.canUndo).opacity(controller.canUndo ? 1 : 0.4)
             IconButton(symbol: "redo", label: tr("editor_redo"), identifier: "redo") { controller.history(undo: false) }
                 .disabled(!controller.canRedo).opacity(controller.canRedo ? 1 : 0.4)
-            MoreMenu(file: file, sheet: controller.index, flush: { await controller.flush() }) {
-                // A sheet's values as CSV (the read-only formats, such as XLS, are converted this way too).
-                Button {
-                    let index = controller.index
-                    let name = workbook.sheets.indices.contains(index) ? workbook.sheets[index].name : ""
-                    Task { await controller.flush(); await model.saveSheetValues(file, sheet: index, sheetName: name) }
-                } label: { Label(tr("sheet_values_csv"), suite: "table") }
-                .accessibilityIdentifier("values-csv")
-            }
+            MoreMenu(file: file, sheet: controller.index, flush: { await controller.flush() }) { moreItems }
         }
+    }
+
+    /// More's own items: Freeze (a view setting, so not in the dock) and a sheet's values as CSV (the read-only
+    /// formats, such as XLS, are converted this way too).
+    @ViewBuilder
+    private var moreItems: some View {
+        if !controller.readOnly {
+            let frozen = controller.sheet.frozenRows + controller.sheet.frozenColumns > 0
+            Menu {
+                Button(tr("mob_freeze_row")) { controller.freeze(rows: 1, columns: controller.sheet.frozenColumns) }.accessibilityIdentifier("freeze-row")
+                Button(tr("mob_freeze_column")) { controller.freeze(rows: controller.sheet.frozenRows, columns: 1) }.accessibilityIdentifier("freeze-column")
+                Button(tr("mob_freeze_selection")) { controller.freeze(rows: controller.selection.top, columns: controller.selection.left) }
+                    .accessibilityIdentifier("freeze-selection")
+                if frozen {
+                    Button(tr("mob_unfreeze")) { controller.freeze(rows: 0, columns: 0) }.accessibilityIdentifier("unfreeze")
+                }
+            } label: { Label(tr("mob_freeze"), suite: "grid") }
+            .accessibilityIdentifier("sheet-freeze")
+        }
+        Button {
+            let index = controller.index
+            Task {
+                guard await controller.flush(), let latest = model.files.first(where: { $0.id == file.id }),
+                      controller.sheets.indices.contains(index) else { return }
+                await model.saveSheetValues(latest, sheet: index, sheetName: controller.sheets[index])
+            }
+        } label: { Label(tr("sheet_values_csv"), suite: "table") }
+        .accessibilityIdentifier("values-csv")
     }
 
     static func number(_ value: Double) -> String {
@@ -245,7 +265,7 @@ struct SheetScreen: View {
             Text(controller.activeAddressText)
                 .font(.footnote.monospaced().weight(.semibold))
                 .padding(.horizontal, 8).frame(minWidth: 52, minHeight: 30)
-                .background(Theme.surface, in: RoundedRectangle(cornerRadius: 7))
+                .background(Theme.fill, in: RoundedRectangle(cornerRadius: Theme.fieldRadius, style: .continuous))
                 .accessibilityIdentifier("cell-address")
             // fx starts a formula: "=" and the formula keyboard.
             Button {
@@ -255,7 +275,7 @@ struct SheetScreen: View {
                 Image(suite: "function", side: 18)
                     .foregroundStyle(formulaActive ? Theme.accentText : Theme.secondaryText)
                     .frame(width: 32, height: Theme.touch)
-                    .background(formulaActive ? Theme.accent.opacity(0.14) : .clear, in: RoundedRectangle(cornerRadius: 8))
+                    .background(formulaActive ? Theme.on : .clear, in: RoundedRectangle(cornerRadius: Theme.fieldRadius, style: .continuous))
             }
             .buttonStyle(.plain)
             .disabled(controller.readOnly)
@@ -277,6 +297,7 @@ struct SheetScreen: View {
         }
         .padding(.horizontal, 10)
         .frame(minHeight: Theme.touch)
+        .background(.bar)
     }
 
     /// XlsRow: a row or column chosen by its header gets the context bar of quick actions.
@@ -297,19 +318,13 @@ struct SheetScreen: View {
         }
     }
 
-    private var tools: some View {
-        HStack(spacing: 0) {
-            toolButtons
-            Spacer(minLength: 0)
-        }
-        .padding(.horizontal, 6)
-        .background(Theme.background)
-        .overlay(alignment: .top) { Divider() }
-    }
-
-    @ViewBuilder
-    private var toolButtons: some View {
-            IconButton(symbol: "textColor", label: tr("mob_format"), identifier: "sheet-format") { formatting = true }
+    /// The floating dock (Apple system, as the Mac's Data dock): icons over short names, Insert and Sort open their
+    /// menus, the filter is accent-tinted while on. It sits under the grid, so it never covers a cell.
+    private var dock: some View {
+        let filtered = controller.sheet.filter != nil
+        return HStack(alignment: .top, spacing: 2) {
+            Button { formatting = true } label: { SheetDockLabel(symbol: "textFormat", title: tr("mob_format")) }
+                .buttonStyle(.plain).accessibilityLabel(tr("mob_format")).accessibilityIdentifier("sheet-format")
             Menu {
                 Button(tr("mob_row_above")) { controller.insertRows(above: true) }.accessibilityIdentifier("insert-row-above")
                 Button(tr("mob_row_below")) { controller.insertRows(above: false) }.accessibilityIdentifier("insert-row-below")
@@ -320,57 +335,94 @@ struct SheetScreen: View {
                 Button(role: .destructive) { controller.deleteColumns() } label: { Label(tr("mob_delete_columns"), suite: "deleteColumn") }
                 Button(role: .destructive) { controller.clear() } label: { Label(tr("editor_clear_cell"), suite: "eraser") }
                     .accessibilityIdentifier("clear-cells")
-            } label: { tool("plus") }
+            } label: { SheetDockLabel(symbol: "plus", title: tr("xls_insert")) }
             .accessibilityLabel(tr("markup_insert")).accessibilityIdentifier("sheet-insert")
-            IconButton(symbol: "sum", label: tr("mob_autosum"), identifier: "sheet-autosum") { controller.autoSum() }
+            Button { controller.autoSum() } label: { SheetDockLabel(symbol: "sum", title: tr("xls_dock_sum")) }
+                .buttonStyle(.plain).accessibilityLabel(tr("mob_autosum")).accessibilityIdentifier("sheet-autosum")
             Menu {
                 Button { controller.sort(descending: false) } label: { Label(tr("mob_sort_ascending"), suite: "sortAsc") }
                     .accessibilityIdentifier("sort-ascending")
                 Button { controller.sort(descending: true) } label: { Label(tr("mob_sort_descending"), suite: "sortDesc") }
                     .accessibilityIdentifier("sort-descending")
-            } label: { tool("sortAsc") }
+            } label: { SheetDockLabel(symbol: "sortAsc", title: tr("xls_sort")) }
             .accessibilityLabel(tr("mob_sort")).accessibilityIdentifier("sheet-sort")
-            if controller.sheet.filter != nil {
-                IconButton(symbol: "filter", label: tr("mob_clear_filter"), identifier: "sheet-filter", selected: true) { controller.clearFilter() }
-            } else {
-                IconButton(symbol: "filter", label: tr("mob_filter"), identifier: "sheet-filter") { filtering = true }
+            Button { if filtered { controller.clearFilter() } else { filtering = true } } label: {
+                SheetDockLabel(symbol: "filter", title: tr("mob_filter"), on: filtered)
             }
-            Menu {
-                Button(tr("mob_freeze_row")) { controller.freeze(rows: 1, columns: controller.sheet.frozenColumns) }.accessibilityIdentifier("freeze-row")
-                Button(tr("mob_freeze_column")) { controller.freeze(rows: controller.sheet.frozenRows, columns: 1) }.accessibilityIdentifier("freeze-column")
-                Button(tr("mob_freeze_selection")) { controller.freeze(rows: controller.selection.top, columns: controller.selection.left) }
-                    .accessibilityIdentifier("freeze-selection")
-                Button(tr("mob_unfreeze")) { controller.freeze(rows: 0, columns: 0) }.accessibilityIdentifier("unfreeze")
-            } label: { tool("grid", selected: controller.sheet.frozenRows + controller.sheet.frozenColumns > 0) }
-            .accessibilityLabel(tr("mob_freeze")).accessibilityIdentifier("sheet-freeze")
-            IconButton(symbol: "chart", label: tr("mob_chart"), identifier: "sheet-chart") { charting = true }
+            .buttonStyle(.plain)
+            .accessibilityLabel(filtered ? tr("mob_clear_filter") : tr("mob_filter"))
+            .accessibilityAddTraits(filtered ? .isSelected : [])
+            .accessibilityIdentifier("sheet-filter")
+            Button { charting = true } label: { SheetDockLabel(symbol: "chart", title: tr("mob_chart")) }
+                .buttonStyle(.plain).accessibilityLabel(tr("mob_chart")).accessibilityIdentifier("sheet-chart")
+        }
+        .padding(6)
+        .frame(maxWidth: 460)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: Theme.dockRadius, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Theme.dockRadius, style: .continuous).stroke(Theme.line, lineWidth: 0.5))
+        .shadow(color: .black.opacity(0.12), radius: 10, y: 3)
+        .padding(.horizontal, 12).padding(.top, 6).padding(.bottom, 8)
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("sheet-dock")
     }
 
-    private func tool(_ symbol: String, selected: Bool = false) -> some View {
-        Image(suite: symbol, side: 22)
-            .frame(width: Theme.touch, height: Theme.touch)
-            .background(selected ? Theme.accent.opacity(0.16) : .clear, in: RoundedRectangle(cornerRadius: 10))
-            .foregroundStyle(selected ? Theme.accentText : Theme.text)
-    }
-
-    private var pills: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
-                if !controller.readOnly {
-                    IconButton(symbol: "plus", label: tr("sheet_add"), identifier: "sheet-add") { controller.addSheet() }
-                }
-                ForEach(controller.sheets.indices, id: \.self) { i in
-                    // XlsSheetMenu: a long press opens the tab's sheet (VoiceOver: the "Sheet actions" action).
-                    Chip(title: controller.sheets[i], selected: i == controller.index, identifier: "sheet-tab-\(i)") { controller.show(i) }
+    /// The sheets as tabs under the formula bar (as in Numbers): rounded rectangles, the current one accent-tinted,
+    /// "+" first. Each tab is a full 44-pt touch target.
+    private var sheetTabs: some View {
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 2) {
+                    if !controller.readOnly {
+                        IconButton(symbol: "plus", label: tr("sheet_add"), identifier: "sheet-add", side: 20, tint: Theme.accentText) { controller.addSheet() }
+                    }
+                    ForEach(controller.sheets.indices, id: \.self) { i in
+                        let on = i == controller.index
+                        // XlsSheetMenu: a long press opens the tab's sheet (VoiceOver: the "Sheet actions" action).
+                        Button { controller.show(i) } label: {
+                            Text(controller.sheets[i]).font(.subheadline.weight(on ? .semibold : .regular)).lineLimit(1)
+                                .padding(.horizontal, 14).frame(height: 32)
+                                .foregroundStyle(on ? Theme.onText : Theme.sub)
+                                .background(on ? Theme.on : .clear, in: RoundedRectangle(cornerRadius: Theme.fieldRadius, style: .continuous))
+                                .frame(minHeight: Theme.touch)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .id(i)
+                        .accessibilityAddTraits(on ? .isSelected : [])
+                        .accessibilityIdentifier("sheet-tab-\(i)")
                         .simultaneousGesture(LongPressGesture(minimumDuration: 0.45).onEnded { _ in
                             if !controller.readOnly { controller.show(i); tabMenu = i }
                         })
                         .accessibilityAction(named: tr("mob_sheet_actions")) { if !controller.readOnly { tabMenu = i } }
+                    }
                 }
+                .padding(.horizontal, 6)
             }
-            .padding(.horizontal, 8)
+            .onChange(of: controller.index) { _, i in withAnimation { proxy.scrollTo(i, anchor: .center) } }
         }
-        .background(Theme.surface)
+        .background(.bar)
+        .overlay(alignment: .bottom) { Rectangle().fill(Theme.line).frame(height: 0.5) }
+    }
+}
+
+/// A dock tool's face: the icon over its short name (the dock of `KitActionBar`, which holds buttons only; Insert
+/// and Sort here are menus).
+private struct SheetDockLabel: View {
+    let symbol: String
+    let title: String
+    var on = false
+
+    var body: some View {
+        VStack(spacing: 3) {
+            KitIcon(name: symbol, side: 22)
+            Text(title).font(.caption2.weight(.medium)).lineLimit(1).minimumScaleFactor(0.7)
+        }
+        .frame(maxWidth: 76, minHeight: 50)
+        .frame(maxWidth: .infinity)
+        .background(on ? Theme.on : .clear, in: RoundedRectangle(cornerRadius: Theme.buttonRadius, style: .continuous))
+        .foregroundStyle(on ? Theme.onText : Theme.text)
+        .contentShape(Rectangle())
     }
 }
 
@@ -394,7 +446,16 @@ struct CellFormatSheet: View {
                 }
                 .pickerStyle(.segmented)
                 .accessibilityIdentifier("cell-page")
-                IconButton(symbol: "close", label: tr("done"), identifier: "format-close") { dismiss() }
+                // Apple sheets close with a small round grey button (as `KitSheet`).
+                Button { dismiss() } label: {
+                    KitIcon(name: "close", side: 14).foregroundStyle(Theme.sub)
+                        .frame(width: 30, height: 30).background(Theme.fill, in: Circle())
+                        .frame(width: Theme.touch, height: Theme.touch).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(tr("done"))
+                .accessibilityIdentifier("format-close")
+                .padding(.trailing, -8)
             }
             Text(controller.selection.text).font(.footnote.monospaced()).foregroundStyle(Theme.secondaryText)
             ScrollView {
@@ -409,7 +470,7 @@ struct CellFormatSheet: View {
                 }
             }
         }
-        .padding(16)
+        .padding(.horizontal, 16).padding(.top, 20).padding(.bottom, 16)
         .tint(Theme.accent)
     }
 
@@ -421,13 +482,13 @@ struct CellFormatSheet: View {
             segment("underline", tr("text_underline"), "cell-underline", look.underline) { controller.textStyle("underline", !look.underline) }
             segment("wrap", tr("mob_wrap"), "cell-wrap", false) { controller.cellFormat("wrap", true) }
         }
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.corner))
+        .background(Theme.fill, in: RoundedRectangle(cornerRadius: Theme.corner, style: .continuous))
         HStack(spacing: 0) {
             segment("alignLeft", tr("fmt_align_left"), "cell-align-left", look.align == "left") { controller.cellFormat("align", "left") }
             segment("alignCenter", tr("fmt_align_center"), "cell-align-center", look.align == "center") { controller.cellFormat("align", "center") }
             segment("alignRight", tr("fmt_align_right"), "cell-align-right", look.align == "right") { controller.cellFormat("align", "right") }
         }
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.corner))
+        .background(Theme.fill, in: RoundedRectangle(cornerRadius: Theme.corner, style: .continuous))
         Text(tr("fmt_text_color")).font(.footnote).foregroundStyle(Theme.secondaryText)
         SwatchRow(colors: Array(CellFormatPage.swatches.map { Optional($0) }), selected: nil, identifier: "cell-color") {
             controller.textStyle("color", $0 ?? "#000000")
@@ -461,7 +522,7 @@ struct CellFormatSheet: View {
             segment("minus", tr("mob_fewer_decimals"), "decimals-less", false) { controller.decimals(-1) }
             segment("plus", tr("mob_more_decimals"), "decimals-more", false) { controller.decimals(1) }
         }
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.corner))
+        .background(Theme.fill, in: RoundedRectangle(cornerRadius: Theme.corner, style: .continuous))
     }
 
     @ViewBuilder
@@ -472,25 +533,25 @@ struct CellFormatSheet: View {
             segment("borderInside", tr("mob_borders_inside"), "borders-inside", false) { controller.borders("inside") }
             segment("borderNone", tr("fmt_borders_none"), "borders-none", false) { controller.borders("none") }
         }
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.corner))
+        .background(Theme.fill, in: RoundedRectangle(cornerRadius: Theme.corner, style: .continuous))
         HStack(spacing: 0) {
             segment("borderTop", tr("fmt_border_top"), "borders-top", false) { controller.borders("top") }
             segment("borderBottom", tr("fmt_border_bottom"), "borders-bottom", false) { controller.borders("bottom") }
             segment("borderLeft", tr("fmt_border_left"), "borders-left", false) { controller.borders("left") }
             segment("borderRight", tr("fmt_border_right"), "borders-right", false) { controller.borders("right") }
         }
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.corner))
+        .background(Theme.fill, in: RoundedRectangle(cornerRadius: Theme.corner, style: .continuous))
     }
 
     private func segment(_ symbol: String, _ label: String, _ id: String, _ on: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(suite: symbol, side: 22)
                 .frame(maxWidth: .infinity, minHeight: 46)
-                .background(on ? Theme.accent.opacity(0.18) : .clear, in: RoundedRectangle(cornerRadius: Theme.corner))
+                .background(on ? Theme.on : .clear, in: RoundedRectangle(cornerRadius: Theme.corner, style: .continuous))
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .foregroundStyle(on ? Theme.accentText : Theme.text)
+        .foregroundStyle(on ? Theme.onText : Theme.text)
         .accessibilityLabel(label)
         .accessibilityAddTraits(on ? .isSelected : [])
         .accessibilityIdentifier(id)

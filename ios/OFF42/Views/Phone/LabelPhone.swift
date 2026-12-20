@@ -138,18 +138,15 @@ struct LabelPhoneScreen: View {
                             .accessibilityLabel(tr("pdf_page", 1, max(pages, 1)))
                             .accessibilityIdentifier("sheet-preview")
                     }
-                    Text(status).font(.system(size: 13)).foregroundStyle(Theme.sub)
+                    Text(status).font(.footnote.monospacedDigit()).foregroundStyle(Theme.sub)
                         .padding(.horizontal, 12).padding(.vertical, 6)
-                        .background(Theme.surface, in: Capsule())
+                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: Theme.tagRadius + 2, style: .continuous))
                         .accessibilityIdentifier("sheet-status")
                 }
                 .padding(16)
-                .padding(.bottom, 140)
+                .padding(.bottom, 24)
             }
             .background(Theme.desk)
-            KitFAB(symbol: "printer", title: tr("mob_lbl_print"), identifier: "label-print") { printSheet() }
-                .padding(.trailing, 16).padding(.bottom, 88)
-                .disabled(pdf == nil)
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             KitActionBar(items: [
@@ -157,6 +154,8 @@ struct LabelPhoneScreen: View {
                 KitAction(symbol: "table", label: tr("mob_lbl_data"), identifier: "label-data") { sheet = .data },
                 KitAction(symbol: "barcode", label: tr("mob_lbl_code"), identifier: "label-code") { sheet = .code },
                 KitAction(symbol: "pen", label: tr("mob_edit"), identifier: "label-edit", kind: editing ? .on : .normal) { editing.toggle() },
+                // Print is the screen's main command: the dock's last item (Apple), not a floating button over the dock.
+                KitAction(symbol: "printer", label: tr("mob_lbl_print"), identifier: "label-print", enabled: pdf != nil) { printSheet() },
             ])
         }
         .kitAppBar(tr("labels_title"), subtitle: draft.stockID == "custom" ? tr("labels_custom") : draft.stock?.name ?? "", nav: .back,
@@ -251,20 +250,20 @@ private struct LabelEditCard: View {
             .accessibilityLabel(rows.indices.contains(row) ? rows[row].joined(separator: ", ") : "")
             .accessibilityIdentifier("label-card")
             Text("\(NumberField.format(draft.labelSize.width)) × \(NumberField.format(draft.labelSize.height)) mm")
-                .font(.system(size: 13)).foregroundStyle(Theme.sub)
+                .font(.footnote).foregroundStyle(Theme.sub)
             if let problem { KitBanner(text: problem) }
             HStack {
                 IconButton(symbol: "prev", label: tr("mob_ppt_back"), identifier: "label-row-previous") { row = max(0, row - 1) }
                     .disabled(row == 0)
                 Spacer()
                 Text(tr("mob_lbl_row", row + 1) + (rows.indices.contains(row) ? ": " + rows[row][0] : ""))
-                    .font(.system(size: 15, weight: .semibold)).lineLimit(1)
+                    .font(.subheadline.weight(.semibold)).lineLimit(1)
                     .accessibilityIdentifier("label-row")
                 Spacer()
                 IconButton(symbol: "next", label: tr("mob_ppt_next"), identifier: "label-row-next") { row = min(rows.count - 1, row + 1) }
                     .disabled(row >= rows.count - 1)
             }
-            .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.corner))
+            .background(Theme.fill, in: RoundedRectangle(cornerRadius: Theme.buttonRadius, style: .continuous))
         }
         .task(id: "\(row)|\(draft.lines)|\(draft.codeFormat ?? "")|\(draft.stockID ?? "")") {
             do {
@@ -304,9 +303,9 @@ private struct LabelStockSheet: View {
                 LazyVGrid(columns: columns, spacing: 4) {
                     ForEach(0..<Int(stock.columns * stock.rows), id: \.self) { i in
                         Button { draft.first = Double(i + 1) } label: {
-                            RoundedRectangle(cornerRadius: 3)
-                                .fill(i + 1 < Int(draft.first) ? Theme.line : (i + 1 == Int(draft.first) ? Theme.accent : Color.white))
-                                .overlay(RoundedRectangle(cornerRadius: 3).stroke(Theme.line))
+                            RoundedRectangle(cornerRadius: 3, style: .continuous)
+                                .fill(i + 1 < Int(draft.first) ? Theme.surface2 : (i + 1 == Int(draft.first) ? Theme.accent : Theme.page))
+                                .overlay(RoundedRectangle(cornerRadius: 3, style: .continuous).stroke(Theme.line))
                                 .frame(minHeight: 28)
                         }
                         .buttonStyle(.plain)
@@ -316,7 +315,7 @@ private struct LabelStockSheet: View {
                     }
                 }
                 .padding(8)
-                .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.corner))
+                .background(Theme.fill, in: RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous))
             }
         }
     }
@@ -342,7 +341,7 @@ private struct LabelDataSheet: View {
                 KitChoices(items: table.headers.indices.map { ($0, table.headers[$0]) }, selection: $textColumn, identifier: "label-import-text")
                 KitLabel(text: tr("mob_lbl_code_column"))
                 KitChoices(items: table.headers.indices.map { ($0, table.headers[$0]) }, selection: $codeColumn, identifier: "label-import-code")
-                Text(tr("mob_lbl_labels_n", table.rows.count)).font(.system(size: 13)).foregroundStyle(Theme.sub)
+                Text(tr("mob_lbl_labels_n", table.rows.count)).font(.footnote).foregroundStyle(Theme.sub)
             } else {
                 KitSheetRow(symbol: "upload", title: tr("mob_lbl_import"), subtitle: "CSV, TSV, XLSX, XLS, ODS", identifier: "label-import") {
                     importing = true
@@ -350,10 +349,10 @@ private struct LabelDataSheet: View {
                 KitLabel(text: tr("labels_lines"))
                 TextEditor(text: $draft.lines)
                     .font(.body.monospaced()).frame(minHeight: 160).scrollContentBackground(.hidden).padding(8)
-                    .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.corner))
+                    .background(Theme.fill, in: RoundedRectangle(cornerRadius: Theme.fieldRadius, style: .continuous))
                     .accessibilityLabel(tr("labels_lines"))
                     .accessibilityIdentifier("label-lines")
-                Text(tr("labels_lines_format")).font(.system(size: 12)).foregroundStyle(Theme.sub)
+                Text(tr("labels_lines_format")).font(.caption).foregroundStyle(Theme.sub)
             }
         }
         .fileImporter(isPresented: $importing, allowedContentTypes: [.commaSeparatedText, .tabSeparatedText, .plainText, .spreadsheet, .data]) { result in
@@ -399,14 +398,14 @@ private struct LabelCodeSheet: View {
                     let checked = Result { try barcodeCheck(format: format, value: value) }
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(value).font(.system(size: 15).monospaced())
+                            Text(value).font(.subheadline.monospaced())
                             switch checked {
                             case .success(let result):
                                 if result.encoded != value {
-                                    Text(tr("label_use_code", result.encoded)).font(.system(size: 12)).foregroundStyle(Theme.sub)
+                                    Text(tr("label_use_code", result.encoded)).font(.caption).foregroundStyle(Theme.sub)
                                 }
                             case .failure(let error):
-                                Text(error.engineMessage).font(.system(size: 12)).foregroundStyle(Theme.danger)
+                                Text(error.engineMessage).font(.caption).foregroundStyle(Theme.danger)
                             }
                         }
                         Spacer()
@@ -494,11 +493,11 @@ private struct LabelChoiceRow: View {
         Button(action: action) {
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(title).font(.system(size: 15)).foregroundStyle(Theme.text)
-                    if !subtitle.isEmpty { Text(subtitle).font(.system(size: 12)).foregroundStyle(Theme.sub) }
+                    Text(title).font(.body).foregroundStyle(Theme.text)
+                    if !subtitle.isEmpty { Text(subtitle).font(.caption).foregroundStyle(Theme.sub) }
                 }
                 Spacer()
-                if selected { KitIcon(name: "check").foregroundStyle(Theme.accent) }
+                if selected { KitIcon(name: "check").foregroundStyle(Theme.accentText) }
             }
             .frame(minHeight: 48)
             .contentShape(Rectangle())

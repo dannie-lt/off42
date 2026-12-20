@@ -1,12 +1,13 @@
 import SwiftUI
 import UIKit
 
-// MARK: - OFF42 mobile kit
+// MARK: - OFF42 kit for iPhone and iPad (Apple design system)
 //
-// The only building blocks of the phone screens (BRIEF-mobile-v3, canvas page "Стиль"). Every app uses the same
-// parts; the accent family (`Theme.app`) is the only per-app difference. Native controls where the kit maps to
-// them: the navigation bar (app bar, edit bar, selection bar), sheets with detents (bottom sheet, Save As), menus
-// ("More"), segmented pickers (view modes), toggles and sliders.
+// The building blocks of the phone and tablet screens. Since 2026-12-19 they follow the Apple system shared with the
+// Mac apps (DESIGN.md, "Two design systems"): system colours and text styles, OFF42's Apple icon set, rounded
+// rectangles instead of capsules (cards 14, dock 16, buttons 10, primary 12, fields 8), editor tools in a floating
+// dock, the screen's main action as one accent button. Native controls where the kit maps to them: the navigation
+// bar (app bar, edit bar, selection bar), sheets with detents, menus ("More"), segmented pickers, toggles, sliders.
 
 /// An outline icon: the suite set, or an SF Symbol outline for the few the suite lacks ("dots" = vertical ellipsis).
 struct KitIcon: View {
@@ -15,14 +16,12 @@ struct KitIcon: View {
 
     var body: some View {
         switch name {
-        case "dots":
-            Image(systemName: "ellipsis").font(.system(size: side * 0.8, weight: .semibold)).rotationEffect(.degrees(90))
-                .frame(width: side, height: side)
+        case "dots", "dotsH":
+            // Apple's More is the horizontal ellipsis (the vertical one is the cross-platform system's).
+            Image(suite: "more", side: side).rotationEffect(.degrees(90)).frame(width: side, height: side)
         case "subscript":
             // The suite set draws only superscript; the system's outline subscript matches it.
             Image(systemName: "textformat.subscript").font(.system(size: side * 0.8)).frame(width: side, height: side)
-        case "dotsH":
-            Image(systemName: "ellipsis").font(.system(size: side * 0.8, weight: .semibold)).frame(width: side, height: side)
         default:
             Image(suite: name, side: side)
         }
@@ -44,11 +43,11 @@ struct IconButton: View {
         Button(action: action) {
             KitIcon(name: symbol, side: side)
                 .frame(width: size, height: size)
-                .background(selected ? Theme.on : .clear, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .background(selected ? Theme.on : .clear, in: RoundedRectangle(cornerRadius: Theme.buttonRadius, style: .continuous))
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .foregroundStyle(selected ? Theme.onText : (tint ?? Theme.text))
+        .foregroundStyle(selected ? Theme.onText : (tint ?? Theme.accentText))
         .accessibilityLabel(label)
         .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityIdentifier(identifier)
@@ -62,7 +61,7 @@ enum KitNav {
 
     var symbol: String {
         switch self {
-        case .back: return "back"
+        case .back: return "prev"
         case .close: return "close"
         case .menu: return "menu"
         case .done: return "check"
@@ -98,15 +97,18 @@ struct KitAppBar<Trailing: View>: ViewModifier {
 
     private var titleWidth: CGFloat {
         let width = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.screen.bounds.width }.first ?? 390
-        return max(90, width - (nav == .none ? 16 : 56) - CGFloat(trailingCount) * Theme.iconButton - 96)
+        // The word Done (in any language) takes more room than a back chevron.
+        let lead: CGFloat = nav == .none ? 16 : (nav == .done ? 96 : 56)
+        return max(90, width - lead - CGFloat(trailingCount) * Theme.iconButton - 96)
     }
 
     func body(content: Content) -> some View {
         content
             .navigationBarBackButtonHidden(true)
             .navigationBarTitleDisplayMode(.inline)
-            .toolbarBackground(tinted ? Theme.on : Theme.background, for: .navigationBar)
-            .toolbarBackground(.visible, for: .navigationBar)
+            // The system bar (material over the content); the selection bar keeps the accent tint.
+            .toolbarBackground(tinted ? AnyShapeStyle(Theme.on) : AnyShapeStyle(.bar), for: .navigationBar)
+            .toolbarBackground(tinted ? .visible : .automatic, for: .navigationBar)
             .toolbar {
                 if #available(iOS 26.0, *) {
                     ToolbarItem(placement: .topBarLeading) { leading }.sharedBackgroundVisibility(.hidden)
@@ -120,15 +122,23 @@ struct KitAppBar<Trailing: View>: ViewModifier {
 
     private var leading: some View {
         HStack(spacing: 4) {
-            if nav != .none {
-                IconButton(symbol: nav.symbol, label: nav.label, identifier: navIdentifier, side: nav == .done ? 24 : 22,
-                           tint: nav == .done ? Theme.accentText : (tinted ? Theme.onText : Theme.text), action: onNav)
+            if nav == .done {
+                // Apple's edit mode ends with the word Done in the accent, not a check mark.
+                Button(action: onNav) {
+                    Text(nav.label).font(.body.weight(.semibold)).foregroundStyle(Theme.accentText).lineLimit(1).fixedSize()
+                        .padding(.horizontal, 8).frame(minWidth: Theme.touch, minHeight: Theme.touch).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier(navIdentifier)
+            } else if nav != .none {
+                IconButton(symbol: nav.symbol, label: nav.label, identifier: navIdentifier, side: nav == .back ? 24 : 22,
+                           tint: tinted ? Theme.onText : Theme.accentText, action: onNav)
             }
             VStack(alignment: .leading, spacing: 1) {
-                Text(title).font(.system(size: 18, weight: .medium)).lineLimit(1).truncationMode(.middle)
+                Text(title).font(.headline).lineLimit(1).truncationMode(.middle)
                     .foregroundStyle(tinted ? Theme.onText : Theme.text)
                 if !subtitle.isEmpty {
-                    Text(subtitle).font(.system(size: 12)).foregroundStyle(Theme.sub).lineLimit(1)
+                    Text(subtitle).font(.caption).foregroundStyle(Theme.sub).lineLimit(1)
                         .accessibilityIdentifier("file-status")
                 }
             }
@@ -185,7 +195,8 @@ struct KitMore<Items: View>: View {
     }
 }
 
-/// Home header: the pill search field 52 (menu at the left, list/grid toggle at the right).
+/// Home header (Apple system, like Files): a row of top-bar buttons — places at the left; list/grid and "+" at the
+/// right — the screen's large title, then a full-width search field (radius 10).
 struct KitHomeHeader: View {
     @Binding var text: String
     var placeholder: String
@@ -193,24 +204,44 @@ struct KitHomeHeader: View {
     var layoutLabel: String
     let menu: () -> Void
     let layout: () -> Void
+    /// The screen's create action, as an accent "+" in the top row (Apple: the add button sits in the top bar, not
+    /// floating over the list).
+    var create: (() -> Void)? = nil
+    var createLabel = ""
+    var title = ""
 
     var body: some View {
-        HStack(spacing: 4) {
-            IconButton(symbol: "menu", label: tr("mob_menu"), identifier: "home-drawer", size: Theme.touch, tint: Theme.sub, action: menu)
-            TextField(placeholder, text: $text)
-                .font(.system(size: 16))
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .submitLabel(.search)
-                .accessibilityIdentifier("browser-search")
-            if !text.isEmpty {
-                IconButton(symbol: "close", label: tr("mob_clear"), identifier: "search-clear", side: 18, size: Theme.touch, tint: Theme.sub) { text = "" }
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 0) {
+                IconButton(symbol: "sidebar", label: tr("mob_menu"), identifier: "home-drawer", size: Theme.touch, tint: Theme.accentText, action: menu)
+                    .padding(.leading, -10)
+                Spacer()
+                IconButton(symbol: layoutSymbol, label: layoutLabel, identifier: "home-layout", size: Theme.touch, tint: Theme.accentText, action: layout)
+                if let create {
+                    IconButton(symbol: "plus", label: createLabel, identifier: "new-file-fab", side: 24, size: Theme.touch, tint: Theme.accentText, action: create)
+                        .padding(.trailing, -10)
+                }
             }
-            IconButton(symbol: layoutSymbol, label: layoutLabel, identifier: "home-layout", size: Theme.touch, tint: Theme.sub, action: layout)
+            if !title.isEmpty {
+                Text(title).font(.largeTitle.weight(.bold)).foregroundStyle(Theme.text).lineLimit(1).minimumScaleFactor(0.7)
+                    .accessibilityAddTraits(.isHeader)
+            }
+            HStack(spacing: 6) {
+                KitIcon(name: "search", side: 17).foregroundStyle(Theme.sub)
+                TextField(placeholder, text: $text)
+                    .font(.body)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .submitLabel(.search)
+                    .accessibilityIdentifier("browser-search")
+                if !text.isEmpty {
+                    IconButton(symbol: "xCircle.fill", label: tr("mob_clear"), identifier: "search-clear", side: 17, size: 32, tint: Theme.dim) { text = "" }
+                }
+            }
+            .padding(.horizontal, 8)
+            .frame(height: Theme.homeSearch)
+            .background(Theme.fill, in: RoundedRectangle(cornerRadius: Theme.buttonRadius, style: .continuous))
         }
-        .padding(.horizontal, 4)
-        .frame(height: Theme.homeSearch)
-        .background(Theme.surface, in: Capsule())
     }
 }
 
@@ -230,10 +261,10 @@ struct KitSearchBar: View {
 
     var body: some View {
         HStack(spacing: 4) {
-            IconButton(symbol: "back", label: tr("mob_close_search"), identifier: "search-close", action: close)
-            HStack(spacing: 10) {
+            HStack(spacing: 6) {
+                KitIcon(name: "search", side: 17).foregroundStyle(Theme.sub)
                 TextField(placeholder, text: $text)
-                    .font(.system(size: 16))
+                    .font(.body)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .focused($focused)
@@ -244,18 +275,23 @@ struct KitSearchBar: View {
                     Text(count).font(.system(size: 13)).foregroundStyle(Theme.sub).lineLimit(1).accessibilityIdentifier("find-count")
                 }
             }
-            .padding(.horizontal, 16)
+            .padding(.horizontal, 8)
             .frame(height: Theme.searchField)
-            .background(Theme.surface, in: Capsule())
+            .background(Theme.fill, in: RoundedRectangle(cornerRadius: Theme.buttonRadius, style: .continuous))
             if steps {
                 IconButton(symbol: "up", label: tr("mob_previous"), identifier: "find-previous", size: Theme.touch, action: previous)
                 IconButton(symbol: "down", label: tr("mob_next"), identifier: "find-next", size: Theme.touch, action: next)
             }
+            // Apple's search field ends with Cancel, in the accent.
+            Button(tr("cancel"), action: close).font(.body).foregroundStyle(Theme.accentText)
+                .frame(minHeight: Theme.touch).padding(.leading, 4)
+                .accessibilityLabel(tr("mob_close_search"))
+                .accessibilityIdentifier("search-close")
         }
-        .padding(.leading, 4).padding(.trailing, 8)
+        .padding(.horizontal, 12)
         .frame(height: Theme.appBar)
-        .background(Theme.background)
-        .overlay(alignment: .bottom) { Rectangle().fill(Theme.line).frame(height: 1) }
+        .background(.bar)
+        .overlay(alignment: .bottom) { Rectangle().fill(Theme.line).frame(height: 0.5) }
         .onAppear { if autofocus { focused = true } }
     }
 }
@@ -271,8 +307,8 @@ struct KitToolStrip<Content: View>: View {
             HStack(spacing: 2) { content() }.padding(.horizontal, 4)
         }
         .frame(height: Theme.toolStrip)
-        .background(Theme.bar)
-        .overlay(alignment: .top) { Rectangle().fill(Theme.line).frame(height: 1) }
+        .background(.bar)
+        .overlay(alignment: .top) { Rectangle().fill(Theme.line).frame(height: 0.5) }
     }
 }
 
@@ -285,7 +321,8 @@ struct KitTool: View {
     let action: () -> Void
 
     var body: some View {
-        IconButton(symbol: symbol, label: label, identifier: identifier, selected: on, size: Theme.touch, action: action)
+        // Strip tools are glyphs in the label colour (like B/I/U), the active one tinted; bar buttons use the accent.
+        IconButton(symbol: symbol, label: label, identifier: identifier, selected: on, size: Theme.touch, tint: Theme.text, action: action)
     }
 }
 
@@ -303,7 +340,7 @@ struct KitLetterTool: View {
         Button(action: action) {
             Text(letter).font(font).underline(underlined)
                 .frame(width: Theme.touch, height: Theme.touch)
-                .background(on ? Theme.on : .clear, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .background(on ? Theme.on : .clear, in: RoundedRectangle(cornerRadius: Theme.buttonRadius, style: .continuous))
                 .foregroundStyle(on ? Theme.onText : Theme.text)
                 .contentShape(Rectangle())
         }
@@ -321,7 +358,7 @@ struct KitFormatTool: View {
 
     var body: some View {
         Button(action: action) {
-            Text("A").font(.custom("Georgia", size: 22).weight(.bold)).underline()
+            KitIcon(name: "textFormat", side: 24)
                 .foregroundStyle(Theme.accentText)
                 .frame(width: Theme.touch, height: Theme.touch)
                 .contentShape(Rectangle())
@@ -334,7 +371,7 @@ struct KitFormatTool: View {
 
 /// The thin separator between groups of a tool strip.
 struct KitStripSeparator: View {
-    var body: some View { Rectangle().fill(Theme.line).frame(width: 1, height: 24).padding(.horizontal, 4) }
+    var body: some View { RoundedRectangle(cornerRadius: 0.5).fill(Theme.line).frame(width: 1, height: 22).padding(.horizontal, 6) }
 }
 
 /// One item of the bottom action bar.
@@ -349,37 +386,42 @@ struct KitAction: Identifiable {
     var id: String { identifier }
 }
 
-/// Bottom action bar 80: icon 22 in a 56×32 pill + 11 label, up to five; "Delete" red and last; the active tool in
-/// the accent pill.
+/// The floating tool dock (Apple system, as on the Mac): a translucent rounded rectangle (radius 16) at the bottom of
+/// the screen, icons with short names, up to five; "Delete" red and last; the active tool in an accent-tinted rounded
+/// rectangle. Content scrolls under it; screens reserve `Theme.actionBar` + the dock margin at the bottom.
 struct KitActionBar: View {
     let items: [KitAction]
 
     var body: some View {
         // More than five would be dropped silently (a hidden Delete was found in PdfPages): stop debug builds instead.
         assert(items.count <= 5, "KitActionBar holds at most five commands")
-        return HStack(alignment: .top, spacing: 0) {
+        return HStack(alignment: .top, spacing: 2) {
             ForEach(items.prefix(5)) { item in
                 Button(action: item.action) {
-                    VStack(spacing: 4) {
-                        KitIcon(name: item.symbol)
-                            .frame(width: 56, height: 32)
-                            .background(item.kind == .on ? Theme.on : .clear, in: Capsule())
-                        Text(item.label).font(.system(size: 11)).lineLimit(1)
+                    VStack(spacing: 3) {
+                        KitIcon(name: item.symbol, side: 22)
+                        Text(item.label).font(.caption2.weight(.medium)).lineLimit(1).minimumScaleFactor(0.8)
                     }
+                    .frame(maxWidth: 76, minHeight: 50)
                     .frame(maxWidth: .infinity)
+                    .background(item.kind == .on ? Theme.on : .clear, in: RoundedRectangle(cornerRadius: Theme.buttonRadius, style: .continuous))
                     .foregroundStyle(color(item))
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .disabled(!item.enabled)
-                .opacity(item.enabled ? 1 : 0.4)
+                .opacity(item.enabled ? 1 : 0.35)
+                .accessibilityAddTraits(item.kind == .on ? .isSelected : [])
                 .accessibilityIdentifier(item.identifier)
             }
         }
-        .padding(.top, 8).padding(.horizontal, 4)
-        .frame(height: Theme.actionBar, alignment: .top)
-        .background(Theme.bar.ignoresSafeArea(edges: .bottom))
-        .overlay(alignment: .top) { Rectangle().fill(Theme.line).frame(height: 1) }
+        .padding(6)
+        .frame(maxWidth: 460)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: Theme.dockRadius, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Theme.dockRadius, style: .continuous).stroke(Theme.line, lineWidth: 0.5))
+        .shadow(color: .black.opacity(0.14), radius: 12, y: 4)
+        .padding(.horizontal, 12).padding(.top, 6).padding(.bottom, 8)
+        .frame(maxWidth: .infinity)
     }
 
     private func color(_ item: KitAction) -> Color {
@@ -393,7 +435,7 @@ struct KitActionBar: View {
 
 // MARK: Buttons
 
-/// Extended FAB (icon + word), bottom right; only for the screen's main action.
+/// The screen's main action (icon + word) floating at the bottom right: a solid accent rounded rectangle (radius 12).
 struct KitFAB: View {
     let symbol: String
     let title: String
@@ -403,14 +445,14 @@ struct KitFAB: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 10) {
-                KitIcon(name: symbol, side: 24)
-                Text(title).font(.system(size: 15, weight: .semibold))
+                KitIcon(name: symbol, side: 22)
+                Text(title).font(.body.weight(.semibold))
             }
             .padding(.leading, 16).padding(.trailing, 20)
             .frame(height: Theme.fabHeight)
             .foregroundStyle(Theme.onFab)
-            .background(Theme.fab, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .shadow(color: .black.opacity(0.22), radius: 6, y: 4)
+            .background(Theme.fab, in: RoundedRectangle(cornerRadius: Theme.primaryRadius, style: .continuous))
+            .shadow(color: .black.opacity(0.18), radius: 10, y: 4)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier(identifier)
@@ -418,7 +460,7 @@ struct KitFAB: View {
     }
 }
 
-/// Primary pill 52 filled with the accent.
+/// The primary button: full width, the solid accent, radius 12.
 struct KitPrimaryButton: View {
     let title: String
     var identifier: String
@@ -427,11 +469,11 @@ struct KitPrimaryButton: View {
 
     var body: some View {
         Button(action: action) {
-            Text(title).font(.system(size: 16, weight: .semibold)).lineLimit(1)
+            Text(title).font(.body.weight(.semibold)).lineLimit(1)
                 .frame(maxWidth: .infinity).frame(height: Theme.pill)
                 .foregroundStyle(.white)
-                .background(Theme.accent.opacity(enabled ? 1 : 0.4), in: Capsule())
-                .contentShape(Capsule())
+                .background(Theme.accent.opacity(enabled ? 1 : 0.4), in: RoundedRectangle(cornerRadius: Theme.primaryRadius, style: .continuous))
+                .contentShape(RoundedRectangle(cornerRadius: Theme.primaryRadius, style: .continuous))
         }
         .buttonStyle(.plain)
         .disabled(!enabled)
@@ -439,7 +481,7 @@ struct KitPrimaryButton: View {
     }
 }
 
-/// Secondary pill 52, outlined.
+/// The secondary button: full width, a grey fill with accent text, radius 12.
 struct KitSecondaryButton: View {
     let title: String
     var identifier: String
@@ -447,11 +489,11 @@ struct KitSecondaryButton: View {
 
     var body: some View {
         Button(action: action) {
-            Text(title).font(.system(size: 16, weight: .semibold)).lineLimit(1)
+            Text(title).font(.body.weight(.semibold)).lineLimit(1)
                 .frame(maxWidth: .infinity).frame(height: Theme.pill)
                 .foregroundStyle(Theme.accentText)
-                .overlay(Capsule().stroke(Theme.line2, lineWidth: 1))
-                .contentShape(Capsule())
+                .background(Theme.fill, in: RoundedRectangle(cornerRadius: Theme.primaryRadius, style: .continuous))
+                .contentShape(RoundedRectangle(cornerRadius: Theme.primaryRadius, style: .continuous))
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier(identifier)
@@ -465,14 +507,14 @@ struct KitFooter<Content: View>: View {
     var body: some View {
         HStack(spacing: 10) { content() }
             .padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 24)
-            .background(Theme.bar.ignoresSafeArea(edges: .bottom))
-            .overlay(alignment: .top) { Rectangle().fill(Theme.line).frame(height: 1) }
+            .background(.bar)
+            .overlay(alignment: .top) { Rectangle().fill(Theme.line).frame(height: 0.5) }
     }
 }
 
 // MARK: Choices
 
-/// A chip: a choice (filled accent container when on), or a drop-down with a chevron.
+/// A choice button (a rounded rectangle, accent-tinted when on), or a drop-down with a chevron.
 struct Chip: View {
     let title: String
     var selected = false
@@ -501,14 +543,14 @@ struct KitChipLabel: View {
     var body: some View {
         HStack(spacing: 6) {
             if let symbol { KitIcon(name: symbol, side: 16) }
-            Text(title).font(.system(size: 13, weight: selected ? .semibold : .regular)).lineLimit(1)
+            Text(title).font(.subheadline.weight(selected ? .semibold : .regular)).lineLimit(1)
             if drop { KitIcon(name: "down", side: 14) }
         }
-        .padding(.leading, symbol == nil ? 14 : 10).padding(.trailing, drop ? 10 : 14)
+        .padding(.leading, symbol == nil ? 12 : 10).padding(.trailing, drop ? 8 : 12)
         .frame(height: height)
+        // Apple system: a rounded rectangle (radius 10), grey fill, the selected one tinted with the accent.
         .foregroundStyle(selected ? Theme.onText : Theme.text)
-        .background(selected ? Theme.on : .clear, in: Capsule())
-        .overlay(Capsule().stroke(selected ? .clear : Theme.line2, lineWidth: 1))
+        .background(selected ? Theme.on : Theme.fill, in: RoundedRectangle(cornerRadius: Theme.buttonRadius, style: .continuous))
         .frame(minHeight: Theme.touch)
         .contentShape(Rectangle())
     }
@@ -605,8 +647,8 @@ struct KitOption<Control: View>: View {
     var body: some View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.system(size: 15)).foregroundStyle(Theme.text)
-                if !subtitle.isEmpty { Text(subtitle).font(.system(size: 12)).foregroundStyle(Theme.sub) }
+                Text(title).font(.body).foregroundStyle(Theme.text)
+                if !subtitle.isEmpty { Text(subtitle).font(.caption).foregroundStyle(Theme.sub) }
             }
             Spacer(minLength: 8)
             control()
@@ -659,24 +701,24 @@ struct KitField: View {
     var body: some View {
         HStack(spacing: 0) {
             TextField(placeholder, text: $text)
-                .font(.system(size: 16))
+                .font(.body)
                 .fixedSize(horizontal: !suffix.isEmpty, vertical: false)
                 .accessibilityIdentifier(identifier)
             if !suffix.isEmpty {
-                Text(suffix).font(.system(size: 16)).foregroundStyle(Theme.sub)
+                Text(suffix).font(.body).foregroundStyle(Theme.sub)
                 Spacer(minLength: 0)
             }
         }
-        .padding(.horizontal, 16)
-        .frame(height: Theme.pill)
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .padding(.horizontal, 12)
+        .frame(height: Theme.touch)
+        .background(Theme.fill, in: RoundedRectangle(cornerRadius: Theme.fieldRadius, style: .continuous))
     }
 }
 
 /// A small label above a group of a sheet.
 struct KitLabel: View {
     let text: String
-    var body: some View { Text(text).font(.system(size: 13)).foregroundStyle(Theme.sub).frame(maxWidth: .infinity, alignment: .leading) }
+    var body: some View { Text(text).font(.footnote).foregroundStyle(Theme.sub).frame(maxWidth: .infinity, alignment: .leading) }
 }
 
 /// A navigation row on the surface: leading icon, small caption, value, chevron.
@@ -692,15 +734,15 @@ struct KitNavRow<Lead: View>: View {
             HStack(spacing: 14) {
                 lead()
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(caption).font(.system(size: 12)).foregroundStyle(Theme.sub)
-                    Text(value).font(.system(size: 15)).foregroundStyle(Theme.text).lineLimit(1)
+                    Text(caption).font(.caption).foregroundStyle(Theme.sub)
+                    Text(value).font(.body).foregroundStyle(Theme.text).lineLimit(1)
                 }
                 Spacer(minLength: 0)
-                KitIcon(name: "next", side: 20).foregroundStyle(Theme.sub)
+                KitIcon(name: "next", side: 16).foregroundStyle(Theme.dim)
             }
-            .padding(.leading, 14).padding(.trailing, 8)
-            .frame(minHeight: 56)
-            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .padding(.leading, 14).padding(.trailing, 12)
+            .frame(minHeight: 52)
+            .background(Theme.fill, in: RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -720,10 +762,10 @@ struct KitSheetRow: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 16) {
-                KitIcon(name: symbol).foregroundStyle(danger ? Theme.danger : Theme.sub)
+                KitIcon(name: symbol).foregroundStyle(danger ? Theme.danger : Theme.accentText)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(title).font(.system(size: 15))
-                    if !subtitle.isEmpty { Text(subtitle).font(.system(size: 12)).foregroundStyle(Theme.sub) }
+                    Text(title).font(.body)
+                    if !subtitle.isEmpty { Text(subtitle).font(.caption).foregroundStyle(Theme.sub) }
                 }
                 Spacer(minLength: 0)
             }
@@ -736,7 +778,7 @@ struct KitSheetRow: View {
     }
 }
 
-/// Round quick actions at the top of a sheet (at most four).
+/// Quick actions at the top of a sheet (at most four): icon tiles (rounded rectangles, radius 14) with a name.
 struct KitQuickActions: View {
     let items: [KitAction]
 
@@ -745,9 +787,12 @@ struct KitQuickActions: View {
             ForEach(items.prefix(4)) { item in
                 Button(action: item.action) {
                     VStack(spacing: 6) {
-                        KitIcon(name: item.symbol).frame(width: 52, height: 52).background(Theme.surface, in: Circle())
-                        Text(item.label).font(.system(size: 12)).lineLimit(1)
+                        KitIcon(name: item.symbol).foregroundStyle(Theme.accentText)
+                            .frame(maxWidth: .infinity).frame(height: 52)
+                            .background(Theme.fill, in: RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous))
+                        Text(item.label).font(.caption).lineLimit(1)
                     }
+                    .padding(.horizontal, 4)
                     .foregroundStyle(item.kind == .on ? Theme.accentText : Theme.text)
                     .frame(maxWidth: .infinity)
                 }
@@ -759,14 +804,14 @@ struct KitQuickActions: View {
     }
 }
 
-/// A section heading: 14 semibold secondary text, optional trailing control.
+/// A section heading (Apple: title 3 semibold in the label colour), optional trailing control.
 struct SectionHeader<Trailing: View>: View {
     let title: String
     @ViewBuilder var trailing: () -> Trailing
 
     var body: some View {
         HStack {
-            Text(title).font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.sub).accessibilityAddTraits(.isHeader)
+            Text(title).font(.title3.weight(.semibold)).foregroundStyle(Theme.text).accessibilityAddTraits(.isHeader)
             Spacer()
             trailing()
         }
@@ -794,9 +839,9 @@ struct KitFileType: View {
 struct KitFolderIcon: View {
     var side: CGFloat = 40
     var body: some View {
-        KitIcon(name: "folder", side: side * 0.55).foregroundStyle(Theme.accentText)
+        KitIcon(name: "folder.fill", side: side * 0.6).foregroundStyle(Theme.accent.opacity(0.85))
             .frame(width: side, height: side)
-            .background(Theme.surface, in: RoundedRectangle(cornerRadius: side * 0.25, style: .continuous))
+            .background(Theme.on, in: RoundedRectangle(cornerRadius: side * 0.25, style: .continuous))
             .accessibilityHidden(true)
     }
 }
@@ -819,10 +864,18 @@ struct KitSheet<Content: View>: View {
     var body: some View {
         VStack(spacing: 14) {
             HStack {
-                Text(title).font(.system(size: 20, weight: .semibold)).foregroundStyle(Theme.text).accessibilityAddTraits(.isHeader)
+                Text(title).font(.title3.weight(.semibold)).foregroundStyle(Theme.text).accessibilityAddTraits(.isHeader)
                 Spacer()
-                IconButton(symbol: "close", label: tr("close"), identifier: closeIdentifier, size: Theme.touch, action: close)
-                    .padding(.trailing, -8)
+                // Apple sheets close with a small round grey button.
+                Button(action: close) {
+                    KitIcon(name: "close", side: 14).foregroundStyle(Theme.sub)
+                        .frame(width: 30, height: 30).background(Theme.fill, in: Circle())
+                        .frame(width: Theme.touch, height: Theme.touch).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(tr("close"))
+                .accessibilityIdentifier(closeIdentifier)
+                .padding(.trailing, -8)
             }
             .frame(height: 40)
             if scrolls {
@@ -842,16 +895,14 @@ struct KitSheet<Content: View>: View {
 }
 
 extension View {
-    /// The sheet presentation of the kit: detents, the drag handle, radius 24 and the sheet colour.
+    /// The sheet presentation of the kit: detents, the drag handle, the system's corners and background.
     func kitSheet(_ detents: Set<PresentationDetent> = [.medium, .large]) -> some View {
         self.presentationDetents(detents)
             .presentationDragIndicator(.visible)
-            .presentationCornerRadius(Theme.sheetCorner)
-            .presentationBackground(Theme.sheet)
     }
 }
 
-/// The dark context bar of text buttons above a selected text or object.
+/// The context bar of text buttons above a selected text or object (Apple's edit menu look: material, radius 10).
 struct KitContextBar: View {
     let items: [(title: String, identifier: String, action: () -> Void)]
 
@@ -859,21 +910,22 @@ struct KitContextBar: View {
         HStack(spacing: 0) {
             ForEach(items.indices, id: \.self) { i in
                 Button(items[i].title, action: items[i].action)
-                    .font(.system(size: 14))
-                    .padding(.horizontal, 11)
-                    .frame(height: 44)
+                    .font(.subheadline)
+                    .padding(.horizontal, 12)
+                    .frame(height: 40)
                     .accessibilityIdentifier(items[i].identifier)
+                if i < items.count - 1 { Rectangle().fill(Theme.line).frame(width: 0.5, height: 22) }
             }
         }
         .buttonStyle(.plain)
-        .foregroundStyle(Theme.toastText)
-        .padding(.horizontal, 4)
-        .background(Theme.toast, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .shadow(color: .black.opacity(0.28), radius: 7, y: 4)
+        .foregroundStyle(Theme.text)
+        .padding(.horizontal, 2)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: Theme.buttonRadius, style: .continuous))
+        .shadow(color: .black.opacity(0.18), radius: 10, y: 3)
     }
 }
 
-/// A toast with an optional action (Undo).
+/// A toast card (Apple system: material, radius 14) with an optional action (Undo).
 struct KitToast: View {
     let text: String
     var action: String? = nil
@@ -882,60 +934,61 @@ struct KitToast: View {
 
     var body: some View {
         HStack {
-            Text(text).font(.system(size: 14)).frame(maxWidth: .infinity, alignment: .leading)
+            Text(text).font(.subheadline).frame(maxWidth: .infinity, alignment: .leading)
             if let action {
-                Button(action, action: perform).font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(Color(rgb: 0x8FB4FF)).padding(.horizontal, 12).frame(height: 40)
+                Button(action, action: perform).font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Theme.accentText).padding(.horizontal, 12).frame(height: 40)
                     .accessibilityIdentifier("\(identifier)-action")
             }
         }
-        .foregroundStyle(Theme.toastText)
+        .foregroundStyle(Theme.text)
         .padding(.leading, 16).padding(.trailing, 8)
         .frame(minHeight: 48)
-        .background(Theme.toast, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .shadow(color: .black.opacity(0.25), radius: 5, y: 3)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous).stroke(Theme.line, lineWidth: 0.5))
+        .shadow(color: .black.opacity(0.16), radius: 12, y: 4)
         .padding(.horizontal, 16)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(identifier)
     }
 }
 
-/// The page hint pill (page 2 of 7) at the bottom left of a reading view.
+/// The page hint (page 2 of 7) at the bottom left of a reading view: a small material tag.
 struct KitPageHint: View {
     let text: String
     var identifier = "page-count"
 
     var body: some View {
         Text(text).font(.system(size: 13).monospacedDigit())
-            .foregroundStyle(Theme.toastText)
-            .padding(.horizontal, 12).frame(height: 30)
-            .background(Theme.toast, in: Capsule())
+            .foregroundStyle(Theme.text)
+            .padding(.horizontal, 10).frame(height: 28)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: Theme.tagRadius + 2, style: .continuous))
             .accessibilityIdentifier(identifier)
     }
 }
 
-/// An inline notice under the app bar: tonal card, text, text-button actions.
+/// An inline notice under the app bar: a card (radius 14), text, accent text-button actions.
 struct KitBanner: View {
     let text: String
     var actions: [(title: String, identifier: String, action: () -> Void)] = []
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(text).font(.system(size: 14)).lineSpacing(3).padding(.trailing, 8)
+            Text(text).font(.subheadline).lineSpacing(2).padding(.trailing, 8)
             if !actions.isEmpty {
                 HStack(spacing: 4) {
                     Spacer()
                     ForEach(actions.indices, id: \.self) { i in
-                        Button(actions[i].title, action: actions[i].action).font(.system(size: 14, weight: .semibold))
+                        Button(actions[i].title, action: actions[i].action).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.accentText)
                             .padding(.horizontal, 12).frame(height: 40).accessibilityIdentifier(actions[i].identifier)
                     }
                 }
             }
         }
         .buttonStyle(.plain)
-        .foregroundStyle(Theme.onText)
+        .foregroundStyle(Theme.text)
         .padding(.leading, 16).padding(.trailing, 8).padding(.top, 12).padding(.bottom, 6)
-        .background(Theme.on, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .background(Theme.fill, in: RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous))
         .padding(.horizontal, 12).padding(.vertical, 8)
         // A container: its action buttons keep their own identifiers.
         .accessibilityElement(children: .contain)
@@ -966,7 +1019,8 @@ struct SwatchRow: View {
                                 Path { p in p.move(to: CGPoint(x: size * 0.25, y: size * 0.75)); p.addLine(to: CGPoint(x: size * 0.75, y: size * 0.25)) }
                                     .stroke(Color.red, lineWidth: 1.5)
                             }
-                            Circle().stroke(Color.black.opacity(0.12), lineWidth: 1)
+                            // A hairline in the separator colour keeps black and white swatches visible in both themes.
+                            Circle().stroke(Theme.line2, lineWidth: 1)
                         }
                         .frame(width: size, height: size)
                         .padding(2)

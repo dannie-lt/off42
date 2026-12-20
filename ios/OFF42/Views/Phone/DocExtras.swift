@@ -32,7 +32,7 @@ struct DocCommentsSheet: View {
                 .accessibilityIdentifier("comment-add")
             }
             if threads.isEmpty {
-                Text(tr("doc_no_comments")).font(.system(size: 15)).foregroundStyle(Theme.sub)
+                Text(tr("doc_no_comments")).font(.subheadline).foregroundStyle(Theme.sub)
                     .frame(maxWidth: .infinity, minHeight: 80).accessibilityIdentifier("comments-empty")
             }
             ForEach(Array(threads.enumerated()), id: \.offset) { index, thread in
@@ -55,7 +55,7 @@ struct DocCommentsSheet: View {
             Button { editor.showComment(comment) } label: {
                 VStack(alignment: .leading, spacing: 4) {
                     if !comment.quote.isEmpty {
-                        Text("“\(comment.quote)”").font(.system(size: 13)).foregroundStyle(Theme.sub).lineLimit(2)
+                        Text("“\(comment.quote)”").font(.footnote).foregroundStyle(Theme.sub).lineLimit(2)
                     }
                     line(comment)
                     ForEach(replies, id: \.id) { line($0).padding(.leading, 14) }
@@ -85,11 +85,11 @@ struct DocCommentsSheet: View {
                     Spacer()
                     IconButton(symbol: "trash", label: tr("mob_delete"), identifier: "comment-delete-\(index)") { deleting = comment }
                 }
-                .font(.system(size: 14, weight: .semibold))
+                .font(.subheadline.weight(.semibold))
             }
         }
         .padding(14)
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.corner))
+        .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous))
         .opacity(comment.resolved ? 0.6 : 1)
     }
 
@@ -103,8 +103,8 @@ struct DocCommentsSheet: View {
     private func line(_ comment: DocComment) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text([comment.author, Self.shown(comment.date)].filter { !$0.isEmpty }.joined(separator: " · "))
-                .font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.sub)
-            Text(comment.text).font(.system(size: 15)).foregroundStyle(Theme.text)
+                .font(.caption.weight(.semibold)).foregroundStyle(Theme.sub)
+            Text(comment.text).font(.subheadline).foregroundStyle(Theme.text)
         }
     }
 }

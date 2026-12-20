@@ -36,7 +36,7 @@ for app in "$@"; do
     /usr/libexec/PlistBuddy -c "Delete :provisioningProfiles:cc.off42.office" "$options"
     /usr/libexec/PlistBuddy -c "Add :provisioningProfiles:$id string $uuid" "$options"
   fi
-  version=(-jobs 4)
+  version=(-jobs "${OFF42_BUILD_JOBS:-4}")
   if [ -n "${IOS_BUILD_NUMBER:-}" ]; then version+=(CURRENT_PROJECT_VERSION="$IOS_BUILD_NUMBER"); fi
   echo "Archiving $app"
   xcodebuild -project "$project" -scheme "$app" -configuration Release \

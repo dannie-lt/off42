@@ -21,8 +21,9 @@ SIZE = 1024
 
 
 def main():
-    if sys.argv[1:] == ["--editors"]:
-        for app in ("DOC42", "XLS42", "PPT42", "PDF42", "IMG42", "SCN42", "LBL42"):
+    if sys.argv[1:2] == ["--editors"]:
+        # Pass app names after --editors to write only those (e.g. --editors EML42 COM42 CAL42 NOT42).
+        for app in sys.argv[2:] or ("DOC42", "XLS42", "PPT42", "PDF42", "IMG42", "SCN42", "LBL42", "EML42", "COM42", "CAL42", "NOT42"):
             folder = OUT.parent.parent / f"{app}.appiconset"
             folder.mkdir(exist_ok=True)
             with Image.open(ROOT / "Resources" / app / "AppIcon.icns") as original:

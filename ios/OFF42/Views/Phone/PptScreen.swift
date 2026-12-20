@@ -33,7 +33,7 @@ struct PptObject: Equatable, Identifiable {
 
 @MainActor
 @Observable
-final class PptController {
+final class PptController: PendingFileEditor {
     private(set) var slides: [PptSlideInfo] = []
     private(set) var current = 0
     private(set) var space = CGSize(width: 960, height: 540)
@@ -49,10 +49,10 @@ final class PptController {
     @ObservationIgnored private var ext = ""
     @ObservationIgnored private weak var model: AppModel?
     @ObservationIgnored private var loadedBytes: Data?
-    @ObservationIgnored private(set) var dirty = false
-    @ObservationIgnored private var saveTask: Task<Void, Never>?
-    @ObservationIgnored private var saving = false
-    @ObservationIgnored private var images: [String: UIImage] = [:]
+    private var saves = EditorSaveQueue()
+    var dirty: Bool { saves.dirty }
+    var hasPendingChanges: Bool { dirty }
+    private let images = EditorImageCache(mebibytes: 32)
 
     var selectedObject: PptObject? { objects.first { $0.id == selected } }
 
@@ -65,10 +65,15 @@ final class PptController {
         guard file.bytes != loadedBytes else { return }
         let bytes = file.bytes, ext = ext
         do {
-            let session = try await Engine.run { try PresentationSession.open(bytes: bytes, ext: ext) }
+            let session = try await Engine.run {
+                let session = try PresentationSession.open(bytes: bytes, ext: ext)
+                session.useFileHistory()
+                return session
+            }
+            guard !Task.isCancelled, !dirty, fileID == file.id, model.files.first(where: { $0.id == file.id })?.bytes == bytes else { return }
             self.session = session
             loadedBytes = bytes
-            dirty = false
+            saves = EditorSaveQueue()
             failure = nil
             canEdit = ["pptx", "odp"].contains(ext) && (FileStore.savesInPlace(file) || file.url == nil)
             refresh()
@@ -92,7 +97,7 @@ final class PptController {
         }
         current = min(current, max(0, slides.count - 1))
         readObjects()
-        images = [:]
+        images.removeAll()
         revision += 1
     }
 
@@ -206,32 +211,30 @@ final class PptController {
     // MARK: Saving and history
 
     private func changed() {
-        dirty = true
-        saveTask?.cancel()
-        saveTask = Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(700))
-            guard !Task.isCancelled else { return }
-            await self?.flush()
-        }
+        saves.changed(after: .milliseconds(700)) { [weak self] in _ = await self?.saveSession() }
     }
 
-    func flush() async {
-        saveTask?.cancel()
-        while saving { try? await Task.sleep(for: .milliseconds(20)) }
-        guard dirty, let session, let model, let file = model.files.first(where: { $0.id == fileID }) else { return }
-        saving = true
-        defer { saving = false }
-        dirty = false
-        let ext = ext
-        do {
+    @discardableResult
+    func flush() async -> Bool {
+        return await saveSession()
+    }
+
+    private func saveSession() async -> Bool {
+        guard dirty else { return true }
+        guard let session, let model else { return false }
+        let id = fileID, ext = ext, queue = saves
+        return await queue.flush({ [self] in
+            guard saves === queue, fileID == id,
+                  let file = model.files.first(where: { $0.id == id }),
+                  file.bytes == loadedBytes else { throw CancellationError() }
             let bytes = try await Engine.run { try session.save(ext: ext) }
-            loadedBytes = bytes
-            try await model.replace(file, with: bytes)
-        } catch is CancellationError {
-        } catch {
-            dirty = true
-            model.notify(error.engineMessage, error: true)
-        }
+            guard saves === queue, fileID == id else { throw CancellationError() }
+            if bytes != file.bytes {
+                try await model.replace(file, with: bytes)
+                guard saves === queue, fileID == id else { throw CancellationError() }
+                loadedBytes = bytes
+            }
+        }, model: model)
     }
 
     var canUndo: Bool { dirty || (model?.canUndo(fileID) ?? false) }
@@ -239,7 +242,7 @@ final class PptController {
 
     func history(undo: Bool) {
         Task {
-            await flush()
+            guard await flush() else { return }
             guard let model, let file = model.files.first(where: { $0.id == fileID }) else { return }
             model.history(file, undo: undo)
         }
@@ -255,7 +258,7 @@ struct PptScreen: View {
     @State private var inspectorTab = 0
     @Environment(AppModel.self) private var model
     let file: OpenedFile
-    @State private var deck = PptController()
+    let deck: PptController
     @State private var sheet: PptSheet?
     @State private var reordering = false
     @State private var showing = false
@@ -269,7 +272,7 @@ struct PptScreen: View {
             if sizeClass == .regular { wideScreen } else { phoneScreen }
         }
         .task(id: file.bytes) { await deck.load(file, model: model) }
-        .onDisappear { Task { await deck.flush() } }
+        .onDisappear { if deck.hasPendingChanges { Task { await deck.flush() } } }
         .sheet(item: $sheet) { which in
             Group {
                 switch which {
@@ -304,16 +307,9 @@ struct PptScreen: View {
         VStack(spacing: 0) {
             TabletBar(file: file, sidebar: $slidesShown, canUndo: deck.canUndo, canRedo: deck.canRedo,
                       undo: { deck.history(undo: true) }, redo: { deck.history(undo: false) },
-                      back: { Task { await deck.flush(); model.requestClose(file) } }) {
-                if deck.canEdit {
-                    TabletTool(symbol: "textBox", label: tr("mob_ppt_text_box"), identifier: "tab-text") { deck.insert("text", extra: ["text": tr("mob_ppt_new_text")]) }
-                    TabletTool(symbol: "shapes", label: tr("mob_ppt_shape"), identifier: "tab-shape") { deck.insert("rectangle") }
-                    TabletTool(symbol: "picture", label: tr("markup_insert_image"), identifier: "tab-picture") { picking = true }
-                    TabletTool(symbol: "table", label: tr("markup_insert_table"), identifier: "tab-table") { deck.insert("table", extra: ["rows": 3, "columns": 3]) }
-                    TabletTool(symbol: "plus", label: tr("markup_insert"), identifier: "tab-insert") { sheet = .insert }
-                    TabletTool(symbol: "slides", label: tr("mob_ppt_layout"), identifier: "tab-layout") { sheet = .layout }
-                    TabletTool(symbol: "slideAdd", label: tr("mob_ppt_add_slide"), identifier: "tab-add-slide") { deck.addSlide() }
-                }
+                      back: { Task { if await deck.flush() { model.requestClose(file) } } }) {
+                // The insert tools float in a dock under the slide (as the Mac's insert dock), so the bar stays short.
+                EmptyView()
             } trailing: {
                 MoreMenu(file: file, flush: { await deck.flush() }) {
                     Button { reordering = true } label: { Label(tr("mob_ppt_slides"), suite: "slides") }
@@ -322,9 +318,13 @@ struct PptScreen: View {
                 IconButton(symbol: "inspector", label: tr("editor_inspector"), identifier: "inspector-toggle", selected: inspector) {
                     withAnimation(.snappy) { inspector.toggle() }
                 }
+                // The screen's one primary action: Play, the accent rounded rectangle (radius 12).
                 Button { showing = true } label: {
-                    Text(tr("mob_ppt_play")).font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.onFab)
-                        .padding(.horizontal, 18).frame(height: 44).background(Theme.accent, in: Capsule())
+                    Label { Text(tr("mob_ppt_play")) } icon: { KitIcon(name: "play", side: 16) }
+                        .font(.subheadline.weight(.semibold)).foregroundStyle(Theme.onFab)
+                        .padding(.horizontal, 14).frame(height: 36)
+                        .background(Theme.accent, in: RoundedRectangle(cornerRadius: Theme.primaryRadius, style: .continuous))
+                        .frame(minHeight: Theme.touch).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .disabled(deck.slides.isEmpty)
@@ -333,8 +333,9 @@ struct PptScreen: View {
             HStack(spacing: 0) {
                 if slidesShown { slideSidebar }
                 VStack(spacing: 0) {
-                    if let failure = deck.failure { KitBanner(text: failure).padding(12) }
+                    if let failure = deck.failure { KitBanner(text: failure) }
                     canvas
+                    if deck.canEdit { wideDock }
                     notesPanel
                 }
                 .background(Theme.desk)
@@ -368,9 +369,9 @@ struct PptScreen: View {
                 ForEach(deck.slides.indices, id: \.self) { i in
                     Button { deck.select(slide: i) } label: {
                         HStack(alignment: .top, spacing: 6) {
-                            Text("\(i + 1)").font(.system(size: 12)).foregroundStyle(Theme.sub).frame(width: 18)
+                            Text("\(i + 1)").font(.caption.monospacedDigit()).foregroundStyle(Theme.sub).frame(width: 18)
                             slideCard(i, width: 160).frame(width: 160)
-                                .overlay(RoundedRectangle(cornerRadius: 4).stroke(i == deck.current ? Theme.accent : Theme.line, lineWidth: i == deck.current ? 2 : 1))
+                                .overlay(RoundedRectangle(cornerRadius: Theme.tagRadius, style: .continuous).stroke(i == deck.current ? Theme.accent : Theme.line, lineWidth: i == deck.current ? 2 : 1))
                                 .opacity(deck.slides[i].hidden ? 0.45 : 1)
                         }
                     }
@@ -383,7 +384,25 @@ struct PptScreen: View {
             .padding(12)
         }
         .frame(width: 210)
-        .background(Theme.surface)
+        .background(Theme.grouped)
+        .overlay(alignment: .trailing) { Rectangle().fill(Theme.line).frame(width: 0.5) }
+    }
+
+    /// TabPpt's insert dock under the slide: text box, shape, picture, table, more inserts, layout, new slide.
+    private var wideDock: some View {
+        PptDock(maxWidth: 620, itemWidth: 92, items: [
+            PptDockItem(symbol: "textBox", title: tr("mob_text"), label: tr("mob_ppt_text_box"), identifier: "tab-text") {
+                deck.insert("text", extra: ["text": tr("mob_ppt_new_text")])
+            },
+            PptDockItem(symbol: "shapes", title: tr("mob_ppt_shape"), identifier: "tab-shape") { deck.insert("rectangle") },
+            PptDockItem(symbol: "picture", title: tr("slides_picture"), label: tr("markup_insert_image"), identifier: "tab-picture") { picking = true },
+            PptDockItem(symbol: "table", title: tr("ppt_dock_table"), label: tr("markup_insert_table"), identifier: "tab-table") {
+                deck.insert("table", extra: ["rows": 3, "columns": 3])
+            },
+            PptDockItem(symbol: "plus", title: tr("markup_insert"), identifier: "tab-insert") { sheet = .insert },
+            PptDockItem(symbol: "slides", title: tr("mob_ppt_layout"), identifier: "tab-layout") { sheet = .layout },
+            PptDockItem(symbol: "slideAdd", title: tr("mob_ppt_slide"), label: tr("mob_ppt_add_slide"), identifier: "tab-add-slide") { deck.addSlide() },
+        ])
     }
 
     /// Speaker notes under the slide; tapping them opens the notes editor.
@@ -391,7 +410,7 @@ struct PptScreen: View {
         let notes = deck.slides.indices.contains(deck.current) ? deck.slides[deck.current].notes : ""
         return Button { sheet = .notes } label: {
             Text(notes.isEmpty ? tr("mob_ppt_notes") : notes)
-                .font(.system(size: 15)).foregroundStyle(notes.isEmpty ? Theme.dim : Theme.sub)
+                .font(.callout).foregroundStyle(notes.isEmpty ? Theme.dim : Theme.sub)
                 .frame(maxWidth: .infinity, alignment: .topLeading)
                 .padding(16)
                 .frame(height: 120, alignment: .topLeading)
@@ -409,7 +428,7 @@ struct PptScreen: View {
     private var slideControls: some View {
         if deck.slides.indices.contains(deck.current) {
             let info = deck.slides[deck.current]
-            Text(tr("mob_ppt_slide_of", deck.current + 1, deck.slides.count)).font(.system(size: 15, weight: .semibold))
+            Text(tr("mob_ppt_slide_of", deck.current + 1, deck.slides.count)).font(.headline)
             KitSwitch(title: tr("mob_ppt_hide_slide"), isOn: Binding(get: { info.hidden }, set: { deck.setHidden(deck.current, $0) }),
                       identifier: "tab-slide-hidden")
             KitLabel(text: tr("mob_ppt_layout"))
@@ -428,13 +447,15 @@ struct PptScreen: View {
         }
         .background(Theme.desk)
         .kitAppBar(file.stem, subtitle: subtitle, nav: deck.editing ? .done : .back,
-                   navIdentifier: deck.editing ? "ppt-done" : "editor-back", titleValue: file.name, onNav: {
+                   navIdentifier: deck.editing ? "ppt-done" : "editor-back",
+                   // The word Edit is wider than an icon button: the title gives up that room.
+                   trailingCount: 4, titleValue: file.name, onNav: {
             if deck.editing {
                 deck.editing = false
                 deck.selected = nil
                 Task { await deck.flush() }
             } else {
-                Task { await deck.flush(); model.requestClose(file) }
+                Task { if await deck.flush() { model.requestClose(file) } }
             }
         }) {
             if deck.editing {
@@ -445,6 +466,15 @@ struct PptScreen: View {
             } else {
                 IconButton(symbol: "play", label: tr("mob_ppt_play"), identifier: "ppt-play") { showing = true }
                     .disabled(deck.slides.isEmpty)
+                if deck.canEdit {
+                    // Apple's Edit: the word in the accent in the navigation bar (it was a floating button).
+                    Button { deck.editing = true } label: {
+                        Text(tr("ppt_edit_button")).font(.body).foregroundStyle(Theme.accentText).lineLimit(1)
+                            .padding(.horizontal, 6).frame(minWidth: Theme.touch, minHeight: Theme.touch).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("ppt-edit")
+                }
             }
             MoreMenu(file: file, flush: { await deck.flush() }) {
                 Button { reordering = true } label: { Label(tr("mob_ppt_slides"), suite: "slides") }
@@ -462,23 +492,22 @@ struct PptScreen: View {
     // MARK: PptOverview
 
     private var overview: some View {
-        ZStack(alignment: .bottomTrailing) {
-            ScrollView {
+        ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     if let failure = deck.failure { KitBanner(text: failure) }
                     slideCard(deck.current, width: 358).padding(.horizontal, 16).padding(.top, 12)
                         .onTapGesture { showing = true }
                     let info = deck.slides.indices.contains(deck.current) ? deck.slides[deck.current] : nil
                     Text(tr("mob_ppt_slide_of", deck.current + 1, deck.slides.count) + (info?.notes.isEmpty == false ? " · " + tr("mob_ppt_has_notes") : ""))
-                        .font(.system(size: 14)).foregroundStyle(Theme.sub).padding(.horizontal, 16)
+                        .font(.subheadline).foregroundStyle(Theme.sub).padding(.horizontal, 16)
                         .accessibilityIdentifier("ppt-caption")
                     LazyVGrid(columns: [GridItem(.flexible(), spacing: 14), GridItem(.flexible(), spacing: 14)], spacing: 14) {
                         ForEach(deck.slides.indices, id: \.self) { i in
                             Button { deck.select(slide: i) } label: {
                                 HStack(alignment: .top, spacing: 6) {
-                                    Text("\(i + 1)").font(.system(size: 13)).foregroundStyle(Theme.sub)
+                                    Text("\(i + 1)").font(.footnote.monospacedDigit()).foregroundStyle(Theme.sub)
                                     slideCard(i, width: 160).opacity(deck.slides[i].hidden ? 0.45 : 1)
-                                        .overlay(RoundedRectangle(cornerRadius: 4).stroke(i == deck.current ? Theme.accent : .clear, lineWidth: 2))
+                                        .overlay(RoundedRectangle(cornerRadius: Theme.tagRadius, style: .continuous).stroke(i == deck.current ? Theme.accent : .clear, lineWidth: 2))
                                 }
                             }
                             .buttonStyle(.plain)
@@ -488,13 +517,8 @@ struct PptScreen: View {
                         }
                     }
                     .padding(.horizontal, 16)
-                    .padding(.bottom, 96)
+                    .padding(.bottom, 24)
                 }
-            }
-            if deck.canEdit {
-                KitFAB(symbol: "pen", title: tr("mob_edit"), identifier: "ppt-edit") { deck.editing = true }
-                    .padding(.trailing, 16).padding(.bottom, 24)
-            }
         }
     }
 
@@ -508,28 +532,28 @@ struct PptScreen: View {
             }
         }
         .background(Color.white)
-        .clipShape(RoundedRectangle(cornerRadius: 4))
-        .shadow(color: .black.opacity(0.12), radius: 2, y: 1)
+        .clipShape(RoundedRectangle(cornerRadius: Theme.tagRadius, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Theme.tagRadius, style: .continuous).stroke(Theme.line, lineWidth: 0.5))
+        .shadow(color: .black.opacity(0.10), radius: 3, y: 1)
     }
 
     // MARK: PptEdit
 
     private var editor: some View {
+        // The slide, the slide strip, then the floating dock (five labelled tools; shapes, pictures, tables and
+        // charts are in Insert).
         VStack(spacing: 0) {
             canvas
-            KitToolStrip {
-                KitFormatTool { if deck.selectedObject != nil { sheet = .format } }
-                KitTool(symbol: "plus", label: tr("markup_insert"), identifier: "ppt-tool-insert") { sheet = .insert }
-                KitTool(symbol: "textBox", label: tr("mob_ppt_text_box"), identifier: "ppt-tool-text") {
-                    deck.insert("text", extra: ["text": tr("mob_ppt_new_text")])
-                }
-                KitTool(symbol: "shapes", label: tr("mob_ppt_shape"), identifier: "ppt-tool-shape") { deck.insert("rectangle") }
-                KitTool(symbol: "picture", label: tr("markup_insert_image"), identifier: "ppt-tool-picture") { picking = true }
-                KitTool(symbol: "slides", label: tr("mob_ppt_layout"), identifier: "ppt-tool-layout") { sheet = .layout }
-                KitTool(symbol: "notes", label: tr("mob_ppt_notes"), identifier: "ppt-tool-notes") { sheet = .notes }
-            }
-            .tint(Theme.accent)
             strip
+            PptDock(items: [
+                PptDockItem(symbol: "textFormat", title: tr("mob_format"), identifier: "format-sheet") { sheet = .format },
+                PptDockItem(symbol: "plus", title: tr("markup_insert"), identifier: "ppt-tool-insert") { sheet = .insert },
+                PptDockItem(symbol: "textBox", title: tr("mob_text"), label: tr("mob_ppt_text_box"), identifier: "ppt-tool-text") {
+                    deck.insert("text", extra: ["text": tr("mob_ppt_new_text")])
+                },
+                PptDockItem(symbol: "slides", title: tr("mob_ppt_layout"), identifier: "ppt-tool-layout") { sheet = .layout },
+                PptDockItem(symbol: "notes", title: tr("mob_ppt_notes"), identifier: "ppt-tool-notes") { sheet = .notes },
+            ])
         }
     }
 
@@ -552,9 +576,9 @@ struct PptScreen: View {
                     if deck.objects.isEmpty {
                         Button { deck.selected = nil; sheet = .text } label: {
                             Label(tr("mob_ppt_add_title"), suite: "textBox")
-                                .font(.system(size: 17, weight: .semibold))
+                                .font(.body.weight(.semibold))
                                 .padding(.horizontal, 18).frame(minHeight: 48)
-                                .background(Theme.surface, in: Capsule())
+                                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: Theme.buttonRadius, style: .continuous))
                         }
                         .buttonStyle(.plain)
                         .position(x: fit.midX, y: fit.midY)
@@ -617,7 +641,7 @@ struct PptScreen: View {
                     ForEach(deck.slides.indices, id: \.self) { i in
                         Button { deck.select(slide: i) } label: {
                             slideCard(i, width: 72).frame(width: 72)
-                                .overlay(RoundedRectangle(cornerRadius: 4).stroke(i == deck.current ? Theme.accent : Theme.line, lineWidth: i == deck.current ? 2 : 1))
+                                .overlay(RoundedRectangle(cornerRadius: Theme.tagRadius, style: .continuous).stroke(i == deck.current ? Theme.accent : Theme.line, lineWidth: i == deck.current ? 2 : 1))
                                 .opacity(deck.slides[i].hidden ? 0.45 : 1)
                         }
                         .buttonStyle(.plain)
@@ -632,7 +656,8 @@ struct PptScreen: View {
                 }
                 .padding(.horizontal, 12).padding(.vertical, 8)
             }
-            .background(Theme.surface)
+            .background(.bar)
+            .overlay(alignment: .top) { Rectangle().fill(Theme.line).frame(height: 0.5) }
             .onChange(of: deck.current) { _, i in withAnimation { proxy.scrollTo(i, anchor: .center) } }
         }
     }
@@ -695,11 +720,11 @@ private struct PptTextSheet: View {
             close()
         }) {
             TextEditor(text: $text)
-                .font(.system(size: 17))
+                .font(.body)
                 .frame(minHeight: 160)
                 .scrollContentBackground(.hidden)
                 .padding(8)
-                .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.corner))
+                .background(Theme.fill, in: RoundedRectangle(cornerRadius: Theme.fieldRadius, style: .continuous))
                 .focused($focused)
                 .accessibilityIdentifier("ppt-text-field")
         }
@@ -766,7 +791,7 @@ private struct PptFormatSheet: View {
                             deck.format(object.id, ["underline": !object.underline])
                         }
                     }
-                    .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.corner))
+                    .background(Theme.fill, in: RoundedRectangle(cornerRadius: Theme.corner, style: .continuous))
                     HStack {
                         IconButton(symbol: "minus", label: tr("mob_smaller"), identifier: "ppt-size-down") {
                             deck.format(object.id, ["points": max(6, object.points - 2)])
@@ -783,14 +808,14 @@ private struct PptFormatSheet: View {
                         toggle("alignCenter", tr("fmt_align_center"), "ppt-align-center", false) { deck.format(object.id, ["align": "center"]) }
                         toggle("alignRight", tr("fmt_align_right"), "ppt-align-right", false) { deck.format(object.id, ["align": "right"]) }
                     }
-                    .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.corner))
+                    .background(Theme.fill, in: RoundedRectangle(cornerRadius: Theme.corner, style: .continuous))
                     KitLabel(text: tr("fmt_text_color"))
                     SwatchRow(colors: SwatchRow.text, selected: nil, identifier: "ppt-text-color") { deck.format(object.id, ["color": $0 ?? "#000000"]) }
                 } else {
-                    Text(tr("mob_ppt_no_text")).font(.system(size: 13)).foregroundStyle(Theme.sub)
+                    Text(tr("mob_ppt_no_text")).font(.footnote).foregroundStyle(Theme.sub)
                 }
         } else {
-            Text(tr("mob_ppt_select_object")).font(.system(size: 13)).foregroundStyle(Theme.sub)
+            Text(tr("mob_ppt_select_object")).font(.footnote).foregroundStyle(Theme.sub)
         }
     }
 
@@ -803,14 +828,14 @@ private struct PptFormatSheet: View {
                     if let color { deck.fill(object.id, color) }
                 }
         } else {
-            Text(tr("mob_ppt_select_object")).font(.system(size: 13)).foregroundStyle(Theme.sub)
+            Text(tr("mob_ppt_select_object")).font(.footnote).foregroundStyle(Theme.sub)
         }
     }
 
     private func toggle(_ symbol: String, _ label: String, _ id: String, _ on: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             KitIcon(name: symbol, side: 22).frame(maxWidth: .infinity, minHeight: 48)
-                .background(on ? Theme.on : .clear, in: RoundedRectangle(cornerRadius: Theme.corner)).contentShape(Rectangle())
+                .background(on ? Theme.on : .clear, in: RoundedRectangle(cornerRadius: Theme.corner, style: .continuous)).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .foregroundStyle(on ? Theme.onText : Theme.text)
@@ -849,8 +874,8 @@ private struct PptNotesSheet: View {
                  action: { deck.setNotes(notes); close() }) {
             if info?.canEditNotes == false { KitBanner(text: tr("mob_ppt_notes_locked")) }
             TextEditor(text: $notes)
-                .font(.system(size: 16)).frame(minHeight: 180).scrollContentBackground(.hidden).padding(8)
-                .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.corner))
+                .font(.body).frame(minHeight: 180).scrollContentBackground(.hidden).padding(8)
+                .background(Theme.fill, in: RoundedRectangle(cornerRadius: Theme.fieldRadius, style: .continuous))
                 .accessibilityIdentifier("ppt-notes-field")
         }
         .onAppear { notes = info?.notes ?? "" }
@@ -878,11 +903,11 @@ private struct PptReorderScreen: View {
                                     if let image = deck.image(i, width: 320) { Image(uiImage: image).resizable().scaledToFit() } else { Color.white.frame(height: 90) }
                                 }
                                 .opacity(deck.slides[i].hidden ? 0.45 : 1)
-                                .overlay(RoundedRectangle(cornerRadius: 4).stroke(i == deck.current ? Theme.accent : Theme.line, lineWidth: i == deck.current ? 3 : 1))
+                                .overlay(RoundedRectangle(cornerRadius: Theme.tagRadius, style: .continuous).stroke(i == deck.current ? Theme.accent : Theme.line, lineWidth: i == deck.current ? 3 : 1))
                                 .overlay(alignment: .topTrailing) {
                                     if deck.slides[i].hidden { KitIcon(name: "eyeOff", side: 18).padding(4).foregroundStyle(Theme.sub) }
                                 }
-                                Text("\(i + 1)").font(.system(size: 13)).foregroundStyle(Theme.sub)
+                                Text("\(i + 1)").font(.footnote.monospacedDigit()).foregroundStyle(Theme.sub)
                             }
                         }
                         .buttonStyle(.plain)
@@ -956,15 +981,12 @@ private struct PptShowScreen: View {
                         .onTapGesture { location in step(location.x > geometry.size.width / 2 ? 1 : -1) }
                 }
                 VStack {
+                    // White glyphs on dark translucent circles: readable over a dark or a white slide.
                     HStack {
-                        IconButton(symbol: "close", label: tr("close"), identifier: "ppt-show-close", action: close)
+                        showButton("close", tr("close"), "ppt-show-close", action: close)
                         Spacer()
-                        IconButton(symbol: "notes", label: tr("mob_ppt_presenter"), identifier: "ppt-show-presenter", selected: presenter) {
-                            presenter.toggle()
-                        }
+                        showButton("notes", tr("mob_ppt_presenter"), "ppt-show-presenter", on: presenter) { presenter.toggle() }
                     }
-                    .environment(\.colorScheme, .dark)
-                    .foregroundStyle(.white)
                     .padding(8)
                     Spacer()
                 }
@@ -982,6 +1004,19 @@ private struct PptShowScreen: View {
         .statusBarHidden()
     }
 
+    private func showButton(_ symbol: String, _ label: String, _ id: String, on: Bool = false, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            KitIcon(name: symbol, side: 18).foregroundStyle(on ? Theme.onFab : .white)
+                .frame(width: 36, height: 36)
+                .background(on ? AnyShapeStyle(Theme.accent) : AnyShapeStyle(Color.black.opacity(0.45)), in: Circle())
+                .frame(width: Theme.touch, height: Theme.touch).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+        .accessibilityAddTraits(on ? .isSelected : [])
+        .accessibilityIdentifier(id)
+    }
+
     private func slide(width: CGFloat) -> some View {
         let _ = deck.revision
         return Group {
@@ -996,19 +1031,21 @@ private struct PptShowScreen: View {
                 slide(width: 420).frame(maxWidth: 420)
                 ScrollView {
                     Text(deck.slides.indices.contains(index) ? deck.slides[index].notes : "")
-                        .font(.system(size: 18)).foregroundStyle(.white).frame(maxWidth: .infinity, alignment: .leading)
+                        .font(.title3).foregroundStyle(.white).frame(maxWidth: .infinity, alignment: .leading)
                         .accessibilityIdentifier("ppt-presenter-notes")
                 }
             }
             HStack {
                 TimelineView(.periodic(from: started, by: 1)) { context in
                     let seconds = Int(context.date.timeIntervalSince(started))
-                    Text(String(format: "%d:%02d", seconds / 60, seconds % 60)).font(.system(size: 20, weight: .semibold).monospacedDigit())
+                    Text(String(format: "%d:%02d", seconds / 60, seconds % 60)).font(.title2.weight(.semibold).monospacedDigit())
                         .foregroundStyle(.white).accessibilityIdentifier("ppt-presenter-timer")
                 }
                 Spacer()
-                Button(tr("mob_ppt_back")) { step(-1) }.buttonStyle(.bordered).tint(.white).accessibilityIdentifier("ppt-presenter-back")
-                Button(tr("mob_ppt_next")) { step(1) }.buttonStyle(.borderedProminent).tint(Theme.accent).accessibilityIdentifier("ppt-presenter-next")
+                Button(tr("mob_ppt_back")) { step(-1) }.buttonStyle(.bordered).buttonBorderShape(.roundedRectangle(radius: Theme.buttonRadius))
+                    .controlSize(.large).tint(.white).accessibilityIdentifier("ppt-presenter-back")
+                Button(tr("mob_ppt_next")) { step(1) }.buttonStyle(.borderedProminent).buttonBorderShape(.roundedRectangle(radius: Theme.primaryRadius))
+                    .controlSize(.large).tint(Theme.accent).accessibilityIdentifier("ppt-presenter-next")
             }
         }
         .padding(.horizontal, 24).padding(.top, 56).padding(.bottom, 16)
@@ -1039,5 +1076,54 @@ private struct PptShowScreen: View {
                 if attempt < 8 { Task { @MainActor in rotate(orientation, attempt: attempt + 1) } }
             }
         }
+    }
+}
+
+// MARK: - Dock
+
+/// One tool of the PPT dock: a short visible name, the full name for VoiceOver.
+struct PptDockItem: Identifiable {
+    let symbol: String
+    let title: String
+    var label: String? = nil
+    let identifier: String
+    let action: () -> Void
+    var id: String { identifier }
+}
+
+/// The floating dock of the slide editor (Apple system, as `KitActionBar` and the Mac's insert dock): material,
+/// radius 16, icons over short names, centred. The iPad's holds more tools, so its width and items are wider.
+struct PptDock: View {
+    var maxWidth: CGFloat = 460
+    var itemWidth: CGFloat = 76
+    let items: [PptDockItem]
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 2) {
+            ForEach(items) { item in
+                Button(action: item.action) {
+                    VStack(spacing: 3) {
+                        KitIcon(name: item.symbol, side: 22)
+                        Text(item.title).font(.caption2.weight(.medium)).lineLimit(1).minimumScaleFactor(0.7)
+                    }
+                    .frame(maxWidth: itemWidth, minHeight: 50)
+                    .frame(maxWidth: .infinity)
+                    .foregroundStyle(Theme.text)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(item.label ?? item.title)
+                .accessibilityIdentifier(item.identifier)
+            }
+        }
+        .padding(6)
+        .frame(maxWidth: maxWidth)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: Theme.dockRadius, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Theme.dockRadius, style: .continuous).stroke(Theme.line, lineWidth: 0.5))
+        .shadow(color: .black.opacity(0.12), radius: 10, y: 3)
+        .padding(.horizontal, 12).padding(.top, 6).padding(.bottom, 8)
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("ppt-dock")
     }
 }

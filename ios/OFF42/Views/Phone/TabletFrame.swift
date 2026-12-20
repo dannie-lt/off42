@@ -1,9 +1,13 @@
 import SwiftUI
 
-// The wide frame at regular width (iPad full screen; canvas TabDoc, TabXls, TabPpt): one 64-pt bar — back, sidebar
-// switch, file name and state, Undo/Redo, the file's tools, ⋮, inspector switch (and Play for a deck) — a sidebar on
-// the left, the page in the middle, a 340-pt kit inspector with tabs on the right and a 40-pt status bar. The same
-// phone screen object draws it, with the same controller, so a live width change keeps the document and its edits.
+// The wide frame at regular width (iPad full screen; canvas TabDoc, TabXls, TabPpt), as an Apple iPad document
+// toolbar (the editor toolbar role of iPadOS): back chevron, sidebar switch and the file name with its state at the
+// left; the file's main tools centred; Undo/Redo, the screen's own items (More, inspector switch, Play) at the right.
+// When the tools do not fit between them (portrait, Split View) they move to a centred format bar under the top bar
+// (scrolling only if even that is too narrow), so no command is dropped and the right-hand group stays on screen.
+// Under the bar: a sidebar on the left, the page in the middle, a 320-pt inspector with tabs on the right, and a
+// 32-pt status bar. The same phone screen object draws it, with the same controller, so a live width change keeps
+// the document and its edits.
 
 struct TabletBar<Tools: View, Trailing: View>: View {
     @Environment(AppModel.self) private var model
@@ -19,44 +23,86 @@ struct TabletBar<Tools: View, Trailing: View>: View {
     @ViewBuilder var trailing: () -> Trailing
 
     var body: some View {
-        HStack(spacing: 4) {
-            IconButton(symbol: "back", label: tr("back"), identifier: "editor-back", action: back)
+        // One bar when the tools fit between the title and the right-hand group (iPad landscape); otherwise the tools
+        // move to a centred format bar under it (iPad portrait, Split View), as Pages and Notes do.
+        ViewThatFits(in: .horizontal) {
+            VStack(spacing: 0) {
+                HStack(spacing: 0) {
+                    leading
+                    Spacer(minLength: 16)
+                    toolRow.accessibilityElement(children: .contain).accessibilityIdentifier("editor-toolbar")
+                    Spacer(minLength: 16)
+                    trailingGroup
+                }
+                .padding(.horizontal, 8)
+                .frame(height: Theme.appBar)
+                hairline
+            }
+            VStack(spacing: 0) {
+                HStack(spacing: 0) {
+                    leading
+                    Spacer(minLength: 8)
+                    trailingGroup
+                }
+                .padding(.horizontal, 8)
+                .frame(height: Theme.appBar)
+                GeometryReader { proxy in
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        toolRow.padding(.horizontal, 8).frame(minWidth: proxy.size.width, minHeight: proxy.size.height)
+                    }
+                    .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+                }
+                .frame(height: 44)
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("editor-toolbar")
+                hairline
+            }
+            .frame(minWidth: 0)
+        }
+        .background(.bar)
+    }
+
+    private var hairline: some View { Rectangle().fill(Theme.line).frame(height: 0.5) }
+
+    private var leading: some View {
+        HStack(spacing: 0) {
+            IconButton(symbol: "prev", label: tr("back"), identifier: "editor-back", side: 24, action: back)
             if hasSidebar {
                 IconButton(symbol: "sidebar", label: tr("editor_sidebar"), identifier: "sidebar-toggle", selected: sidebar) {
                     withAnimation(.snappy) { sidebar.toggle() }
                 }
             }
             VStack(alignment: .leading, spacing: 0) {
-                Text(file.stem).font(.system(size: 17, weight: .semibold)).lineLimit(1).truncationMode(.middle)
-                Text(EditorTitle.subtitle(file, model: model)).font(.system(size: 12)).foregroundStyle(Theme.sub).lineLimit(1)
+                Text(file.stem).font(.headline).lineLimit(1).truncationMode(.middle)
+                Text(EditorTitle.subtitle(file, model: model)).font(.caption).foregroundStyle(Theme.sub).lineLimit(1)
                     .accessibilityIdentifier("file-status")
             }
-            .frame(maxWidth: 220, alignment: .leading)
+            .padding(.leading, 6)
+            .frame(maxWidth: 240, alignment: .leading)
             .accessibilityElement(children: .combine)
             .accessibilityValue(file.name)
             .accessibilityIdentifier("editor-title")
+        }
+    }
+
+    private var trailingGroup: some View {
+        HStack(spacing: 0) {
             IconButton(symbol: "undo", label: tr("editor_undo"), identifier: "undo", action: undo)
-                .disabled(!canUndo).opacity(canUndo ? 1 : 0.4)
+                .disabled(!canUndo).opacity(canUndo ? 1 : 0.35)
                 .keyboardShortcut("z", modifiers: .command)
             IconButton(symbol: "redo", label: tr("editor_redo"), identifier: "redo", action: redo)
-                .disabled(!canRedo).opacity(canRedo ? 1 : 0.4)
+                .disabled(!canRedo).opacity(canRedo ? 1 : 0.35)
                 .keyboardShortcut("z", modifiers: [.command, .shift])
-            Rectangle().fill(Theme.line).frame(width: 1, height: 28).padding(.horizontal, 4)
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 2) { tools() }
-            }
-            .accessibilityElement(children: .contain)
-            .accessibilityIdentifier("editor-toolbar")
             trailing()
         }
-        .padding(.horizontal, 8)
-        .frame(height: Theme.appBar)
-        .background(Theme.background)
-        .overlay(alignment: .bottom) { Rectangle().fill(Theme.line).frame(height: 1) }
+    }
+
+    private var toolRow: some View {
+        HStack(spacing: 2) { tools() }.fixedSize()
     }
 }
 
-/// A 48-pt tool of the wide bar (its label is the accessibility name).
+/// A 44-pt tool of the wide bar (its label is the accessibility name); `on` tints it with the accent.
 struct TabletTool: View {
     let symbol: String
     let label: String
@@ -69,7 +115,7 @@ struct TabletTool: View {
     }
 }
 
-/// A pill menu of the wide bar (style, font, number format).
+/// A pop-up menu of the wide bar (style, font, number format): a grey rounded rectangle (radius 10) with a chevron.
 struct TabletPill<Content: View>: View {
     let title: String
     let identifier: String
@@ -78,20 +124,21 @@ struct TabletPill<Content: View>: View {
     var body: some View {
         Menu(content: content) {
             HStack(spacing: 6) {
-                Text(title).font(.system(size: 14)).lineLimit(1)
-                Image(systemName: "chevron.down").font(.system(size: 11, weight: .semibold))
+                Text(title).font(.subheadline).lineLimit(1)
+                KitIcon(name: "down", side: 14)
             }
             .foregroundStyle(Theme.text)
-            .padding(.horizontal, 14).frame(height: 36)
-            .overlay(Capsule().stroke(Theme.line2))
-            .contentShape(Capsule())
+            .padding(.leading, 12).padding(.trailing, 8).frame(height: 32)
+            .background(Theme.fill, in: RoundedRectangle(cornerRadius: Theme.buttonRadius, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: Theme.buttonRadius, style: .continuous))
         }
         .frame(minHeight: Theme.touch)
         .accessibilityIdentifier(identifier)
     }
 }
 
-/// The right-hand inspector: tabs on top, the content scrolling under them.
+/// The right-hand inspector (as Pages or Keynote on iPad): a segmented control of its tabs on top, the content
+/// scrolling under it, on the grouped background with a hairline at the left.
 struct TabletInspector<Content: View>: View {
     let tabs: [(Int, String)]
     @Binding var tab: Int
@@ -109,16 +156,16 @@ struct TabletInspector<Content: View>: View {
             }
         }
         .padding(16)
-        .frame(width: 340)
+        .frame(width: 320)
         .frame(maxHeight: .infinity, alignment: .top)
-        .background(Theme.sheet)
-        .overlay(alignment: .leading) { Rectangle().fill(Theme.line).frame(width: 1) }
+        .background(Theme.grouped)
+        .overlay(alignment: .leading) { Rectangle().fill(Theme.line).frame(width: 0.5) }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("inspector")
     }
 }
 
-/// The 40-pt status bar.
+/// The 32-pt status bar (footnote, tabular digits, on the bar material).
 struct TabletStatus: View {
     let leading: String
     var trailing = ""
@@ -126,15 +173,15 @@ struct TabletStatus: View {
 
     var body: some View {
         HStack {
-            Text(leading).accessibilityIdentifier(identifier)
+            Text(leading).lineLimit(1).accessibilityIdentifier(identifier)
             Spacer()
-            Text(trailing).fontWeight(.semibold).accessibilityIdentifier(identifier + "-trailing")
+            Text(trailing).fontWeight(.medium).lineLimit(1).accessibilityIdentifier(identifier + "-trailing")
         }
-        .font(.system(size: 13).monospacedDigit())
+        .font(.footnote.monospacedDigit())
         .foregroundStyle(Theme.sub)
         .padding(.horizontal, 16)
-        .frame(height: 40)
-        .background(Theme.bar)
-        .overlay(alignment: .top) { Rectangle().fill(Theme.line).frame(height: 1) }
+        .frame(height: 32)
+        .background(.bar)
+        .overlay(alignment: .top) { Rectangle().fill(Theme.line).frame(height: 0.5) }
     }
 }

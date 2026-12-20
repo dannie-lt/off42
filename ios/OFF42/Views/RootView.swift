@@ -23,12 +23,13 @@ struct RootView: View {
             if model.busy > 0 {
                 ProgressView()
                     .padding(10)
-                    .background(.regularMaterial, in: Capsule())
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                     .padding(.top, 4)
                     .accessibilityIdentifier("busy")
             }
         }
         .overlay(alignment: .bottom) { NoticeView() }
+        .fullScreenCover(item: $model.video) { VideoScreen(open: $0).environment(model) }
         .fileExporter(
             isPresented: Binding(get: { model.pendingExport != nil }, set: { if !$0 { model.pendingExport = nil } }),
             document: model.pendingExport.map { ExportDocument(bytes: $0.bytes) },
@@ -85,7 +86,10 @@ struct RootView: View {
     @ViewBuilder
     private var columns: some View {
         @Bindable var model = model
-        if model.sections.count == 1, let section = model.sections.first {
+        if model.sections.count == 1, let section = model.sections.first, section.isSuiteApp {
+            // EML42, COM42, CAL42, NOT42: each app owns its navigation (split view on iPad, stack on iPhone).
+            suiteRoot(section)
+        } else if model.sections.count == 1, let section = model.sections.first {
             NavigationStack(path: $model.path) {
                 sectionRoot(section)
                     .navigationDestination(for: Int.self) { EditorScreen(id: $0) }
@@ -103,12 +107,29 @@ struct RootView: View {
         }
     }
 
+    /// The four communication and productivity apps, in their own accents.
+    @ViewBuilder
+    private func suiteRoot(_ section: AppSection) -> some View {
+        KitScope(app: KitApp.of(product: model.productName, section: section)) {
+            switch section {
+            case .mail: EmlRoot()
+            case .com: ComRoot()
+            case .calendar: CalRoot()
+            default: NotRoot()
+            }
+        }
+    }
+
     @ViewBuilder
     private func sectionRoot(_ section: AppSection) -> some View {
-        if section.fileKind != nil {
-            // TabHome: the same files screen at both widths; at regular width its places are a docked sidebar.
-            KitScope(app: KitApp.of(product: model.productName, section: section)) { PhoneHome(section: section) }
-        } else { ToolListView(section: section) }
+        switch section {
+        case .mail, .com, .calendar, .notes: suiteRoot(section)
+        default:
+            if section.fileKind != nil {
+                // TabHome: the same files screen at both widths; at regular width its places are a docked sidebar.
+                KitScope(app: KitApp.of(product: model.productName, section: section)) { PhoneHome(section: section) }
+            } else { ToolListView(section: section) }
+        }
     }
 }
 
@@ -147,18 +168,20 @@ private struct EditorScreen: View {
             if Self.hasWideFrame(file) {
                 // TabDoc / TabXls / TabPpt: the same screen object at both widths (it draws the wide frame at regular
                 // width), so its controller, selection and unsaved edits survive a live width change.
+                // KitScope tints with the product's accent (SCN42 teal, not the PDF section's red).
                 KitScope(app: KitApp.of(product: model.productName, section: AppSection.of(file.kind))) { PhoneEditor(file: file).id(file.id) }
-                    .tint(AppSection.of(file.kind).accent)
                     .overlay(alignment: .top) { WidthToggle().padding(.top, 10) }
                     // Applied again here: a pushed screen's hosting controller takes the width from UIKit traits.
                     .environment(\.horizontalSizeClass, model.widthOverride ?? width)
             } else {
-                WidthSwitch {
-                KitScope(app: KitApp.of(product: model.productName, section: AppSection.of(file.kind))) { PhoneEditor(file: file).id(file.id) }
-            } regular: {
-                FileDetailView(file: file).id(file.id)
-            }
-            .tint(AppSection.of(file.kind).accent)
+                // Both widths in the product's accent (the regular frame too: SCN42 on iPad is teal, not PDF red).
+                KitScope(app: KitApp.of(product: model.productName, section: AppSection.of(file.kind))) {
+                    WidthSwitch {
+                        PhoneEditor(file: file).id(file.id)
+                    } regular: {
+                        FileDetailView(file: file).id(file.id)
+                    }
+                }
             }
         }
     }
@@ -284,9 +307,13 @@ private struct NoticeView: View {
                     .font(.callout)
                     .padding(.horizontal, 16)
                     .padding(.vertical, 10)
-                    .background(.regularMaterial, in: Capsule())
-                    .foregroundStyle(notice.isError ? Color.red : Color.primary)
-                    .padding(.bottom, 24)
+                    // A toast card (Apple system: material, radius 14), as KitToast.
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous).stroke(Theme.line, lineWidth: 0.5))
+                    .shadow(color: .black.opacity(0.16), radius: 12, y: 4)
+                    .foregroundStyle(notice.isError ? Theme.danger : Theme.text)
+                    // Above the floating tool dock of the editors (dock 64 + its margins), not over its tools.
+                    .padding(.bottom, Theme.actionBar + 20)
                     .padding(.horizontal, 16)
                     .accessibilityIdentifier("notice")
                     .transition(.move(edge: .bottom).combined(with: .opacity))

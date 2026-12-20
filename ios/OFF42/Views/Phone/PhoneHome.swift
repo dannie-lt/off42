@@ -157,15 +157,18 @@ struct PhoneHome: View {
                                           layoutLabel: grid ? tr("mob_as_list") : tr("mob_as_grid"),
                                           menu: {
                                               UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-                                              withAnimation(.snappy) { drawer = true }
-                                          }, layout: { grid.toggle() })
-                                .padding(.horizontal, 16).padding(.top, 12)
+                                              drawer = true
+                                          }, layout: { grid.toggle() },
+                                          create: section.creation != nil && !isScanner ? { Task { await model.create(section, in: folderURL) } } : nil,
+                                          createLabel: tr("mob_create_fab"), title: isScanner ? tr("mob_scans") : section.title)
+                                .padding(.horizontal, 16).padding(.top, 4)
                         }
                         if inFolder && !selecting && !searchingFolder { breadcrumb }
                         if searching {
                             results
                         } else {
-                            if !inFolder { typeChips.padding(.top, 12).padding(.bottom, 4) }
+                            // Type choices only when there is something to choose between (All and at least two kinds).
+                            if !inFolder && availableTypes.count > 2 { typeChips.padding(.top, 12).padding(.bottom, 4) }
                             if scope == .recent, section.creation != nil, !isScanner, !selecting { templates }
                             listHeader
                             content
@@ -178,7 +181,13 @@ struct PhoneHome: View {
                 if selecting { selectionActions }
             }
             if !selecting && !searching { fab }
-            if drawer && !wide { HomeDrawer(section: section, scope: $scope, open: $drawer, settings: $settings, addFolder: { addingFolder = true }).transition(.move(edge: .leading)) }
+        }
+        // iPhone and narrow iPad: the places open as a system sheet (Apple), not a drawer sliding over the screen.
+        .sheet(isPresented: Binding(get: { drawer && !wide }, set: { if !$0 { drawer = false } })) {
+            HomeDrawer(section: section, scope: $scope, open: $drawer, settings: $settings, addFolder: { addingFolder = true })
+                .environment(model)
+                .tint(Theme.accent)
+                .kitSheet([.medium, .large])
         }
         .background(Theme.background)
         .modifier(HomeBars(section: section, scope: $scope, selecting: $selecting, selection: $selection, inFolder: inFolder,
@@ -256,15 +265,18 @@ struct PhoneHome: View {
         let depth = folderURL.pathComponents.count - root.pathComponents.count
         let parts = [GrantedFolders.title(root)] + folderURL.pathComponents.suffix(max(depth, 0))
         return VStack(spacing: 0) {
+            // The path under the bar only below a place's top folder (there the bar's title already names it).
+            if parts.count > 1 {
             HStack(spacing: 4) {
                 ForEach(parts.indices, id: \.self) { i in
                     if i > 0 { KitIcon(name: "next", side: 14) }
                     Text(parts[i]).lineLimit(1)
                 }
             }
-            .font(.system(size: 13)).foregroundStyle(Theme.sub)
+            .font(.footnote).foregroundStyle(Theme.sub)
             .frame(maxWidth: .infinity, minHeight: 24, alignment: .leading)
             .padding(.horizontal, 16)
+            }
             HStack(spacing: 8) {
                 sortMenu
                 typeMenu
@@ -273,7 +285,7 @@ struct PhoneHome: View {
                            size: Theme.touch, tint: Theme.sub) { grid.toggle() }
             }
             .padding(.leading, 16).padding(.trailing, 12).padding(.vertical, 4)
-            Rectangle().fill(Theme.line).frame(height: 1)
+            Rectangle().fill(Theme.line).frame(height: 0.5)
         }
     }
 
@@ -317,7 +329,7 @@ struct PhoneHome: View {
             SectionHeader(title: tr("mob_create")) {
                 if section.hasTemplates {
                     Button(tr("mob_all_templates")) { choosingTemplate = true }
-                        .font(.system(size: 14, weight: .medium)).foregroundStyle(Theme.accentText)
+                        .font(.subheadline).foregroundStyle(Theme.accentText)
                         .frame(minHeight: Theme.touch)
                         .accessibilityIdentifier("from-template")
                 }
@@ -354,8 +366,11 @@ struct PhoneHome: View {
     private var content: some View {
         let shown = filtered
         if shown.isEmpty {
-            Text(tr("browser_empty"))
+            // SCN42 has Scan, not New.
+            Text(isScanner ? tr("mob_scans_empty") : tr("browser_empty"))
                 .foregroundStyle(Theme.sub)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 32)
                 .frame(maxWidth: .infinity, minHeight: 120)
                 .accessibilityIdentifier("browser-empty")
         } else if grid {
@@ -405,7 +420,8 @@ struct PhoneHome: View {
             #if SCANNER_EDITION
             KitFAB(symbol: "scanner", title: tr("mob_scan"), identifier: "scan-pages") { scanning = true }
             #endif
-        } else if section.creation != nil {
+        } else if section.creation != nil && inFolder {
+            // At the top level the header's "+" creates; inside a folder the header is the folder's bar.
             KitFAB(symbol: "plus", title: tr("mob_create_fab"), identifier: "new-file-fab") { Task { await model.create(section, in: folderURL) } }
         }
     }
@@ -440,9 +456,9 @@ struct PhoneHome: View {
                     HStack(alignment: .top, spacing: 14) {
                         KitFileType(ext: hit.item.ext)
                         VStack(alignment: .leading, spacing: 4) {
-                            Text(hit.item.name).font(.system(size: 15, weight: .medium)).foregroundStyle(Theme.text).lineLimit(1)
-                            Text(Self.marked(hit.snippet, query)).font(.system(size: 14)).foregroundStyle(Theme.sub).lineSpacing(2).lineLimit(3)
-                            Text(subtitle(of: hit.item)).font(.system(size: 12)).foregroundStyle(Theme.sub)
+                            Text(hit.item.name).font(.body).foregroundStyle(Theme.text).lineLimit(1)
+                            Text(Self.marked(hit.snippet, query)).font(.subheadline).foregroundStyle(Theme.sub).lineSpacing(2).lineLimit(3)
+                            Text(subtitle(of: hit.item)).font(.caption).foregroundStyle(Theme.sub)
                         }
                         Spacer(minLength: 0)
                     }
@@ -459,7 +475,7 @@ struct PhoneHome: View {
         }
     }
 
-    /// The snippet with the matches on a yellow mark (as the canvas).
+    /// The snippet with the matches on a yellow mark (as Find in the system apps).
     static func marked(_ text: String, _ query: String) -> AttributedString {
         var result = AttributedString(text)
         let q = query.trimmingCharacters(in: .whitespaces)
@@ -467,8 +483,9 @@ struct PhoneHome: View {
         var from = text.startIndex
         while let range = text.range(of: q, options: [.caseInsensitive, .diacriticInsensitive], range: from..<text.endIndex) {
             if let lower = AttributedString.Index(range.lowerBound, within: result), let upper = AttributedString.Index(range.upperBound, within: result) {
-                result[lower..<upper].backgroundColor = Color(rgb: 0xFDE68A)
-                result[lower..<upper].foregroundColor = Color(rgb: 0x1B1C1F)
+                // The system's find highlight: yellow under the label colour (readable in light and dark).
+                result[lower..<upper].backgroundColor = Color(uiColor: .systemYellow).opacity(0.45)
+                result[lower..<upper].foregroundColor = Theme.text
             }
             from = range.upperBound
         }
@@ -724,11 +741,13 @@ private struct TemplateCard: View {
                         Theme.page.overlay { KitIcon(name: "plus", side: 34).foregroundStyle(Theme.accent) }
                     }
                 }
-                .frame(width: 84, height: 108)
+                // The proportions of an A4 page, as the engine draws the first page.
+                .frame(width: 80, height: 113)
                 .background(Theme.page)
-                .clipped()
-                .overlay(Rectangle().stroke(Theme.line, lineWidth: 1))
-                Text(title).font(.system(size: 12)).foregroundStyle(Theme.text).lineLimit(1).frame(width: 84)
+                .clipShape(RoundedRectangle(cornerRadius: Theme.tagRadius, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: Theme.tagRadius, style: .continuous).stroke(Theme.line, lineWidth: 0.5))
+                .shadow(color: .black.opacity(0.08), radius: 2, y: 1)
+                Text(title).font(.caption).foregroundStyle(Theme.text).lineLimit(1).frame(width: 84)
             }
         }
         .buttonStyle(.plain)
@@ -764,7 +783,7 @@ private struct FileCard: View {
             .background(Theme.card)
             .clipShape(RoundedRectangle(cornerRadius: Theme.cardCorner, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: Theme.cardCorner, style: .continuous)
-                .stroke(selected ? Theme.accent : Theme.line, lineWidth: selected ? 2 : 1))
+                .stroke(selected ? Theme.accent : Theme.line, lineWidth: selected ? 2 : 0.5))
             .contentShape(Rectangle())
         } else {
             HStack(spacing: 14) {
@@ -777,6 +796,8 @@ private struct FileCard: View {
             .padding(.leading, 16).padding(.trailing, selecting ? 16 : 4)
             .frame(minHeight: 68)
             .background(selected ? Theme.selection : .clear)
+            // Apple list rows: a hairline separator inset to the text.
+            .overlay(alignment: .bottom) { Rectangle().fill(Theme.line).frame(height: 0.5).padding(.leading, selecting ? 108 : 70) }
             .contentShape(Rectangle())
         }
     }
@@ -799,7 +820,7 @@ private struct FileCard: View {
     private var pin: some View {
         if item.pinned && !selecting {
             KitIcon(name: "pin", side: 15).foregroundStyle(Theme.accentText)
-                .frame(width: 26, height: 26).background(Theme.card, in: Circle())
+                .frame(width: 26, height: 26).background(.regularMaterial, in: RoundedRectangle(cornerRadius: Theme.tagRadius, style: .continuous))
                 .shadow(color: .black.opacity(0.2), radius: 1, y: 1)
                 .accessibilityLabel(tr("browser_pinned"))
         }
@@ -817,9 +838,9 @@ private struct FileCard: View {
     private var texts: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(PhoneHome.marked(grid ? item.stem : item.name, highlight))
-                .font(.system(size: grid ? 13 : 15, weight: grid ? .medium : .regular)).foregroundStyle(Theme.text).lineLimit(1)
+                .font(grid ? .footnote.weight(.medium) : .body).foregroundStyle(Theme.text).lineLimit(1)
             if !subtitle.isEmpty {
-                Text(subtitle).font(.system(size: grid ? 12 : 13)).foregroundStyle(Theme.sub).lineLimit(1)
+                Text(subtitle).font(grid ? .caption : .footnote).foregroundStyle(Theme.sub).lineLimit(1)
             }
         }
         .accessibilityElement(children: .combine)
@@ -856,20 +877,33 @@ private struct HomeItemSheet: View {
                 HStack(spacing: 14) {
                     if item.isFolder { KitFolderIcon(side: 44) } else {
                         ThumbnailView(section: section, url: { url }, id: "sheet-" + item.id).frame(width: 44, height: 58)
-                            .overlay(Rectangle().stroke(Theme.line, lineWidth: 1))
+                            .clipShape(RoundedRectangle(cornerRadius: Theme.tagRadius, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: Theme.tagRadius, style: .continuous).stroke(Theme.line, lineWidth: 0.5))
                     }
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(item.name).font(.system(size: 16, weight: .semibold)).lineLimit(2)
-                        Text(facts).font(.system(size: 13)).foregroundStyle(Theme.sub).lineLimit(1)
+                        Text(item.name).font(.headline).lineLimit(2)
+                        Text(facts).font(.footnote).foregroundStyle(Theme.sub).lineLimit(1)
                     }
                     Spacer(minLength: 0)
-                    IconButton(symbol: "close", label: tr("close"), identifier: "item-close", size: Theme.touch, action: close)
+                    // Apple sheets close with a small round grey button.
+                    Button(action: close) {
+                        KitIcon(name: "close", side: 14).foregroundStyle(Theme.sub)
+                            .frame(width: 30, height: 30).background(Theme.fill, in: Circle())
+                            .frame(width: Theme.touch, height: Theme.touch).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(tr("close"))
+                    .accessibilityIdentifier("item-close")
+                    .padding(.trailing, -8)
                 }
-                HStack(spacing: 0) {
-                    if !item.isFolder { quick("share", tr("share"), "item-share") { act(.share) } }
-                    if !item.isFolder { quick("star", item.pinned ? tr("browser_unpin") : tr("browser_pin"), "pin-toggle") { act(.pin) } }
-                    if !item.isFolder { quick("copy", tr("mob_duplicate"), "item-duplicate") { act(.duplicate) } }
-                    quick("rename", tr("mob_rename"), "item-rename") { act(.rename) }
+                // A file's quick actions as tiles; a folder (only Rename) gets a row instead of a lone wide tile.
+                if !item.isFolder {
+                    HStack(spacing: 0) {
+                        quick("share", tr("share"), "item-share") { act(.share) }
+                        quick("star", item.pinned ? tr("browser_unpin") : tr("browser_pin"), "pin-toggle") { act(.pin) }
+                        quick("copy", tr("mob_duplicate"), "item-duplicate") { act(.duplicate) }
+                        quick("rename", tr("mob_rename"), "item-rename") { act(.rename) }
+                    }
                 }
                 // A picture's provenance (AI generated, by whom), read from its metadata.
                 if let provenance, let text = ProvenanceText.badge(provenance) {
@@ -877,11 +911,12 @@ private struct HomeItemSheet: View {
                         Image(systemName: ProvenanceText.symbol(provenance))
                             .foregroundStyle(provenance.signature == .invalid ? Theme.danger : Theme.onText)
                             .frame(width: 36, height: 36)
-                            .background(ProvenanceText.isAI(provenance) ? Theme.on : Theme.surface, in: Circle())
+                            .background(ProvenanceText.isAI(provenance) ? Theme.on : Theme.fill,
+                                        in: RoundedRectangle(cornerRadius: Theme.buttonRadius, style: .continuous))
                         VStack(alignment: .leading, spacing: 1) {
-                            Text(text).font(.system(size: 15))
+                            Text(text).font(.subheadline)
                             if let signature = ProvenanceText.signature(provenance) {
-                                Text(signature).font(.system(size: 12)).foregroundStyle(Theme.sub)
+                                Text(signature).font(.caption).foregroundStyle(Theme.sub)
                             }
                         }
                         Spacer(minLength: 0)
@@ -890,6 +925,9 @@ private struct HomeItemSheet: View {
                     .accessibilityIdentifier("item-provenance")
                 }
                 VStack(spacing: 0) {
+                    if item.isFolder {
+                        KitSheetRow(symbol: "rename", title: tr("mob_rename"), identifier: "item-rename") { act(.rename) }
+                    }
                     KitSheetRow(symbol: "folder", title: tr("mob_move"), identifier: "item-move") { act(.move) }
                     if !item.isFolder {
                         KitSheetRow(symbol: "duplicate", title: tr("mob_copy_to"), identifier: "item-copy") { act(.copy) }
@@ -934,17 +972,21 @@ private struct HomeItemSheet: View {
 
     private func fact(_ title: String, _ value: String) -> some View {
         VStack(alignment: .leading, spacing: 1) {
-            Text(title).font(.system(size: 12)).foregroundStyle(Theme.sub)
-            Text(value).font(.system(size: 14)).textSelection(.enabled)
+            Text(title).font(.caption).foregroundStyle(Theme.sub)
+            Text(value).font(.subheadline).textSelection(.enabled)
         }
     }
 
     private func quick(_ symbol: String, _ title: String, _ id: String, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
+            // Quick actions as Apple tiles: a grey rounded rectangle (radius 14) with the accent icon, the name under it.
             VStack(spacing: 6) {
-                KitIcon(name: symbol).frame(width: 52, height: 52).background(Theme.surface, in: Circle())
-                Text(title).font(.system(size: 12)).lineLimit(1)
+                KitIcon(name: symbol).foregroundStyle(Theme.accentText)
+                    .frame(maxWidth: .infinity).frame(height: 52)
+                    .background(Theme.fill, in: RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous))
+                Text(title).font(.caption).lineLimit(1).minimumScaleFactor(0.85)
             }
+            .padding(.horizontal, 4)
             .frame(maxWidth: .infinity)
         }
         .buttonStyle(.plain)
@@ -992,26 +1034,28 @@ private struct HomeDrawer: View {
     private var current: URL? { if case let .folder(url) = scope { return model.places.root(of: url) } else { return nil } }
 
     var body: some View {
+        if docked { list } else {
+            // In the sheet the list scrolls, so at the medium height its header is never pushed under the grabber.
+            ScrollView { list }.scrollBounceBehavior(.basedOnSize)
+        }
+    }
+
+    private var list: some View {
         ZStack(alignment: .leading) {
-            if !docked {
-                Color.black.opacity(0.32).ignoresSafeArea().onTapGesture { close() }
-                    .accessibilityLabel(tr("close"))
-                    .accessibilityAddTraits(.isButton)
-            }
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 12) {
                     ProductIcon(section, size: 36)
                     VStack(alignment: .leading, spacing: 0) {
-                        Text(model.productName).font(.system(size: 17, weight: .bold))
+                        Text(model.productName).font(.headline)
                         Text(section.caption(edition: model.productName).replacingOccurrences(of: model.productName + " · ", with: ""))
-                            .font(.system(size: 13)).foregroundStyle(Theme.sub)
+                            .font(.footnote).foregroundStyle(Theme.sub)
                     }
                 }
                 .padding(.horizontal, 12).padding(.top, 4).padding(.bottom, 16)
                 row(tr("browser_recent"), "history", count: "", on: scope == .recent, id: "drawer-recent") { scope = .recent }
                 let pinned = model.recents.entries(of: section).filter(\.pinned).count
                 row(tr("mob_pinned"), "star", count: pinned > 0 ? "\(pinned)" : "", on: scope == .pinned, id: "drawer-pinned") { scope = .pinned }
-                row(FileLocation.device.title, "phone", count: "", on: current == FileStore.documents, id: "drawer-device") {
+                row(FileLocation.device.title, "iphone", count: "", on: current == FileStore.documents, id: "drawer-device") {
                     scope = .folder(FileStore.documents)
                 }
                 // Folders granted through the system picker, then "Add folder".
@@ -1027,22 +1071,18 @@ private struct HomeDrawer: View {
                     }
                 }
                 row(tr("mob_add_folder"), "plus", count: "", on: false, id: "drawer-add-folder") { addFolder() }
-                Rectangle().fill(Theme.line).frame(height: 1).padding(.horizontal, 12).padding(.vertical, 10)
-                Text(tr("mob_storage")).font(.system(size: 13)).foregroundStyle(Theme.sub).padding(.horizontal, 16).padding(.bottom, 6)
+                Text(tr("mob_storage")).font(.footnote.weight(.semibold)).foregroundStyle(Theme.sub).padding(.horizontal, 12).padding(.top, 18).padding(.bottom, 4)
                 row(tr("mob_other_places"), "open", count: "", on: false, id: "drawer-browse") { model.importing = section }
-                Rectangle().fill(Theme.line).frame(height: 1).padding(.horizontal, 12).padding(.vertical, 10)
+                Spacer().frame(height: 14)
                 row(tr("mob_settings"), "settings", count: "", on: false, id: "drawer-settings") { settings = true }
-                Spacer()
+                if docked { Spacer() } else { Spacer().frame(height: 18) }
                 storage
             }
-            .padding(.horizontal, 12).padding(.vertical, 18)
-            .frame(width: docked ? 280 : 318, alignment: .leading)
+            .padding(.horizontal, 12).padding(.top, docked ? 18 : 28).padding(.bottom, 18)
+            .frame(maxWidth: docked ? 280 : .infinity, alignment: .leading)
             .frame(maxHeight: .infinity, alignment: .top)
-            .background(docked ? Theme.surface : Theme.sheet,
-                        in: UnevenRoundedRectangle(bottomTrailingRadius: docked ? 0 : 20, topTrailingRadius: docked ? 0 : 20, style: .continuous))
-            .ignoresSafeArea(edges: .bottom)
+            .background(docked ? Theme.surface : .clear)
         }
-        .accessibilityAddTraits(docked ? [] : .isModal)
     }
 
     @ViewBuilder
@@ -1053,11 +1093,11 @@ private struct HomeDrawer: View {
             VStack(alignment: .leading, spacing: 8) {
                 Text(tr("mob_device_usage", ByteCountFormatter.string(fromByteCount: used, countStyle: .file),
                         ByteCountFormatter.string(fromByteCount: Int64(total), countStyle: .file)))
-                    .font(.system(size: 13)).foregroundStyle(Theme.sub)
+                    .font(.footnote).foregroundStyle(Theme.sub)
                 GeometryReader { proxy in
                     ZStack(alignment: .leading) {
-                        Capsule().fill(Theme.surface2)
-                        Capsule().fill(Theme.accent).frame(width: proxy.size.width * CGFloat(used) / CGFloat(total))
+                        RoundedRectangle(cornerRadius: 3).fill(Theme.surface2)
+                        RoundedRectangle(cornerRadius: 3).fill(Theme.accent).frame(width: proxy.size.width * CGFloat(used) / CGFloat(total))
                     }
                 }
                 .frame(height: 6)
@@ -1069,15 +1109,16 @@ private struct HomeDrawer: View {
     private func row(_ title: String, _ symbol: String, count: String, on: Bool, id: String, action: @escaping () -> Void) -> some View {
         Button { action(); if !docked { close() } } label: {
             HStack(spacing: 14) {
-                KitIcon(name: symbol)
-                Text(title).font(.system(size: 15, weight: on ? .semibold : .regular))
+                KitIcon(name: symbol).foregroundStyle(on ? Theme.onText : Theme.accentText)
+                Text(title).font(.body.weight(on ? .semibold : .regular))
                 Spacer()
-                Text(count).font(.system(size: 13)).foregroundStyle(Theme.sub)
+                Text(count).font(.subheadline).foregroundStyle(Theme.sub)
             }
-            .padding(.horizontal, 16)
-            .frame(height: 52)
+            .padding(.horizontal, 12)
+            .frame(height: 44)
             .foregroundStyle(on ? Theme.onText : Theme.text)
-            .background(on ? Theme.on : .clear, in: Capsule())
+            // Apple sidebar selection: a rounded rectangle (radius 10) tinted with the accent.
+            .background(on ? Theme.on : .clear, in: RoundedRectangle(cornerRadius: Theme.buttonRadius, style: .continuous))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -1101,75 +1142,71 @@ private struct HomeSettings: View {
     @State private var thumbnails = Thumbnails.diskSize()
 
     var body: some View {
+        // Apple settings: an inset grouped form in a sheet, Done at the right of its bar.
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    group(tr("mob_appearance")) {
-                        KitOption(title: tr("mob_theme")) {
-                            Menu {
-                                Picker(tr("mob_theme"), selection: $appearance) {
-                                    Text(tr("mob_theme_system")).tag("system")
-                                    Text(tr("mob_theme_light")).tag("light")
-                                    Text(tr("mob_theme_dark")).tag("dark")
-                                }
-                            } label: { value(themeTitle) }
-                            .accessibilityIdentifier("settings-theme")
+            Form {
+                Section(tr("mob_appearance")) {
+                    Picker(tr("mob_theme"), selection: $appearance) {
+                        Text(tr("mob_theme_system")).tag("system")
+                        Text(tr("mob_theme_light")).tag("light")
+                        Text(tr("mob_theme_dark")).tag("dark")
+                    }
+                    .pickerStyle(.menu)
+                    .accessibilityIdentifier("settings-theme")
+                }
+                Section(tr("section_documents")) {
+                    Toggle(isOn: $openForReading) {
+                        Text(tr("mob_open_read"))
+                        Text(tr("mob_open_read_sub"))
+                    }
+                    .accessibilityIdentifier("settings-open-read")
+                }
+                Section(tr("mob_markdown_text")) {
+                    // An unset choice ("") opens Markdown in the preview.
+                    Picker(tr("mob_open_markdown"), selection: Binding(
+                        get: { markupView == DocumentViewMode.text.rawValue ? markupView : DocumentViewMode.continuous.rawValue },
+                        set: { markupView = $0 })) {
+                        Text(tr("mob_preview")).tag(DocumentViewMode.continuous.rawValue)
+                        Text(tr("view_text")).tag(DocumentViewMode.text.rawValue)
+                    }
+                    .pickerStyle(.menu)
+                    .accessibilityIdentifier("settings-markdown")
+                    Toggle(tr("mob_wrap_lines"), isOn: $wrap).accessibilityIdentifier("settings-wrap")
+                }
+                Section(tr("mob_files")) {
+                    Toggle(tr("mob_show_hidden"), isOn: $hidden).accessibilityIdentifier("settings-hidden")
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(tr("mob_thumbnails"))
+                            Text(tr("mob_thumbnails_size", ByteCountFormatter.string(fromByteCount: Int64(thumbnails), countStyle: .file)))
+                                .font(.footnote).foregroundStyle(Theme.sub)
                         }
-                    }
-                    group(tr("section_documents")) {
-                        KitSwitch(title: tr("mob_open_read"), subtitle: tr("mob_open_read_sub"), isOn: $openForReading, identifier: "settings-open-read")
-                    }
-                    group(tr("mob_markdown_text")) {
-                        KitOption(title: tr("mob_open_markdown")) {
-                            Menu {
-                                Picker(tr("mob_open_markdown"), selection: $markupView) {
-                                    Text(tr("mob_preview")).tag(DocumentViewMode.continuous.rawValue)
-                                    Text(tr("view_text")).tag(DocumentViewMode.text.rawValue)
-                                }
-                            } label: { value(markupView == DocumentViewMode.text.rawValue ? tr("view_text") : tr("mob_preview")) }
-                            .accessibilityIdentifier("settings-markdown")
+                        Spacer()
+                        Button(tr("mob_clear")) {
+                            Task { await Thumbnails.shared.clear(); thumbnails = Thumbnails.diskSize() }
                         }
-                        KitSwitch(title: tr("mob_wrap_lines"), isOn: $wrap, identifier: "settings-wrap")
-                    }
-                    group(tr("mob_files")) {
-                        KitSwitch(title: tr("mob_show_hidden"), isOn: $hidden, identifier: "settings-hidden")
-                        KitOption(title: tr("mob_thumbnails"), subtitle: tr("mob_thumbnails_size", ByteCountFormatter.string(fromByteCount: Int64(thumbnails), countStyle: .file))) {
-                            Chip(title: tr("mob_clear"), identifier: "settings-clear-thumbnails") {
-                                Task { await Thumbnails.shared.clear(); thumbnails = Thumbnails.diskSize() }
-                            }
-                        }
-                    }
-                    group(tr("about_off42").replacingOccurrences(of: "OFF42", with: model.productName)) {
-                        Text(tr("developer_credit")).font(.system(size: 15)).padding(.vertical, 6)
-                        Text(tr("privacy_note").replacingOccurrences(of: "OFF42", with: model.productName)).font(.system(size: 13)).foregroundStyle(Theme.sub)
-                        Link("info@dnn.cc", destination: URL(string: "mailto:info@dnn.cc")!).font(.system(size: 15)).padding(.vertical, 8)
+                        .buttonStyle(.borderless)
+                        .accessibilityIdentifier("settings-clear-thumbnails")
                     }
                 }
-                .padding(.bottom, 24)
+                Section {
+                    Text(tr("developer_credit"))
+                    Link("info@dnn.cc", destination: URL(string: "mailto:info@dnn.cc")!)
+                } header: {
+                    Text(tr("about_off42").replacingOccurrences(of: "OFF42", with: model.productName))
+                } footer: {
+                    Text(tr("privacy_note").replacingOccurrences(of: "OFF42", with: model.productName))
+                }
             }
-            .background(Theme.background)
-            .kitAppBar(tr("mob_settings"), nav: .back, navIdentifier: "settings-close", trailingCount: 0, onNav: { dismiss() }) { EmptyView() }
+            .navigationTitle(tr("mob_settings"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(tr("done")) { dismiss() }.fontWeight(.semibold).accessibilityIdentifier("settings-close")
+                }
+            }
         }
-    }
-
-    private var themeTitle: String {
-        switch appearance {
-        case "light": return tr("mob_theme_light")
-        case "dark": return tr("mob_theme_dark")
-        default: return tr("mob_theme_system")
-        }
-    }
-
-    private func value(_ text: String) -> some View {
-        Text(text).font(.system(size: 14)).foregroundStyle(Theme.accentText).frame(minHeight: Theme.touch)
-    }
-
-    private func group<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            SectionHeader(title: title) { EmptyView() }
-            content()
-        }
-        .padding(.horizontal, 16)
+        .tint(Theme.accent)
     }
 }
 
@@ -1188,7 +1225,7 @@ struct FolderPicker: View {
                     Button { choose(folder) } label: {
                         HStack(spacing: 14) {
                             KitFolderIcon(side: 32)
-                            Text(depth == 0 ? FileLocation.device.title : folder.lastPathComponent).font(.system(size: 15))
+                            Text(depth == 0 ? FileLocation.device.title : folder.lastPathComponent).font(.body)
                             Spacer()
                         }
                         .padding(.leading, CGFloat(max(depth, 0)) * 20)

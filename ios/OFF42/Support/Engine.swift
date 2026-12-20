@@ -1,5 +1,7 @@
 import Foundation
+import Observation
 import UniformTypeIdentifiers
+import UIKit
 
 /// The off42 engine (rust/crates/off42-mobile through its UniFFI Swift bindings). Every call is synchronous and some
 /// take seconds on large files, so the UI awaits them through `Engine.run`, which runs them off the main thread.
@@ -156,6 +158,8 @@ enum Files {
         for ext in extensions {
             if let type = UTType(filenameExtension: ext), !types.contains(type) { types.append(type) }
         }
+        // IMG42 also plays videos (AVFoundation formats; the others open with an explanation).
+        if kind == .image { types += VideoFormats.pickerTypes().filter { !types.contains($0) } }
         if kind == .document {
             types += [.plainText, .html, .rtf, .sourceCode, .json, .xml, .yaml, .script, .log].filter { !types.contains($0) }
         }
@@ -233,4 +237,42 @@ enum DocumentPage {
         }
         return "<!doctype html><html><head><meta charset=\"utf-8\">\(head)</head><body>\(html)</body></html>"
     }
+}
+
+@MainActor
+protocol PendingFileEditor: AnyObject {
+    var hasPendingChanges: Bool { get }
+    func flush() async -> Bool
+}
+
+extension EditorSaveQueue {
+    func flush(_ write: @escaping @MainActor () async throws -> Void, model: AppModel) async -> Bool {
+        await flush(write, onError: { error in
+            model.notify(error is CancellationError ? tr("file_unwritable") : error.engineMessage, error: true)
+        })
+    }
+}
+
+/// Cost estimates apply to decoded pixels. NSCache can evict earlier under system memory pressure.
+final class EditorImageCache {
+    private let cache = NSCache<NSString, UIImage>()
+
+    init(mebibytes: Int) {
+        cache.countLimit = 64
+        cache.totalCostLimit = mebibytes * 1024 * 1024
+    }
+
+    subscript(key: String) -> UIImage? {
+        get { cache.object(forKey: key as NSString) }
+        set {
+            guard let image = newValue, let raster = image.cgImage else {
+                cache.removeObject(forKey: key as NSString)
+                return
+            }
+            let cost = raster.bytesPerRow * raster.height
+            if cost <= cache.totalCostLimit { cache.setObject(image, forKey: key as NSString, cost: cost) }
+        }
+    }
+
+    func removeAll() { cache.removeAllObjects() }
 }

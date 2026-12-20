@@ -39,6 +39,8 @@ enum FileOps {
                     files.append(url)
                 } else if url.pathExtension.lowercased() == "zip" {
                     files.append(url)
+                } else if kind == nil || kind == .image, VideoFormats.isVideo(url) {
+                    files.append(url)
                 }
             }
             return (folders, files)
@@ -190,6 +192,8 @@ actor TextIndex {
     func text(of url: URL) async -> String {
         let key = Thumbnails.key(for: url)
         if let text = texts[key] { return text }
+        // Videos have no text to search (and are not read into memory for it).
+        if VideoFormats.isVideo(url) { return "" }
         let text = await Task.detached(priority: .utility) { () -> String in
             guard let bytes = try? FileStore.read(url) else { return "" }
             return Self.extract(bytes, ext: normalizedExtension(name: url.lastPathComponent))

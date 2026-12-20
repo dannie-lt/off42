@@ -310,7 +310,7 @@ struct SlideCanvas: View {
                         .font(.system(size: 22 * scale, weight: .medium))
                         .padding(.horizontal, 10 * scale)
                         .padding(.vertical, 4 * scale)
-                        .background(Color.gray.opacity(0.18), in: Capsule())
+                        .background(Color.gray.opacity(0.18), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                         .foregroundStyle(Color.gray)
                 }
             }

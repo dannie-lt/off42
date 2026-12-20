@@ -44,7 +44,7 @@ struct SheetData {
 /// (one step of the file's Undo history, saved in place).
 @MainActor
 @Observable
-final class SheetController {
+final class SheetController: PendingFileEditor {
     private(set) var sheets: [String] = []
     private(set) var sheet = SheetData()
     var index = 0
@@ -76,9 +76,9 @@ final class SheetController {
     @ObservationIgnored private weak var model: AppModel?
     @ObservationIgnored private var session: EditSession?
     @ObservationIgnored private var loadedBytes: Data?
-    @ObservationIgnored private(set) var dirty = false
-    @ObservationIgnored private var saveTask: Task<Void, Never>?
-    @ObservationIgnored private var saving = false
+    private var saves = EditorSaveQueue()
+    var dirty: Bool { saves.dirty }
+    var hasPendingChanges: Bool { dirty || editingInput }
     /// The session could not open the workbook (the screen falls back to the older editor).
     var unsupported = false
 
@@ -89,12 +89,17 @@ final class SheetController {
         guard file.bytes != loadedBytes else { return }
         let bytes = file.bytes, ext = ext
         do {
-            let session = try await Engine.run { try EditSession.open(bytes: bytes, ext: ext) }
-            guard model.files.first(where: { $0.id == file.id })?.bytes == bytes else { return }
+            let requested = index
+            let (session, root) = try await Engine.run {
+                let session = try EditSession.open(bytes: bytes, ext: ext)
+                session.useFileHistory()
+                return (session, try Self.snapshot(session, index: requested))
+            }
+            guard !Task.isCancelled, !dirty, fileID == file.id, model.files.first(where: { $0.id == file.id })?.bytes == bytes else { return }
             self.session = session
             loadedBytes = bytes
-            dirty = false
-            refresh()
+            saves = EditorSaveQueue()
+            if index == requested { display(root) } else { refresh() }
             if case let .spreadsheet(workbook)? = file.content, workbook.readOnly { readOnly = true }
             if !FileStore.savesInPlace(file) && file.url != nil { readOnly = true }
         } catch {
@@ -102,12 +107,23 @@ final class SheetController {
         }
     }
 
-    /// Reads the sheet on screen again from the session.
+    nonisolated private static func snapshot(_ session: EditSession, index: Int) throws -> [String: Any] {
+        let options = #"{"sheet":\#(index),"maxRows":\#(Engine.maxRows),"maxCols":\#(Engine.maxCols)}"#
+        let json = try session.snapshot(optionsJson: options)
+        guard let root = try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any] else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        return root
+    }
+
+    /// An edit needs its new grid before the next selection or keyboard command.
     func refresh() {
         guard let session else { return }
-        let options = #"{"sheet":\#(index),"maxRows":\#(Engine.maxRows),"maxCols":\#(Engine.maxCols)}"#
-        guard let json = try? session.snapshot(optionsJson: options),
-              let root = try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any] else { return }
+        do { display(try Self.snapshot(session, index: index)) }
+        catch { model?.notify(error.engineMessage, error: true) }
+    }
+
+    private func display(_ root: [String: Any]) {
         sheets = ((root["sheets"] as? [[String: Any]]) ?? []).map { $0["name"] as? String ?? "" }
         readOnly = !(root["editable"] as? Bool ?? false)
         reason = root["reason"] as? String
@@ -117,6 +133,8 @@ final class SheetController {
         for entry in (s["cells"] as? [[Any]]) ?? [] where entry.count == 3 {
             guard let r = entry[0] as? Int, let c = entry[1] as? Int else { continue }
             data.cells[CellKey(row: r, column: c)] = entry[2] as? String ?? ""
+            data.usedRows = max(data.usedRows, r + 1)
+            data.usedColumns = max(data.usedColumns, c + 1)
         }
         for entry in (s["inputs"] as? [[Any]]) ?? [] where entry.count == 3 {
             guard let r = entry[0] as? Int, let c = entry[1] as? Int else { continue }
@@ -129,8 +147,8 @@ final class SheetController {
                 if let format = style["format"] as? String { data.formats[CellKey(row: r, column: c)] = format }
             }
         }
-        data.usedRows = max(s["rows"] as? Int ?? 0, (data.cells.keys.map(\.row).max() ?? -1) + 1)
-        data.usedColumns = max(s["cols"] as? Int ?? 0, (data.cells.keys.map(\.column).max() ?? -1) + 1)
+        data.usedRows = max(s["rows"] as? Int ?? 0, data.usedRows)
+        data.usedColumns = max(s["cols"] as? Int ?? 0, data.usedColumns)
         if let frozen = s["frozen"] as? [Int], frozen.count == 2 { data.frozenRows = frozen[0]; data.frozenColumns = frozen[1] }
         for entry in (s["widths"] as? [[Any]]) ?? [] where entry.count == 2 {
             if let c = entry[0] as? Int, let w = (entry[1] as? NSNumber)?.doubleValue { data.widths[c] = CGFloat(w) * 0.9 }
@@ -352,7 +370,7 @@ final class SheetController {
                 return
             }
         }
-        if editingInput { commitInput(move: false) }
+        if editingInput && !commitInput(move: false) { return }
         self.line = line
         selection = range
         readInput()
@@ -368,7 +386,8 @@ final class SheetController {
     }
 
     /// Writes the input into the selected cell (a formula when it starts with "="), then moves down when asked.
-    func commitInput(move: Bool, deltaColumn: Int = 0, deltaRow: Int? = nil) {
+    @discardableResult
+    func commitInput(move: Bool, deltaColumn: Int = 0, deltaRow: Int? = nil) -> Bool {
         let targetSheet = originSheet ?? index
         let targetSelection = originSelection ?? selection
         let switchedSheet = targetSheet != index
@@ -386,7 +405,11 @@ final class SheetController {
         let old = sheet.inputs[key] ?? sheet.cells[key] ?? ""
         if draft != old, !readOnly {
             input = draft
-            run(["command": "set_cells", "sheet": index, "range": CellRange.address(key.row, key.column), "values": [[draft]]])
+            guard run(["command": "set_cells", "sheet": index, "range": CellRange.address(key.row, key.column), "values": [[draft]]]) != nil else {
+                editingInput = true
+                input = draft
+                return false
+            }
         } else {
             input = draft
         }
@@ -404,6 +427,7 @@ final class SheetController {
             readInput()
             revision += 1
         }
+        return true
     }
 
     private func updateSummary() {
@@ -426,7 +450,6 @@ final class SheetController {
         guard !readOnly, let session, let data = try? JSONSerialization.data(withJSONObject: command) else { return nil }
         do {
             let json = try session.apply(commandJson: String(decoding: data, as: UTF8.self))
-            dirty = true
             scheduleSave()
             refresh()
             return try? JSONSerialization.jsonObject(with: Data(json.utf8), options: .fragmentsAllowed)
@@ -487,12 +510,15 @@ final class SheetController {
     /// Σ: the sum of the numbers above (or of the selected column block, written under it).
     func autoSum() {
         if !selection.isSingle {
-            let target = min(selection.bottom + 1, Engine.maxRows - 1)
-            run(["command": "set_cells", "sheet": index, "range": CellRange.address(target, selection.left),
+            let target = selection.bottom + 1
+            let destination = CellKey(row: target, column: selection.left)
+            guard target < Engine.maxRows, (sheet.inputs[destination] ?? sheet.cells[destination] ?? "").isEmpty else { return }
+            run(["command": "set_cells", "sheet": index, "require_empty": true, "range": CellRange.address(target, selection.left),
                  "values": [["=SUM(\(CellRange.address(selection.top, selection.left)):\(CellRange.address(selection.bottom, selection.left)))"]]])
             return
         }
         let key = selection.anchor
+        guard (sheet.inputs[key] ?? sheet.cells[key] ?? "").isEmpty else { return }
         var top = key.row
         while top > 0, let text = sheet.cells[CellKey(row: top - 1, column: key.column)], Sheets.looksNumeric(text) { top -= 1 }
         guard top < key.row else {
@@ -506,7 +532,7 @@ final class SheetController {
             revision += 1
             return
         }
-        run(["command": "set_cells", "sheet": index, "range": CellRange.address(key.row, key.column),
+        run(["command": "set_cells", "sheet": index, "require_empty": true, "range": CellRange.address(key.row, key.column),
              "values": [["=SUM(\(CellRange.address(top, key.column)):\(CellRange.address(key.row - 1, key.column)))"]]])
     }
 
@@ -524,7 +550,7 @@ final class SheetController {
             requestedCaretUTF16 = effectiveCaretUTF16
             return
         }
-        if editingInput { commitInput(move: false) }
+        if editingInput && !commitInput(move: false) { return }
         index = sheet
         selection = .cell(0, 0)
         refresh()
@@ -552,32 +578,32 @@ final class SheetController {
 
     // MARK: Saving
 
-    func scheduleSave(after delay: Duration = .milliseconds(400)) {
-        saveTask?.cancel()
-        saveTask = Task { [weak self] in
-            try? await Task.sleep(for: delay)
-            guard !Task.isCancelled else { return }
-            await self?.flush()
-        }
+    private func scheduleSave() {
+        saves.changed(after: .milliseconds(400)) { [weak self] in _ = await self?.saveSession() }
     }
 
-    func flush() async {
-        saveTask?.cancel()
-        while saving { try? await Task.sleep(for: .milliseconds(20)) }
-        guard dirty, let session, let model, let file = model.files.first(where: { $0.id == fileID }) else { return }
-        saving = true
-        defer { saving = false }
-        dirty = false
-        let ext = ext
-        do {
+    @discardableResult
+    func flush() async -> Bool {
+        if editingInput && !commitInput(move: false) { return false }
+        return await saveSession()
+    }
+
+    private func saveSession() async -> Bool {
+        guard dirty else { return true }
+        guard let session, let model else { return false }
+        let id = fileID, ext = ext, queue = saves
+        return await queue.flush({ [self] in
+            guard saves === queue, fileID == id,
+                  let file = model.files.first(where: { $0.id == id }),
+                  file.bytes == loadedBytes else { throw CancellationError() }
             let bytes = try await Engine.run { try session.save(ext: ext, dropPackageParts: false) }
-            loadedBytes = bytes
-            try await model.replace(file, with: bytes)
-        } catch is CancellationError {
-        } catch {
-            dirty = true
-            model.notify(error.engineMessage, error: true)
-        }
+            guard saves === queue, fileID == id else { throw CancellationError() }
+            if bytes != file.bytes {
+                try await model.replace(file, with: bytes)
+                guard saves === queue, fileID == id else { throw CancellationError() }
+                loadedBytes = bytes
+            }
+        }, model: model)
     }
 
     var canUndo: Bool { dirty || (model?.canUndo(fileID) ?? false) }
@@ -585,8 +611,7 @@ final class SheetController {
 
     func history(undo: Bool) {
         Task {
-            if editingInput { commitInput(move: false) }
-            await flush()
+            guard await flush() else { return }
             guard let model, let file = model.files.first(where: { $0.id == fileID }) else { return }
             model.history(file, undo: undo)
         }

@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Markdown/HTML and plain-text/source files on a phone (MdRead, MdSource, MdToc, TxtCode, TxtPlain, TxtEncoding):
-/// the kit app bar (back, name, "Markdown" or "Python · UTF-8 · LF", find, contents, Undo/Redo, More), the
+/// the kit app bar (back, name, save state, find, contents, Undo/Redo, More), the
 /// Preview | Text segments for Markdown/HTML, the shared editors below. Changes are saved automatically.
 struct TextScreen: View {
     @Environment(AppModel.self) private var model
@@ -83,11 +83,12 @@ struct TextScreen: View {
     private var showsCode: Bool { markup.map(\.showsMarkup) ?? true }
 
     private var subtitle: String {
+        // The save state, as in DOC42's other screens; the language, encoding and line ending are in the status line
+        // at the bottom, so the bar does not repeat (and truncate) them.
+        let status = model.statusLine(file, short: true)
         switch file.content {
-        case .markup?:
-            let status = model.statusLine(file, short: true)
-            return status.isEmpty ? SaveAs.formatName(file.ext) : status
-        case let .text(session)?: return session.facts
+        case .markup?: return status.isEmpty ? SaveAs.formatName(file.ext) : status
+        case let .text(session)?: return status.isEmpty ? session.facts : status
         default: return ""
         }
     }
@@ -152,7 +153,7 @@ private struct ContentsSheet: View {
                 ForEach(headings) { heading in
                     Button { go(heading.start) } label: {
                         Text(heading.title)
-                            .font(.system(size: 15, weight: heading.level == 1 ? .semibold : .regular))
+                            .font(heading.level == 1 ? .body.weight(.semibold) : .body)
                             .foregroundStyle(heading.index == currentHeading ? Theme.onText : Theme.text)
                             .lineLimit(2)
                             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)

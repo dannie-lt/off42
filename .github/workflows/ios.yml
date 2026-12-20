@@ -280,24 +280,26 @@ jobs:
         env:
           TEST_RUNNER_OFF42_SCREENSHOTS: ${{ runner.temp }}/screenshots
         run: |
+          set -o pipefail
           xcodebuild -project ios/OFF42.xcodeproj -scheme OFF42 -configuration Debug \
             -destination "id=${{ steps.simulator.outputs.udid }}" -derivedDataPath build/dd \
             -resultBundlePath build/OFF42-${{ matrix.device }}.xcresult -parallel-testing-enabled NO \
-            test-without-building 2>&1 | tee build/test.log | grep -E '^(Test Case|Test Suite|.*error:|\*\* )' || true
+            test-without-building 2>&1 | tee build/test.log | grep -E '^(Test Case|Test Suite|.*error:|\*\* )'
           grep -qE '\*\* TEST (EXECUTE )?SUCCEEDED \*\*' build/test.log
       - name: Dark mode (${{ matrix.device }})
         env:
           TEST_RUNNER_OFF42_SCREENSHOTS: ${{ runner.temp }}/screenshots
           TEST_RUNNER_OFF42_SYSTEM_APPEARANCE: dark
         run: |
+          set -o pipefail
+          trap 'xcrun simctl ui "${{ steps.simulator.outputs.udid }}" appearance light' EXIT
           # The system setting itself, as a user would change it; the test checks the app's pixels follow it.
           xcrun simctl ui "${{ steps.simulator.outputs.udid }}" appearance dark
           xcodebuild -project ios/OFF42.xcodeproj -scheme OFF42 -configuration Debug \
             -destination "id=${{ steps.simulator.outputs.udid }}" -derivedDataPath build/dd \
             -resultBundlePath build/OFF42-${{ matrix.device }}-dark.xcresult \
             -only-testing:OFF42UITests/AppUITests/testAppearanceFollowsTheSystem \
-            test-without-building 2>&1 | tee build/test-dark.log | grep -E '^(Test Case|.*error:|\*\* )' || true
-          xcrun simctl ui "${{ steps.simulator.outputs.udid }}" appearance light
+            test-without-building 2>&1 | tee build/test-dark.log | grep -E '^(Test Case|.*error:|\*\* )'
           cat build/test-dark.log >> build/test.log
           grep -qE '\*\* TEST (EXECUTE )?SUCCEEDED \*\*' build/test-dark.log
       - name: Test summary
@@ -322,4 +324,5 @@ jobs:
           path: |
             build/OFF42-${{ matrix.device }}*.xcresult
             build/test.log
+            build/test-dark.log
           retention-days: 7

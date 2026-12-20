@@ -64,10 +64,9 @@ struct PhoneTemplates: View {
             TemplatePreview(template: template)
                 .frame(maxWidth: .infinity)
                 .padding(12)
-                .background(Theme.card, in: RoundedRectangle(cornerRadius: Theme.corner))
-                .overlay(RoundedRectangle(cornerRadius: Theme.corner).stroke(Theme.line))
-            Text(template.name).font(.system(size: 14, weight: .medium)).foregroundStyle(Theme.text).lineLimit(2)
-            Text(HomeType.of(template.ext).title).font(.system(size: 12)).foregroundStyle(Theme.sub)
+                .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous))
+            Text(template.name).font(.subheadline.weight(.medium)).foregroundStyle(Theme.text).lineLimit(2)
+            Text(HomeType.of(template.ext).title).font(.caption).foregroundStyle(Theme.sub)
         }
         .contentShape(Rectangle())
     }

@@ -11,12 +11,12 @@ struct PhoneEditor: View {
     var body: some View {
         Group {
             switch file.content {
-            case let .document(html, _)?: DocScreen(file: file, html: html)
-            case let .spreadsheet(workbook)?: SheetScreen(file: file, workbook: workbook)
+            case let .document(html, _)?: DocScreen(file: file, html: html, editor: model.editor(for: file.id, make: DocEditor()))
+            case let .spreadsheet(workbook)?: SheetScreen(file: file, workbook: workbook, controller: model.editor(for: file.id, make: SheetController()))
             case .markup?, .text?: TextScreen(file: file)
             case let .pdf(info)?: PdfScreen(file: file, info: info)
             case let .image(preview)?: ImageScreen(file: file, preview: preview)
-            case .presentation?: PptScreen(file: file)
+            case .presentation?: PptScreen(file: file, deck: model.editor(for: file.id, make: PptController()))
             default: FileDetailView(file: file)
             }
         }
@@ -61,7 +61,7 @@ struct MoreMenu<Extra: View>: View {
     var pages: Binding<Bool>? = nil
     var sheet: Int? = nil
     /// Writes pending edits into the file first.
-    var flush: () async -> Void = {}
+    var flush: () async -> Bool = { true }
     @ViewBuilder var extra: () -> Extra
     @State private var savingAs = false
     @State private var sending = false
@@ -70,22 +70,22 @@ struct MoreMenu<Extra: View>: View {
         KitMore(identifier: "save-menu") {
             if !FileStore.savesInPlace(file) || file.url == nil {
                 Button {
-                    if file.kind == .document && !SaveAs.savesInOwnFormat(file.ext) { savingAs = true }
-                    else { Task { await flush(); await model.saveAs(current, to: file.ext) } }
+                    if file.kind == .document && !SaveAs.savesInOwnFormat(file.ext) { Task { if await flush() { savingAs = true } } }
+                    else { Task { guard await flush() else { return }; await model.saveAs(current, to: file.ext) } }
                 } label: { Label(tr("text_save"), suite: "download") }
                 .accessibilityIdentifier("doc-save")
             }
-            Button { Task { await flush(); savingAs = true } } label: { Label(tr("save_as_dialog"), suite: "download") }
+            Button { Task { guard await flush() else { return }; savingAs = true } } label: { Label(tr("save_as_dialog"), suite: "download") }
                 .accessibilityIdentifier("save-as")
             if let pages {
                 Toggle(isOn: pages) { Label(tr("mob_view_pages"), suite: "pages") }
                     .accessibilityIdentifier("view-pages")
             }
-            Button { Task { await flush(); await Printing.print(current, sheet: sheet, model: model) } } label: {
+            Button { Task { guard await flush() else { return }; await Printing.print(current, sheet: sheet, model: model) } } label: {
                 Label(tr("mob_print"), suite: "print")
             }
             .accessibilityIdentifier("print")
-            Button { Task { await flush(); sending = true } } label: { Label(tr("share"), suite: "share") }
+            Button { Task { guard await flush(), model.synchronizedFile(current) != nil else { return }; sending = true } } label: { Label(tr("share"), suite: "share") }
                 .accessibilityIdentifier("share")
             extra()
         }
@@ -93,7 +93,7 @@ struct MoreMenu<Extra: View>: View {
             PhoneSaveAs(file: current, sheet: sheet) { savingAs = false }
         }
         .sheet(isPresented: $sending) {
-            SendSheet(file: model.syncText(current), sheet: sheet) { sending = false }
+            SendSheet(file: current, sheet: sheet) { sending = false }
         }
     }
 
@@ -101,7 +101,7 @@ struct MoreMenu<Extra: View>: View {
 }
 
 extension MoreMenu where Extra == EmptyView {
-    init(file: OpenedFile, pages: Binding<Bool>? = nil, sheet: Int? = nil, flush: @escaping () async -> Void = {}) {
+    init(file: OpenedFile, pages: Binding<Bool>? = nil, sheet: Int? = nil, flush: @escaping () async -> Bool = { true }) {
         self.init(file: file, pages: pages, sheet: sheet, flush: flush, extra: { EmptyView() })
     }
 }

@@ -10,11 +10,14 @@ struct OFF42App: App {
                 .environment(model)
                 // "Open in" / share to OFF42 from Files, Mail and other apps (document types in Info.plist).
                 .onOpenURL { url in Task { await model.open(url: url) } }
+                #if DEBUG || OFF42_AUDIT
                 .task { await UITestHooks.apply(to: model) }
+                #endif
         }
     }
 }
 
+#if DEBUG || OFF42_AUDIT
 /// Launch hooks for the UI tests only, driven by environment variables that only XCUITest sets:
 /// OFF42_UITEST_OPEN (file paths, one per line, opened through the same path as "Open in") and
 /// OFF42_UITEST_START (a section, optionally "/tool"), OFF42_UITEST_DOCUMENTS (fixtures copied into the app's Documents
@@ -60,3 +63,5 @@ enum UITestHooks {
         }
     }
 }
+
+#endif

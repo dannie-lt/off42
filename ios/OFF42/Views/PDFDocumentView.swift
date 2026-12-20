@@ -76,19 +76,24 @@ struct PDFDocumentView: View {
         .onChange(of: page) { _, value in state.index = value - 1 }
     }
 
+    /// The bottom of the reader (Apple system): the chosen tool's hint and, on iPhone, the page number float as small
+    /// cards over the page; under them the floating tool dock (PDF42) or Add Pages (SCN42); on iPad the status bar
+    /// with the page and zoom closes the window. The page scrolls under all of it.
     @ViewBuilder
     private var bottom: some View {
-        VStack(spacing: 0) {
+        VStack(spacing: 6) {
             if markup, let hint {
                 Text(hint)
                     .font(.footnote)
                     .foregroundStyle(state.pdfTool == .signature ? Color.green : Color.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 14)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 12)
                     .padding(.vertical, 6)
-                    .background(.bar)
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: Theme.buttonRadius, style: .continuous))
+                    .padding(.horizontal, 16)
                     .accessibilityIdentifier("pdf-tool-hint")
             }
+            if sizeClass != .regular && pageCount > 0 { pagePill }
             if markup {
                 MarkupBar(tool: Binding(get: { state.pdfTool }, set: { state.pdfTool = $0 }), redraw: { drawingSignature = true },
                           hasSignature: signature != nil)
@@ -96,23 +101,21 @@ struct PDFDocumentView: View {
             #if SCANNER_EDITION
             if scanner && info.editable {
                 AddScanPagesButton(file: file)
-                    .frame(maxWidth: .infinity, minHeight: 44)
-                    .background(.bar)
-                    .overlay(alignment: .top) { Divider() }
+                    .font(.body.weight(.semibold))
+                    .padding(.horizontal, 20)
+                    .frame(minHeight: 50)
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: Theme.dockRadius, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: Theme.dockRadius, style: .continuous).stroke(Theme.line, lineWidth: 0.5))
+                    .shadow(color: .black.opacity(0.14), radius: 12, y: 4)
+                    .padding(.bottom, 8)
             }
             #endif
             if sizeClass == .regular && pageCount > 0 {
                 EditorStatusBar(text: tr("pdf_page", page, pageCount), identifier: "pdf-page-label") {
                     ZoomControl(zoom: $zoom)
                 }
-            } else if pageCount > 0 && !markup {
-                pagePill.padding(.vertical, 8)
-            }
-        }
-        // iPhone with the markup tools: the page number floats over the page, just above the tools.
-        .overlay(alignment: .top) {
-            if sizeClass != .regular && markup && pageCount > 0 {
-                pagePill.alignmentGuide(.top) { $0[.bottom] + 8 }
+            } else if !markup && !(scanner && info.editable) {
+                Color.clear.frame(height: 4)
             }
         }
     }
@@ -122,7 +125,7 @@ struct PDFDocumentView: View {
             .font(.footnote.monospacedDigit())
             .padding(.horizontal, 12)
             .padding(.vertical, 6)
-            .background(.regularMaterial, in: Capsule())
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: Theme.buttonRadius, style: .continuous))
             .accessibilityIdentifier("pdf-page-label")
     }
 
@@ -176,24 +179,27 @@ struct PDFDocumentView: View {
     }
 }
 
-/// Pen, Text, Rectangle, Signature, Select — 44 pt targets, the chosen tool filled in the accent colour; choosing it
-/// again puts it away. A long press on Signature draws a new one.
+/// Pen, Text, Box, Sign, Select in the floating dock (as `KitActionBar`: material, radius 16, icon and short name);
+/// the chosen tool in the accent tint; choosing it again puts it away. A long press on Sign draws a new signature.
 private struct MarkupBar: View {
     @Binding var tool: PDFTool?
     let redraw: () -> Void
     let hasSignature: Bool
 
     var body: some View {
-        HStack(spacing: 0) {
+        HStack(alignment: .top, spacing: 2) {
             ForEach(PDFTool.allCases) { item in
                 let active = tool == item
                 Button { tool = active ? nil : item } label: {
-                    Image(suite: item.symbol)
-                        .frame(width: 44, height: 40)
-                        .foregroundStyle(active ? AnyShapeStyle(Color.white) : AnyShapeStyle(.primary))
-                        .background(active ? AnyShapeStyle(.tint) : AnyShapeStyle(.clear), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                        .frame(maxWidth: .infinity, minHeight: 48)
-                        .contentShape(Rectangle())
+                    VStack(spacing: 3) {
+                        KitIcon(name: item.symbol, side: 22)
+                        Text(tr(shortKey(item))).font(.caption2.weight(.medium)).lineLimit(1).minimumScaleFactor(0.8)
+                    }
+                    .frame(maxWidth: 76, minHeight: 50)
+                    .frame(maxWidth: .infinity)
+                    .foregroundStyle(active ? Theme.onText : Theme.text)
+                    .background(active ? Theme.on : .clear, in: RoundedRectangle(cornerRadius: Theme.buttonRadius, style: .continuous))
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(tr(item.titleKey))
@@ -206,12 +212,24 @@ private struct MarkupBar: View {
                 }
             }
         }
-        .padding(.horizontal, 8)
-        .padding(.bottom, 2)
-        .background(.bar)
-        .overlay(alignment: .top) { Divider() }
+        .padding(6)
+        .frame(maxWidth: 460)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: Theme.dockRadius, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Theme.dockRadius, style: .continuous).stroke(Theme.line, lineWidth: 0.5))
+        .shadow(color: .black.opacity(0.14), radius: 12, y: 4)
+        .padding(.horizontal, 12).padding(.bottom, 8)
+        .frame(maxWidth: .infinity)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("pdf-markup-bar")
+    }
+
+    /// Short names that fit the dock in every language (the full name is the accessibility label).
+    private func shortKey(_ item: PDFTool) -> String {
+        switch item {
+        case .rectangle: return "mob_img_box"
+        case .signature: return "mob_pdf_sign"
+        default: return item.titleKey
+        }
     }
 }
 
@@ -388,7 +406,7 @@ private struct SignaturePad: View {
                             Image(uiImage: photo).resizable().scaledToFit().padding(12).accessibilityIdentifier("signature-photo-preview")
                         } else {
                             PhotosPicker(selection: $photoItem, matching: .images) {
-                                Label(tr("mob_sign_choose_photo"), suite: "picture").font(.system(size: 15, weight: .semibold))
+                                Label(tr("mob_sign_choose_photo"), suite: "picture").font(.subheadline.weight(.semibold))
                             }
                             .accessibilityIdentifier("signature-photo-pick")
                         }
@@ -396,7 +414,7 @@ private struct SignaturePad: View {
                 }
                 .frame(height: 200)
                 .frame(maxWidth: .infinity)
-                .background(Color.white, in: RoundedRectangle(cornerRadius: 12))
+                .background(Color.white, in: RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous))
                 .overlay(alignment: .bottom) {
                     Rectangle().fill(Color(white: 0.75)).frame(height: 1).padding(.horizontal, 24).padding(.bottom, 46)
                 }

@@ -12,10 +12,27 @@ EDITIONS = {
     "XLS42": (["spreadsheets"], ["Excel workbook", "OpenDocument spreadsheet", "CSV"]),
     "PPT42": (["presentations"], ["PowerPoint presentation", "OpenDocument presentation"]),
     "PDF42": (["pdf"], ["PDF"]),
-    "IMG42": (["images"], ["Raster image"]),
+    # IMG42 also plays and edits videos (AVFoundation formats; 2026-12-20).
+    "IMG42": (["images"], ["Raster image", "Video"]),
     "SCN42": (["pdf"], ["PDF"]),
     "LBL42": (["labels"], []),
+    # The communication and productivity apps (Apple system, 2026-12-20): the files their screens import
+    # (EmlState.importMailFiles, ComAppState.handleIncoming, CalStore.importICS, NotState.importNotes).
+    "EML42": (["mail"], ["Mail message"]),
+    "COM42": (["com"], ["Contact card", "Calendar"]),
+    "CAL42": (["calendar"], ["Calendar"]),
+    "NOT42": (["notes"], ["Markdown", "Plain text"]),
 }
+# Privacy texts and URL schemes of the combined app, kept per edition only where its code asks for that access or
+# handles that link. The texts are localized by InfoPlist/InfoPlist.xcstrings (SCN42: SCN42/InfoPlist.xcstrings).
+USAGE = {
+    "COM42": ["NSCameraUsageDescription", "NSMicrophoneUsageDescription", "NSContactsUsageDescription"],
+    "EML42": ["NSContactsUsageDescription"],
+    "CAL42": ["NSCalendarsFullAccessUsageDescription"],
+}
+URL_SCHEMES = {"COM42": ["com42"], "CAL42": ["webcal"]}
+USAGE_KEYS = ["NSCameraUsageDescription", "NSMicrophoneUsageDescription", "NSContactsUsageDescription",
+              "NSCalendarsFullAccessUsageDescription"]
 
 
 def main():
@@ -25,6 +42,10 @@ def main():
         info = dict(TEMPLATE, CFBundleDisplayName=app, OFF42Sections=sections)
         # A separate store record owns each export questionnaire.
         info.pop("ITSAppUsesNonExemptEncryption", None)
+        # Background audio (Picture in Picture, playback with the screen locked) only where an app plays media.
+        info.pop("UIBackgroundModes", None)
+        if app == "IMG42":
+            info["UIBackgroundModes"] = ["audio"]
         types = [dict(item, CFBundleTypeRole="Editor") for item in TEMPLATE["CFBundleDocumentTypes"]
                  if item["CFBundleTypeName"] in formats]
         if len(types) != len(formats):
@@ -42,8 +63,21 @@ def main():
                 info[key] = entries
             else:
                 info.pop(key)
+        for key in USAGE_KEYS:
+            if key not in USAGE.get(app, []):
+                info.pop(key, None)
+        # URL types: CAL42 subscribes to webcal(s):// links, COM42 joins com42:// call links.
+        prefixes = URL_SCHEMES.get(app, [])
+        url_types = [item for item in TEMPLATE["CFBundleURLTypes"]
+                     if any(s.startswith(p) for s in item["CFBundleURLSchemes"] for p in prefixes)]
+        if url_types:
+            info["CFBundleURLTypes"] = url_types
+        else:
+            info.pop("CFBundleURLTypes", None)
         if app == "SCN42":
             info["NSCameraUsageDescription"] = "Scan paper documents into a PDF on this device."
+        if app == "COM42":
+            info["UIBackgroundModes"] = ["audio", "voip"]
         (output / f"{app}.plist").write_bytes(plistlib.dumps(info, sort_keys=False))
 
 

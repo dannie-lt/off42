@@ -260,6 +260,65 @@ final class TextFileTests: XCTestCase {
         XCTAssertEqual(TextFiles.languageName("python"), "Python")
     }
 
+    @MainActor
+    func testExportingCopyDoesNotCancelInPlaceSave() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let url = folder.appendingPathComponent("original.md")
+        let data = try fixture("sample.md")
+        try data.write(to: url)
+        let model = AppModel(environment: ["OFF42_UITEST_EXPORT_DIR": folder.path])
+        let opened = await model.openBytes(name: "original.md", type: nil, bytes: data, folder: folder, url: url)
+        let file = try XCTUnwrap(opened)
+        XCTAssertTrue(FileStore.savesInPlace(file))
+        guard case let .markup(session)? = file.content else { return XCTFail("not markup") }
+        try session.apply(["op": "replace", "from": 0, "to": 0, "text": "Edited "])
+        // No timer race. Save As synchronizes the source and saveNow simulates the next save on close.
+        await model.saveAs(file, to: "md", name: "copy", into: folder)
+        let copy = try Data(contentsOf: folder.appendingPathComponent("copy.md"))
+        XCTAssertNotEqual(copy, data)
+        XCTAssertTrue(String(decoding: copy, as: UTF8.self).hasPrefix("# Edited Quarterly notes"))
+        await model.saveNow(file.id)
+        XCTAssertEqual(try Data(contentsOf: url), copy)
+        XCTAssertEqual(model.files.first?.url, url)
+    }
+
+    @MainActor
+    func testTypingDuringWriteIsStillPendingUntilLatestBytesReachDisk() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let url = folder.appendingPathComponent("original.md")
+        let original = try fixture("sample.md")
+        try original.write(to: url)
+        let model = AppModel(environment: ["OFF42_UITEST_EXPORT_DIR": folder.path])
+        let opened = await model.openBytes(name: "original.md", type: nil, bytes: original, folder: folder, url: url)
+        let file = try XCTUnwrap(opened)
+        guard case let .markup(session)? = file.content else { return XCTFail("not markup") }
+        try session.apply(["op": "replace", "from": 0, "to": 0, "text": "First "])
+        let first = session.bytes()
+        await model.saveNow(file.id) { bytes, target in
+            XCTAssertEqual(bytes, first)
+            try session.apply(["op": "replace", "from": 0, "to": 0, "text": "Second "])
+            try FileStore.write(bytes, to: target)
+        }
+        let second = session.bytes()
+        XCTAssertNotEqual(first, second)
+        XCTAssertEqual(try Data(contentsOf: url), first)
+        XCTAssertEqual(model.saveStates[file.id], .edited)
+        XCTAssertEqual(model.files.first?.bytes, second)
+        await model.saveNow(file.id) { _, _ in throw CocoaError(.fileWriteNoPermission) }
+        guard case .failed = model.saveStates[file.id] else { return XCTFail("write failure was hidden") }
+        XCTAssertEqual(try Data(contentsOf: url), first)
+        XCTAssertEqual(model.files.first?.bytes, second)
+        await model.saveAll()
+        XCTAssertEqual(try Data(contentsOf: url), second)
+        XCTAssertEqual(model.saveStates[file.id], .saved)
+        model.requestClose(file)
+        XCTAssertTrue(model.files.isEmpty)
+    }
+
     /// The model saves the edited text in its own format and converts it for others.
     @MainActor
     func testSaveAsWritesTheEditedSourceAndConvertsOtherFormats() async throws {

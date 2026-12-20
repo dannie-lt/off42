@@ -231,7 +231,7 @@ private struct ScopePicker: View {
                         .padding(.horizontal, 14)
                         .frame(minHeight: 36)
                         .foregroundStyle(selected ? AnyShapeStyle(Color.white) : AnyShapeStyle(.primary))
-                        .background(selected ? AnyShapeStyle(.tint) : AnyShapeStyle(Color(.tertiarySystemFill)), in: Capsule())
+                        .background(selected ? AnyShapeStyle(.tint) : AnyShapeStyle(Color(.tertiarySystemFill)), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                         .frame(minHeight: 44)
                         .contentShape(Rectangle())
                 }

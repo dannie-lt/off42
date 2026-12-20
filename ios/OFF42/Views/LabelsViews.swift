@@ -9,6 +9,10 @@ func codeFormatTitle(_ format: String?) -> String {
     case "datamatrix": return "Data Matrix"
     case "code128": return "Code 128"
     case "aztec": return "Aztec"
+    // The linear retail codes of label sheets (their names are the standards' own, not translated).
+    case "ean13": return "EAN-13"
+    case "upca": return "UPC-A"
+    case "code39": return "Code 39"
     default: return tr("labels_none")
     }
 }

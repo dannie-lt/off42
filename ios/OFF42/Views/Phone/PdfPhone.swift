@@ -216,9 +216,9 @@ struct PdfFillBar: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text(fill.name).font(.system(size: 13, weight: .semibold)).lineLimit(1).accessibilityIdentifier("pdf-fill-name")
+                Text(fill.name).font(.footnote.weight(.semibold)).lineLimit(1).accessibilityIdentifier("pdf-fill-name")
                 Spacer()
-                Text(tr("mob_find_of", fill.index + 1, fill.fields.count)).font(.system(size: 12)).foregroundStyle(Theme.sub)
+                Text(tr("mob_find_of", fill.index + 1, fill.fields.count)).font(.caption.monospacedDigit()).foregroundStyle(Theme.sub)
                     .accessibilityIdentifier("pdf-fill-count")
             }
             HStack(spacing: 6) {
@@ -227,19 +227,19 @@ struct PdfFillBar: View {
                         ForEach(field.options, id: \.self) { option in Button(option) { fill.value = option } }
                     } label: {
                         HStack {
-                            Text(fill.value.isEmpty ? fill.name : fill.value).font(.system(size: 16)).lineLimit(1)
+                            Text(fill.value.isEmpty ? fill.name : fill.value).font(.body).lineLimit(1)
                             Spacer(minLength: 0)
                             KitIcon(name: "down", side: 18)
                         }
                         .padding(.horizontal, 14).frame(height: 44)
-                        .background(Theme.surface, in: Capsule())
+                        .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.fieldRadius, style: .continuous))
                     }
                     .accessibilityIdentifier("pdf-fill-choice")
                 } else if fill.isButton {
                     Button { fill.toggle() } label: {
                         HStack(spacing: 10) {
                             KitIcon(name: fill.isOn ? "checkCircle" : "circle").foregroundStyle(fill.isOn ? Theme.accent : Theme.sub)
-                            Text(fill.name).font(.system(size: 15))
+                            Text(fill.name).font(.body)
                             Spacer(minLength: 0)
                         }
                         .frame(height: 44).contentShape(Rectangle())
@@ -249,12 +249,12 @@ struct PdfFillBar: View {
                     .accessibilityIdentifier("pdf-fill-check")
                 } else {
                     TextField(fill.name, text: $fill.value)
-                        .font(.system(size: 16))
+                        .font(.body)
                         .focused($focused)
                         .submitLabel(.next)
                         .onSubmit { fill.show(fill.index + 1, in: view); focused = true }
                         .padding(.horizontal, 14).frame(height: 44)
-                        .background(Theme.surface, in: Capsule())
+                        .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.fieldRadius, style: .continuous))
                         .accessibilityIdentifier("pdf-fill-field")
                 }
                 IconButton(symbol: "up", label: tr("mob_previous"), identifier: "pdf-fill-previous") { fill.show(fill.index - 1, in: view) }
@@ -262,8 +262,8 @@ struct PdfFillBar: View {
             }
         }
         .padding(.horizontal, 12).padding(.vertical, 8)
-        .background(Theme.bar)
-        .overlay(alignment: .top) { Rectangle().fill(Theme.line).frame(height: 1) }
+        .background(.bar)
+        .overlay(alignment: .top) { Rectangle().fill(Theme.line).frame(height: 0.5) }
         .onAppear { focused = !fill.isButton && !fill.isChoice }
     }
 }
@@ -354,11 +354,11 @@ struct PdfPagesScreen: View {
                 .frame(height: 200)
                 .frame(maxWidth: .infinity)
                 .background(Color.white)
-                .overlay(RoundedRectangle(cornerRadius: 6).stroke(on ? Theme.accent : Theme.line, lineWidth: on ? 3 : 1))
+                .overlay(RoundedRectangle(cornerRadius: Theme.tagRadius, style: .continuous).stroke(on ? Theme.accent : Theme.line, lineWidth: on ? 3 : 1))
                 .overlay(alignment: .topTrailing) {
                     if on { KitIcon(name: "checkCircle").foregroundStyle(Theme.accent).padding(6) }
                 }
-                Text("\(i + 1)").font(.system(size: 13)).foregroundStyle(Theme.sub)
+                Text("\(i + 1)").font(.footnote.monospacedDigit()).foregroundStyle(Theme.sub)
             }
         }
         .buttonStyle(.plain)
@@ -379,7 +379,7 @@ struct PdfPagesScreen: View {
         let one = selected.count == 1 ? selected.first : nil
         let none = selected.isEmpty
         return KitActionBar(items: [
-            KitAction(symbol: "rotate", label: tr("image_rotate"), identifier: "pdf-pages-rotate", enabled: !none) {
+            KitAction(symbol: "rotate", label: tr("mob_img_rotate"), identifier: "pdf-pages-rotate", enabled: !none) {
                 let pages = Array(selected)
                 run { try PDFEdit.rotatePages($0, pages) }
             },
@@ -488,7 +488,7 @@ struct ScanEdgesScreen: View {
             GeometryReader { geometry in
                 let fit = AVMakeRect(aspectRatio: image.size, insideRect: CGRect(origin: .zero, size: geometry.size).insetBy(dx: 24, dy: 24))
                 ZStack(alignment: .topLeading) {
-                    Color(rgb: 0x111214)
+                    Color.black
                     Image(uiImage: image).resizable().frame(width: fit.width, height: fit.height).offset(x: fit.minX, y: fit.minY)
                     Path { path in
                         path.addLines(corners.map { point(in: fit, $0) })
@@ -519,6 +519,9 @@ struct ScanEdgesScreen: View {
                 .fontWeight(.semibold)
                 .accessibilityIdentifier("edges-apply")
             }
+            // The page lies on a dark stage: the bar is drawn dark too, so its title and buttons stay readable.
+            .toolbarColorScheme(.dark, for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
         }
     }
 

@@ -29,8 +29,14 @@ info = plistlib.loads(pathlib.Path(sys.argv[1]).read_bytes())
 name = sys.argv[2]
 if info["CFBundleIdentifier"] != f"cc.off42.{name.lower()}" or info["CFBundleDisplayName"] != name:
     sys.exit(f"{name}: bundle identity mismatch")
-if not info.get("OFF42Sections") or bool(info.get("NSCameraUsageDescription")) != (name == "SCN42"):
+# The camera: SCN42 scans pages, COM42 shows the caller's video (prepare-store-targets.py).
+if not info.get("OFF42Sections") or bool(info.get("NSCameraUsageDescription")) != (name in ("SCN42", "COM42")):
     sys.exit(f"{name}: wrong editor or camera configuration")
+usage = {"COM42": {"NSCameraUsageDescription", "NSMicrophoneUsageDescription", "NSContactsUsageDescription"},
+         "EML42": {"NSContactsUsageDescription"}, "CAL42": {"NSCalendarsFullAccessUsageDescription"},
+         "SCN42": {"NSCameraUsageDescription"}}.get(name, set())
+if {k for k in info if k.endswith("UsageDescription")} != usage:
+    sys.exit(f"{name}: privacy texts differ from the access its code asks for")
 if "signatures" in info["OFF42Sections"]:
     sys.exit(f"{name}: signatures and stamps belong in the open PDF editor")
 PY

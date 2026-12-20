@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Editors in the combined iPhone and iPad library. SCN42 opens its own capture interface.
 enum AppSection: String, CaseIterable, Identifiable, Hashable {
-    case documents, spreadsheets, presentations, pdf, images, labels
+    case documents, spreadsheets, presentations, pdf, images, labels, mail, com, calendar, notes
 
     var id: String { rawValue }
 
@@ -14,6 +14,10 @@ enum AppSection: String, CaseIterable, Identifiable, Hashable {
         case .images: return tr("section_images")
         case .pdf: return "PDF"
         case .labels: return tr("section_labels")
+        case .mail: return tr("section_mail")
+        case .com: return tr("section_calls")
+        case .calendar: return tr("section_calendar")
+        case .notes: return tr("section_notes")
         }
     }
 
@@ -25,6 +29,10 @@ enum AppSection: String, CaseIterable, Identifiable, Hashable {
         case .images: return "ProductIMG42"
         case .pdf: return edition == "SCN42" ? "ProductSCN42" : "ProductPDF42"
         case .labels: return "ProductLBL42"
+        case .mail: return "ProductEML42"
+        case .com: return "ProductCOM42"
+        case .calendar: return "ProductCAL42"
+        case .notes: return "ProductNOT42"
         }
     }
 
@@ -37,6 +45,10 @@ enum AppSection: String, CaseIterable, Identifiable, Hashable {
         case .images: return Color(rgb: 0xB94C82)
         case .pdf: return Color(rgb: 0xD23F31)
         case .labels: return Color(rgb: 0x0B8A8A)
+        case .mail: return Color(rgb: 0x2563EB)
+        case .com: return Color(rgb: 0x5B53F0)
+        case .calendar: return Color(rgb: 0xE11D48)
+        case .notes: return Color(rgb: 0xD97706)
         }
     }
 
@@ -72,8 +84,15 @@ enum AppSection: String, CaseIterable, Identifiable, Hashable {
         case .pdf: return "PDF42"
         case .images: return "IMG42"
         case .labels: return "LBL42"
+        case .mail: return "EML42"
+        case .com: return "COM42"
+        case .calendar: return "CAL42"
+        case .notes: return "NOT42"
         }
     }
+
+    /// EML42, COM42, CAL42 and NOT42: apps with their own screens, not a files home and editors.
+    var isSuiteApp: Bool { [.mail, .com, .calendar, .notes].contains(self) }
 
     /// "From Template…" beside New (DOC42, XLS42, PPT42; LBL42 picks a label stock in its own tools).
     var hasTemplates: Bool { [.documents, .spreadsheets, .presentations].contains(self) }
@@ -85,7 +104,7 @@ enum AppSection: String, CaseIterable, Identifiable, Hashable {
         case .presentations: return .presentation
         case .pdf: return .pdf
         case .images: return .image
-        case .labels: return nil
+        case .labels, .mail, .com, .calendar, .notes: return nil
         }
     }
 
@@ -102,7 +121,7 @@ enum AppSection: String, CaseIterable, Identifiable, Hashable {
         case .documents: return "DOCX, ODT, RTF, Markdown, HTML, TXT"
         case .spreadsheets: return "XLSX, ODS, XLS, CSV"
         case .presentations: return "PPTX, ODP"
-        case .images: return "PNG, JPEG, BMP, WebP"
+        case .images: return "PNG, JPEG, BMP, WebP, MP4, MOV"
         default: return "PDF"
         }
     }

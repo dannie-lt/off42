@@ -8,7 +8,8 @@ import XCTest
 final class EngineTests: XCTestCase {
     func testNavigationLoadsEveryProductIconFromTheApp() throws {
         let expected: [AppSection: String] = [.documents: "ProductDOC42", .spreadsheets: "ProductXLS42",
-            .presentations: "ProductPPT42", .images: "ProductIMG42", .pdf: "ProductPDF42", .labels: "ProductLBL42"]
+            .presentations: "ProductPPT42", .images: "ProductIMG42", .pdf: "ProductPDF42", .labels: "ProductLBL42",
+            .mail: "ProductEML42", .com: "ProductCOM42", .calendar: "ProductCAL42", .notes: "ProductNOT42"]
         XCTAssertEqual(Set(expected.keys), Set(AppSection.allCases))
         for (section, name) in expected {
             XCTAssertEqual(section.productIconName(edition: "OFF42"), name)

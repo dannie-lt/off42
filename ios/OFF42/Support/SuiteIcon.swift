@@ -8,8 +8,16 @@ import UIKit
 enum SuiteIcon {
     /// The suite icon for an SF Symbol or suite name, or nil when the set has no counterpart.
     static func name(for symbol: String) -> String? {
+        // The Apple set's own SF-name map first (handset vs smartphone, video camera, tray, …).
+        if let apple = AppleIconData.sfSymbols[symbol] { return apple }
         if SuiteIconData.icons[symbol] != nil || SuiteIconData.aliases[symbol] != nil { return symbol }
-        return SuiteIconData.sfSymbols[symbol]
+        if let mapped = SuiteIconData.sfSymbols[symbol] { return mapped }
+        // "<icon>.fill": the filled variant of an Apple or suite icon named directly.
+        if symbol.hasSuffix(".fill") {
+            let base = String(symbol.dropLast(5))
+            if AppleIconData.icons[base] != nil || SuiteIconData.icons[base] != nil { return base }
+        }
+        return nil
     }
 
     /// The icon's path on the 24-unit grid (y down), and whether it is filled rather than stroked.
@@ -21,10 +29,17 @@ enum SuiteIcon {
 
     /// A template image `side` points square (scaled with Dynamic Type for the body style). SF names ending
     /// in ".fill" give the solid variant: closed outlines filled, marks inside them knocked out.
-    static func image(_ symbol: String, side: CGFloat = 22, scaled: Bool = true) -> UIImage? {
-        guard let name = name(for: symbol), let (filled, path) = path(name) else { return nil }
-        let solid = symbol.hasSuffix(".fill")
+    /// On iPhone and iPad (the Apple system) the drawing comes from OFF42's Apple set when it has the icon;
+    /// `suiteDrawing` forces the cross-platform drawing (for comparisons).
+    static func image(_ symbol: String, side: CGFloat = 22, scaled: Bool = true, solid: Bool = false,
+                      weight: AppleIcon.Weight = .regular, suiteDrawing: Bool = false) -> UIImage? {
+        guard let name = name(for: symbol) else { return nil }
+        let solid = solid || symbol.hasSuffix(".fill")
         let side = scaled ? UIFontMetrics(forTextStyle: .body).scaledValue(for: side) : side
+        if !suiteDrawing, let apple = AppleIcon.image(SuiteIconData.aliases[name] ?? name, side: side, solid: solid, weight: weight) {
+            return apple
+        }
+        guard let (filled, path) = path(name) else { return nil }
         let format = UIGraphicsImageRendererFormat.preferred()
         let image = UIGraphicsImageRenderer(size: CGSize(width: side, height: side), format: format).image { context in
             let ctx = context.cgContext
@@ -53,7 +68,7 @@ enum SuiteIcon {
         return image.withRenderingMode(.alwaysTemplate)
     }
 
-    private static func build(_ s: [Float]) -> CGPath {
+    static func build(_ s: [Float]) -> CGPath {
         let p = CGMutablePath()
         var i = 0
         func v(_ k: Int) -> CGFloat { CGFloat(s[i + k]) }
@@ -102,8 +117,8 @@ extension UIImage {
 
 extension Image {
     /// The suite icon for an SF Symbol or suite name, tinted by the foreground style like a symbol.
-    init(suite symbol: String, side: CGFloat = 22) {
-        if let image = SuiteIcon.image(symbol, side: side) {
+    init(suite symbol: String, side: CGFloat = 22, solid: Bool = false, weight: AppleIcon.Weight = .regular) {
+        if let image = SuiteIcon.image(symbol, side: side, solid: solid, weight: weight) {
             self.init(uiImage: image)
         } else {
             self.init(systemName: symbol)

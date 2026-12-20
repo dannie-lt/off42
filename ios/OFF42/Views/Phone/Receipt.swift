@@ -94,7 +94,7 @@ struct ReceiptSheet: View {
             KitField(text: $fields.date, placeholder: "31.12.2026", identifier: "receipt-date")
             KitLabel(text: tr("mob_receipt_total"))
             KitField(text: $fields.total, placeholder: "0.00", identifier: "receipt-total")
-            Text(tr("mob_receipt_hint")).font(.system(size: 13)).foregroundStyle(Theme.sub)
+            Text(tr("mob_receipt_hint")).font(.footnote).foregroundStyle(Theme.sub)
         }
         .onAppear { fields = ReceiptFields.read(text) }
     }

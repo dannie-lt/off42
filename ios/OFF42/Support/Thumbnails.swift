@@ -49,6 +49,13 @@ actor Thumbnails {
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         let key = Self.key(for: url)
+        // A video: a frame drawn by AVFoundation from the file where it is (never read into memory).
+        if VideoFormats.isVideo(url) {
+            if let cached = memory.object(forKey: key as NSString) { return cached }
+            guard let frame = await VideoFormats.thumbnail(url, width: Self.pixelWidth) else { return nil }
+            memory.setObject(frame, forKey: key as NSString)
+            return frame
+        }
         return await image(key: key) { try FileStore.read(url) } ext: { normalizedExtension(name: url.lastPathComponent) }
     }
 

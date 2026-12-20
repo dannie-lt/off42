@@ -31,7 +31,7 @@ struct KitPreview: View {
 private struct KitCaption: View {
     let text: String
     var body: some View {
-        Text(text.uppercased()).font(.system(size: 12, weight: .semibold)).kerning(0.4).foregroundStyle(Theme.sub)
+        Text(text).font(.footnote.weight(.semibold)).foregroundStyle(Theme.sub)
             .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).padding(.top, 18).padding(.bottom, 8)
     }
 }
@@ -46,13 +46,17 @@ private struct BarSample<Trailing: View>: View {
 
     var body: some View {
         HStack(spacing: 2) {
-            if nav != .none {
-                IconButton(symbol: nav.symbol, label: nav.label, identifier: "sample-nav", side: nav == .done ? 24 : 22,
-                           tint: nav == .done ? Theme.accentText : (tinted ? Theme.onText : Theme.text)) {}
+            if nav == .done {
+                // Edit mode ends with the word Done in the accent (as KitAppBar draws it).
+                Text(nav.label).font(.body.weight(.semibold)).foregroundStyle(Theme.accentText)
+                    .padding(.horizontal, 8).frame(minHeight: Theme.touch)
+            } else if nav != .none {
+                IconButton(symbol: nav.symbol, label: nav.label, identifier: "sample-nav", side: nav == .back ? 24 : 22,
+                           tint: tinted ? Theme.onText : Theme.accentText) {}
             }
             VStack(alignment: .leading, spacing: 1) {
-                Text(title).font(.system(size: 18, weight: .medium)).lineLimit(1).foregroundStyle(tinted ? Theme.onText : Theme.text)
-                if !subtitle.isEmpty { Text(subtitle).font(.system(size: 12)).foregroundStyle(Theme.sub) }
+                Text(title).font(.headline).lineLimit(1).foregroundStyle(tinted ? Theme.onText : Theme.text)
+                if !subtitle.isEmpty { Text(subtitle).font(.caption).foregroundStyle(Theme.sub) }
             }
             .padding(.leading, 4)
             Spacer(minLength: 0)
@@ -60,8 +64,8 @@ private struct BarSample<Trailing: View>: View {
         }
         .padding(.horizontal, 4)
         .frame(height: Theme.appBar)
-        .background(tinted ? Theme.on : Theme.background)
-        .overlay(alignment: .bottom) { if !tinted { Rectangle().fill(Theme.line).frame(height: 1) } }
+        .background(tinted ? AnyShapeStyle(Theme.on) : AnyShapeStyle(.bar))
+        .overlay(alignment: .bottom) { if !tinted { Rectangle().fill(Theme.line).frame(height: 0.5) } }
     }
 }
 
@@ -74,7 +78,8 @@ private struct KitBarsPage: View {
         ScrollView {
             VStack(spacing: 0) {
                 KitCaption(text: "Home of every app")
-                KitHomeHeader(text: $query, placeholder: "Search by name and text", layoutSymbol: "list", layoutLabel: "List", menu: {}, layout: {})
+                KitHomeHeader(text: $query, placeholder: "Search by name and text", layoutSymbol: "list", layoutLabel: "List", menu: {}, layout: {},
+                              create: {}, createLabel: "New", title: "Documents")
                     .padding(.horizontal, 16)
                 KitChipRow {
                     ForEach(["All", "Word", "Markdown", "Text"], id: \.self) { t in
@@ -88,7 +93,7 @@ private struct KitBarsPage: View {
                     IconButton(symbol: "comment", label: "Comments", identifier: "kit-comments") {}
                     KitMore {}
                 }
-                KitCaption(text: "Edit mode: the Done check at the left")
+                KitCaption(text: "Edit mode: the word Done at the left")
                 BarSample(nav: .done, title: "Supply contract No. 14/12") {
                     IconButton(symbol: "undo", label: "Undo", identifier: "kit-undo") {}
                     IconButton(symbol: "redo", label: "Redo", identifier: "kit-redo") {}
@@ -112,7 +117,7 @@ private struct KitBarsPage: View {
                     KitTool(symbol: "numberedList", label: "Numbers", identifier: "kit-numbers") {}
                     KitTool(symbol: "checkCircle", label: "Tasks", identifier: "kit-tasks") {}
                 }
-                KitCaption(text: "Bottom action bar")
+                KitCaption(text: "Floating tool dock")
                 KitActionBar(items: [
                     KitAction(symbol: "share", label: "Share", identifier: "kit-a1") {},
                     KitAction(symbol: "folder", label: "Move", identifier: "kit-a2") {},
@@ -140,8 +145,7 @@ private struct KitControlsPage: View {
                 KitCaption(text: "Main action of the screen")
                 HStack(spacing: 0) {
                     Spacer()
-                    KitFAB(symbol: "scanner", title: "Scan", identifier: "kit-fab-scan") {}.padding(.trailing, -16).padding(.bottom, -24)
-                    KitFAB(symbol: "pen", title: "Edit", identifier: "kit-fab-edit") {}.padding(.bottom, -24)
+                    KitFAB(symbol: "scanner", title: "Scan", identifier: "kit-fab-scan") {}.padding(.bottom, -24)
                 }
                 .padding(.bottom, 8)
                 KitCaption(text: "Step and sheet buttons")
@@ -153,7 +157,7 @@ private struct KitControlsPage: View {
                     KitPrimaryButton(title: "Save", identifier: "kit-save") {}
                 }
                 .padding(.horizontal, 16)
-                KitCaption(text: "Choices are chips")
+                KitCaption(text: "Choices are rounded buttons")
                 KitChoices(items: [("pdf", "PDF"), ("docx", "Word (DOCX)"), ("odt", "ODT"), ("md", "Markdown"), ("txt", "Text")],
                            selection: $format, identifier: "kit-format")
                     .padding(.horizontal, 16)
@@ -199,14 +203,14 @@ private struct KitOverlaysPage: View {
                 .font(.system(size: 16)).lineSpacing(6)
                 .frame(height: 150, alignment: .topLeading)
                 .padding(.horizontal, 20).padding(.vertical, 16)
-                .background(Theme.page, in: RoundedRectangle(cornerRadius: 4))
+                .background(Theme.page, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
                 .padding(12)
                 .background(Theme.desk)
                 .overlay(alignment: .bottomLeading) {
                     KitContextBar(items: [("Cut", "kit-cut", {}), ("Copy", "kit-copy", {}), ("Paste", "kit-paste", {}), ("Select", "kit-select", {})])
                         .padding(.leading, 22).padding(.bottom, 24)
                 }
-                Text("The dark bar above a selection: actions on the text or object.").font(.system(size: 13)).foregroundStyle(Theme.sub)
+                Text("The edit menu above a selection: actions on the text or object.").font(.footnote).foregroundStyle(Theme.sub)
                     .padding(.horizontal, 16).padding(.top, 6)
                 HStack {
                     Spacer()
@@ -218,7 +222,7 @@ private struct KitOverlaysPage: View {
                     }
                 }
                 .padding(.horizontal, 16)
-                Text("More in the app bar opens the menu. Delete is always red and last.").font(.system(size: 13)).foregroundStyle(Theme.sub)
+                Text("More in the app bar opens the menu. Delete is always red and last.").font(.footnote).foregroundStyle(Theme.sub)
                     .padding(.horizontal, 16)
                 Spacer()
             }
@@ -227,7 +231,7 @@ private struct KitOverlaysPage: View {
         .background(Theme.background)
         .sheet(isPresented: $sheet) {
             KitSheet(title: "Bottom sheet", primary: "Apply", primaryIdentifier: "kit-apply", scrolls: false, close: { sheet = false }) {
-                KitLabel(text: "Every sheet: handle, title, close, one main button at the bottom.")
+                KitLabel(text: "Every sheet: grabber, title, round close button, one main button at the bottom.")
                 KitChoices(items: [("better", "Better"), ("normal", "Normal"), ("smaller", "Smaller")], selection: $level, identifier: "kit-level")
                 KitSwitch(title: "Remove hidden data", isOn: $hidden, identifier: "kit-hidden")
             }
@@ -252,7 +256,7 @@ private struct KitMediaPage: View {
                 LinearGradient(colors: [Color(rgb: 0xF2994A), Color(rgb: 0xEB5757), Color(rgb: 0x2D3561)], startPoint: .top, endPoint: .bottom)
                     .frame(height: 293)
                 Text("Photos, camera and slide shows: the same parts on the dark palette, in any theme.")
-                    .font(.system(size: 14)).foregroundStyle(Theme.sub).padding(16)
+                    .font(.subheadline).foregroundStyle(Theme.sub).padding(16)
                 Spacer()
                 KitActionBar(items: [
                     KitAction(symbol: "adjust", label: "Edit", identifier: "kit-m1") {},

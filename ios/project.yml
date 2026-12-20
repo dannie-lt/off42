@@ -49,6 +49,9 @@ targetTemplates:
 targets:
   OFF42:
     templates: [Editor]
+    sources:
+      # Localized privacy texts of the communication apps (calls, contacts, calendars).
+      - path: InfoPlist/InfoPlist.xcstrings
     settings:
       base:
         MARKETING_VERSION: "1.0.0"
@@ -100,6 +103,39 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: cc.off42.lbl42
     scheme: {}
+  EML42:
+    templates: [Editor]
+    sources:
+      # Localized privacy texts of the communication apps (calls, contacts, calendars).
+      - path: InfoPlist/InfoPlist.xcstrings
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: cc.off42.eml42
+    scheme: {}
+  COM42:
+    templates: [Editor]
+    sources:
+      # Localized privacy texts of the communication apps (calls, contacts, calendars).
+      - path: InfoPlist/InfoPlist.xcstrings
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: cc.off42.com42
+    scheme: {}
+  CAL42:
+    templates: [Editor]
+    sources:
+      # Localized privacy texts of the communication apps (calls, contacts, calendars).
+      - path: InfoPlist/InfoPlist.xcstrings
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: cc.off42.cal42
+    scheme: {}
+  NOT42:
+    templates: [Editor]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: cc.off42.not42
+    scheme: {}
   OFF42Tests:
     type: bundle.unit-test
     platform: iOS
@@ -147,6 +183,9 @@ schemes:
   StoreEditors:
     build:
       targets: {DOC42: all, XLS42: all, PPT42: all, PDF42: all, IMG42: all, SCN42: all, LBL42: all}
+  SuiteApps:
+    build:
+      targets: {EML42: all, COM42: all, CAL42: all, NOT42: all}
   OFF42:
     build:
       targets:

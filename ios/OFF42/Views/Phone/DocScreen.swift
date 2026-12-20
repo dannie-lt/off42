@@ -11,7 +11,7 @@ struct DocScreen: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
     let file: OpenedFile
     let html: String
-    @State private var editor = DocEditor()
+    @Bindable var editor: DocEditor
     @State private var accessory = KeyboardAccessory()
     @State private var pages = false
     @State private var pageCount: Int?
@@ -30,7 +30,7 @@ struct DocScreen: View {
             DocFormatSheet(editor: editor).kitSheet([.height(470), .large])
         }
         .sheet(isPresented: $editor.showInsert, onDismiss: { editor.focus() }) {
-            DocInsertSheet(editor: editor).kitSheet([.medium, .large])
+            DocInsertSheet(editor: editor).kitSheet([.height(620), .large])
         }
         .task(id: file.bytes) { await editor.load(file, model: model) }
         // The page count of the printed layout (engine `pageCount()`: the same pages as Pages and Save As PDF).
@@ -55,7 +55,7 @@ struct DocScreen: View {
                 DocTableSheet(editor: editor, table: table) { editor.showTable = false }.kitSheet([.large])
             }
         }
-        .onDisappear { Task { await editor.flush() } }
+        .onDisappear { if editor.hasPendingChanges { Task { await editor.flush() } } }
     }
 
     // MARK: TabDoc (regular width)
@@ -65,22 +65,17 @@ struct DocScreen: View {
         return VStack(spacing: 0) {
             TabletBar(file: file, sidebar: $sidebar, canUndo: editor.canUndo, canRedo: editor.canRedo,
                       undo: { editor.history(undo: true) }, redo: { editor.history(undo: false) },
-                      back: { Task { await editor.flush(); model.requestClose(file) } }) {
+                      back: { Task { if await editor.flush() { model.requestClose(file) } } }) {
+                // The bar keeps the everyday tools (style, B I U, lists, Insert); font, size and alignment live in the
+                // inspector's Text and Paragraph tabs, so the bar fits an iPad in portrait without scrolling.
                 TabletPill(title: tr(DocFormatSheet.styles.first { $0.0 == format.style }?.1 ?? "doc_style_body"), identifier: "tab-style") {
                     ForEach(DocFormatSheet.styles, id: \.0) { style in
                         Button(tr(style.1)) { editor.setParagraphStyle(style.0) }.accessibilityIdentifier("tab-style-\(style.0)")
                     }
                 }
-                TabletPill(title: (format.font.isEmpty ? tr("mob_default_font") : format.font) + " · " + DocFormatSheet.sizeText(format.size),
-                           identifier: "tab-font") {
-                    ForEach(DocFormatSheet.fonts, id: \.self) { font in Button(font) { editor.setMark("font", font) } }
-                }
                 TabletTool(symbol: "bold", label: tr("text_bold"), identifier: "tab-bold", on: format.bold) { editor.toggle("bold") }
                 TabletTool(symbol: "italic", label: tr("text_italic"), identifier: "tab-italic", on: format.italic) { editor.toggle("italic") }
                 TabletTool(symbol: "underline", label: tr("text_underline"), identifier: "tab-underline", on: format.underline) { editor.toggle("underline") }
-                TabletTool(symbol: "alignLeft", label: tr("fmt_align_left"), identifier: "tab-align-left", on: format.align == "left") { editor.setAlignment("left") }
-                TabletTool(symbol: "alignCenter", label: tr("fmt_align_center"), identifier: "tab-align-center", on: format.align == "center") { editor.setAlignment("center") }
-                TabletTool(symbol: "alignRight", label: tr("fmt_align_right"), identifier: "tab-align-right", on: format.align == "right") { editor.setAlignment("right") }
                 TabletTool(symbol: "bulletList", label: tr("doc_style_bullets"), identifier: "tab-bullets", on: format.bulleted) { editor.toggleList(numbered: false) }
                 TabletTool(symbol: "numberedList", label: tr("doc_style_numbers"), identifier: "tab-numbers", on: format.numbered) { editor.toggleList(numbered: true) }
                 TabletTool(symbol: "plus", label: tr("markup_insert"), identifier: "tab-insert") { editor.showInsert = true }
@@ -142,11 +137,11 @@ struct DocScreen: View {
                 Spacer()
                 Text(row.1).foregroundStyle(Theme.text)
             }
-            .font(.system(size: 15))
+            .font(.subheadline)
             .frame(minHeight: 44)
             .accessibilityElement(children: .combine)
         }
-        if !editor.canEdit { Text(tr("doc_format_hint")).font(.system(size: 13)).foregroundStyle(Theme.sub) }
+        if !editor.canEdit { Text(tr("doc_format_hint")).font(.footnote).foregroundStyle(Theme.sub) }
     }
 
     // MARK: Phone
@@ -160,12 +155,13 @@ struct DocScreen: View {
                     .ignoresSafeArea(.container, edges: .bottom)
             }
             if let failure = editor.failure {
-                ErrorText(text: failure).padding().background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12)).padding()
+                ErrorText(text: failure).padding().background(.regularMaterial, in: RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous)).padding()
             }
-            if !editor.editing {
+            // The page hint and Edit stay out of the way of the keyboard while finding.
+            if !editor.editing && !editor.finding {
                 HStack(alignment: .bottom) {
                     if let pageCount, !pages {
-                        KitPageHint(text: tr("mob_page_of", 1, pageCount)).padding(.leading, 16).padding(.bottom, 24)
+                        KitPageHint(text: tr("mob_page_of", 1, pageCount)).environment(\.colorScheme, .light).padding(.leading, 16).padding(.bottom, 24)
                         .accessibilityIdentifier("doc-page-count")
                     }
                     Spacer()
@@ -175,8 +171,11 @@ struct DocScreen: View {
                 }
             }
         }
-        .background(Color.white)
+        // Pages sit on the grey canvas of the paged view (dark in Dark Mode); the reading view is the white page.
+        .background(pages ? Color(uiColor: .systemGray5) : Color.white)
         .modifier(DocBars(file: file, editor: editor, pages: $pages))
+        // The page is white in both themes and runs under the bar: its title and buttons stay dark on it.
+        .toolbarColorScheme(pages ? nil : .light, for: .navigationBar)
         // DocFind: the kit search bar takes the app bar's place while finding.
         .toolbar(editor.finding ? .hidden : .visible, for: .navigationBar)
         .safeAreaInset(edge: .top, spacing: 0) {
@@ -202,7 +201,7 @@ private struct DocPagesSidebar: View {
                     VStack(spacing: 4) {
                         Image(uiImage: pages[i]).resizable().scaledToFit().frame(width: 120)
                             .background(Color.white).shadow(color: .black.opacity(0.12), radius: 2, y: 1)
-                        Text("\(i + 1)").font(.system(size: 12)).foregroundStyle(Theme.sub)
+                        Text("\(i + 1)").font(.caption).foregroundStyle(Theme.sub)
                     }
                     .accessibilityElement(children: .combine)
                     .accessibilityLabel(tr("pdf_page", i + 1, pages.count))
@@ -237,7 +236,7 @@ private struct DocBars: ViewModifier {
         let editing = editor.editing
         return content.kitAppBar(file.stem, subtitle: editing ? model.statusLine(file, short: true) : EditorTitle.subtitle(file, model: model),
                                  nav: editing ? .done : .back, navIdentifier: editing ? "doc-done" : "editor-back", titleValue: file.name, onNav: {
-            if editing { editor.endEditing() } else { Task { await editor.flush(); model.requestClose(file) } }
+            if editing { editor.endEditing() } else { Task { if await editor.flush() { model.requestClose(file) } } }
         }) {
             if editing {
                 IconButton(symbol: "undo", label: tr("editor_undo"), identifier: "undo") { editor.history(undo: true) }
@@ -368,7 +367,8 @@ struct DocFormatSheet: View {
                     editor.setMark("size", Self.sizes.first { $0 > format.size } ?? min(400, format.size + 1))
                 }
             }
-            .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.corner))
+            .frame(minHeight: 52)
+            .background(Theme.fill, in: RoundedRectangle(cornerRadius: Theme.corner, style: .continuous))
         }
         HStack(spacing: 0) {
             toggle("bold", "bold", tr("text_bold"), format.bold)
@@ -376,13 +376,13 @@ struct DocFormatSheet: View {
             toggle("underline", "underline", tr("text_underline"), format.underline)
             toggle("strike", "strike", tr("markup_strike"), format.strike)
         }
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.corner))
+        .background(Theme.fill, in: RoundedRectangle(cornerRadius: Theme.corner, style: .continuous))
         // Superscript and subscript (the run's position, saved as DOCX vertAlign, RTF \super/\sub, ODT text-position).
         HStack(spacing: 0) {
             wide("superscript", tr("text_superscript"), "sheet-superscript", format.position == "superscript") { editor.togglePosition("superscript") }
             wide("subscript", tr("text_subscript"), "sheet-subscript", format.position == "subscript") { editor.togglePosition("subscript") }
         }
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.corner))
+        .background(Theme.fill, in: RoundedRectangle(cornerRadius: Theme.corner, style: .continuous))
         KitLabel(text: tr("fmt_text_color"))
         SwatchRow(colors: SwatchRow.text, selected: format.color, identifier: "text-color") { editor.setMark("color", $0 ?? "none") }
         KitLabel(text: tr("mob_highlight"))
@@ -399,17 +399,17 @@ struct DocFormatSheet: View {
             align("right", "alignRight", tr("fmt_align_right"), format.align)
             align("justify", "alignJustify", tr("doc_justify"), format.align)
         }
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.corner))
+        .background(Theme.fill, in: RoundedRectangle(cornerRadius: Theme.corner, style: .continuous))
         KitLabel(text: tr("mob_lists"))
         HStack(spacing: 0) {
             wide("bulletList", tr("doc_style_bullets"), "para-bullets", format.bulleted) { editor.toggleList(numbered: false) }
             wide("numberedList", tr("doc_style_numbers"), "para-numbers", format.numbered) { editor.toggleList(numbered: true) }
         }
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.corner))
+        .background(Theme.fill, in: RoundedRectangle(cornerRadius: Theme.corner, style: .continuous))
         HStack(spacing: 0) {
             wide("check", tr("doc_checklist"), "para-checklist", format.checklist) { editor.toggleChecklist() }
         }
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.corner))
+        .background(Theme.fill, in: RoundedRectangle(cornerRadius: Theme.corner, style: .continuous))
         KitLabel(text: tr("doc_line_spacing"))
         KitChoices(items: [(1.0, "1"), (1.15, "1.15"), (1.5, "1.5"), (2.0, "2")],
                    selection: Binding(get: { format.lineSpacing }, set: { editor.setSpacing(line: $0) }), identifier: "para-line")
@@ -424,7 +424,7 @@ struct DocFormatSheet: View {
             wide("indentLess", tr("mob_indent_less"), "para-outdent", false) { editor.indent(by: -36) }
             wide("indentMore", tr("mob_indent_more"), "para-indent", false) { editor.indent(by: 36) }
         }
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.corner))
+        .background(Theme.fill, in: RoundedRectangle(cornerRadius: Theme.corner, style: .continuous))
     }
 
     static func sizeText(_ size: Double) -> String {
@@ -433,14 +433,14 @@ struct DocFormatSheet: View {
 
     private func row(_ label: String?, value: String) -> some View {
         HStack {
-            if let label { Text(label).font(.system(size: 13)).foregroundStyle(Theme.sub).padding(.trailing, 14) }
-            Text(value).font(.system(size: 16)).foregroundStyle(Theme.text).lineLimit(1)
+            if let label { Text(label).font(.subheadline).foregroundStyle(Theme.sub).padding(.trailing, 14) }
+            Text(value).font(.body).foregroundStyle(Theme.text).lineLimit(1)
             Spacer()
             KitIcon(name: "next", side: 18).foregroundStyle(Theme.sub)
         }
         .padding(.horizontal, 16)
         .frame(minHeight: 52)
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.corner))
+        .background(Theme.fill, in: RoundedRectangle(cornerRadius: Theme.corner, style: .continuous))
     }
 
     private func toggle(_ key: String, _ symbol: String, _ label: String, _ on: Bool) -> some View {
@@ -475,12 +475,13 @@ struct DocInsertSheet: View {
     @State private var photo: PhotosPickerItem?
 
     var body: some View {
-        KitSheet(title: tr("markup_insert"), primary: tr("markup_insert_table"), primaryIdentifier: "insert-table", scrolls: false,
+        let accent = Theme.accentText, primary = Theme.text
+        KitSheet(title: tr("markup_insert"), primary: tr("markup_insert_table"), primaryIdentifier: "insert-table",
                  closeIdentifier: "insert-close", close: { dismiss() }, action: { editor.insertTable(rows: rows, columns: columns); dismiss() }) {
             PhotosPicker(selection: $photo, matching: .images) {
                 HStack(spacing: 16) {
-                    KitIcon(name: "picture").foregroundStyle(Theme.sub)
-                    Text(tr("markup_insert_image")).font(.system(size: 15)).foregroundStyle(Theme.text)
+                    KitIcon(name: "picture").foregroundStyle(accent)
+                    Text(tr("markup_insert_image")).font(.body).foregroundStyle(primary)
                     Spacer()
                 }
                 .frame(minHeight: 52)
