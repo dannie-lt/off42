@@ -1,5 +1,7 @@
 package cc.off42.office.ui
 
+import androidx.compose.ui.res.painterResource
+
 import androidx.compose.foundation.layout.ColumnScope
 import cc.off42.office.ARCHIVE_KIND
 import androidx.activity.result.contract.ActivityResultContracts
@@ -529,6 +531,18 @@ private fun HomeDrawer(section: Section, place: String, starred: Int, drive: Boo
                         shape = RoundedCornerShape(8.dp),
                     colors = NavigationDrawerItemDefaults.colors(selectedContainerColor = kit.on, selectedTextColor = kit.onText,
                             unselectedContainerColor = Color.Transparent, unselectedTextColor = kit.text))
+                }
+            }
+            // The communication apps of the combined preview (mail, calls, calendar, notes, contacts).
+            if (cc.off42.office.comm.CommGate.entries.isNotEmpty()) {
+                HorizontalDivider(Modifier.padding(vertical = 8.dp), color = kit.line)
+                cc.off42.office.comm.CommGate.entries.forEach { app ->
+                    NavigationDrawerItem(label = { Text(stringResource(app.caption)) }, selected = false,
+                        icon = { Image(painterResource(app.icon), null, Modifier.size(24.dp)) },
+                        badge = { Text(app.code, fontSize = 11.sp, color = kit.sub) },
+                        onClick = { cc.off42.office.CommNavigation.current = app.key }, modifier = Modifier.testTag("nav-comm-${app.key}"),
+                        shape = RoundedCornerShape(8.dp),
+                        colors = NavigationDrawerItemDefaults.colors(unselectedContainerColor = Color.Transparent, unselectedTextColor = kit.text))
                 }
             }
             HorizontalDivider(Modifier.padding(vertical = 8.dp), color = kit.line)

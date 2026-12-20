@@ -1,5 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <!-- No network: the ML Kit scanner and text recognition run inside Google Play services; their libraries ask
+         for network access only for optional usage logging, which OFF42 does not allow. -->
+    <uses-permission android:name="android.permission.INTERNET" tools:node="remove" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" tools:node="remove" />
+
     <application>
         <activity android:name="cc.off42.office.MainActivity" android:exported="true">
             <intent-filter>

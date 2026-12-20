@@ -82,7 +82,8 @@ class ProductTest {
 
     @Test fun independentAppOpensItsEditor() {
         val product = BuildConfig.FLAVOR
-        assumeTrue(product != "office")
+        // The communication apps have no editor: CommProductTest (androidTestComm) covers them.
+        assumeTrue(product != "office" && product !in listOf("eml42", "com42", "cal42", "not42"))
         assertEquals("cc.off42.$product", target.packageName)
         assertEquals(product.uppercase(), target.applicationInfo.loadLabel(target.packageManager).toString())
         assertEquals(productSections.first(), model.state.value.section)

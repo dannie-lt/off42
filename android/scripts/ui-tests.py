@@ -2,7 +2,7 @@
 """Emulator UI tests in levels: a quick smoke run first, deeper runs only where something failed.
 
   smoke  one representative test per area (home, doc, xls, ppt, pdf, image, label, scan, text, tablet, files,
-         video, system, product)
+         video, system, product, and the communication apps: mail, calendar, notes, contacts, calls)
   area   every test of the areas that failed (a test that fails in smoke and passes here is reported as flaky)
   full   every test; run when the area level still fails, to see how far the failure reaches
 
@@ -26,14 +26,21 @@ import xml.etree.ElementTree as ET
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SOURCES = os.path.join(ROOT, 'app/src/androidTest/java/cc/off42/office')
+# The communication apps' tests (package cc.off42.office.comm; local fake mail servers and relay only).
+COMM_SOURCES = os.path.join(ROOT, 'app/src/androidTestComm/java/cc/off42/office/comm')
 RESULTS = os.path.join(ROOT, 'app/build/outputs/androidTest-results/connected')
 PACKAGE = 'cc.off42.office'
 SKIP_CLASSES = {'ProvCapture'}
 
 # Area of a test: the first pattern that matches "Class#method". Order matters (tablet before doc, pdf before image).
 AREAS = [
+    ('mail', r'^CommUiTest#mail'),
+    ('calendar', r'^CommUiTest#calendar'),
+    ('notes', r'^CommUiTest#notes'),
+    ('contacts', r'^CommUiTest#contacts'),
+    ('calls', r'^CommUiTest#call'),
     ('video', r'^VideoTest#'),
-    ('product', r'^Product'),
+    ('product', r'^(Product|CommProduct)'),
     ('tablet', r'#(tablet|widthSwitch)'),
     ('label', r'#(label|codes|changingLabel)'),
     ('scan', r'#savedScans'),
@@ -64,16 +71,27 @@ SMOKE = {
     'video': 'VideoTest#trimsAndJoinsWithoutReencoding',
     'system': 'AppTest#darkModeFollowsTheSystem',
     'product': 'ProductArtworkTest#eachSectionDrawsItsFullColourProductIcon',
+    'mail': 'CommUiTest#mailReadsBlocksRemoteContentAndReplies',
+    'calendar': 'CommUiTest#calendarCreatesAnEventWithAnAlertAndDeletesIt',
+    'notes': 'CommUiTest#notesWelcomeTasksAndWikiLinks',
+    'contacts': 'CommUiTest#contactsAddSearchAndExport',
+    'calls': 'CommUiTest#callsTermsChatReportBlockAndCallPage',
 }
+
+# Class -> package below PACKAGE, for the instrumentation's class filter.
+QUALIFIED = {}
 
 
 def discover():
     """Every Class#method with @Test in the androidTest sources."""
     tests = []
-    for path in sorted(glob.glob(os.path.join(SOURCES, '*.kt'))):
+    paths = [(p, '') for p in sorted(glob.glob(os.path.join(SOURCES, '*.kt')))]
+    paths += [(p, 'comm.') for p in sorted(glob.glob(os.path.join(COMM_SOURCES, '*.kt')))]
+    for path, prefix in paths:
         cls = os.path.basename(path)[:-3]
         if cls in SKIP_CLASSES:
             continue
+        QUALIFIED[cls] = prefix + cls
         text = open(path, encoding='utf-8').read()
         tests += [f'{cls}#{name}' for name in re.findall(r'@Test\b(?:\s*@\w+(?:\([^)]*\))?)*\s*fun\s+`?(\w+)', text)]
     return tests
@@ -87,7 +105,7 @@ def run(tests, label):
     """Runs the tests through Gradle; returns {test: 'passed' | 'failed' | 'skipped'}."""
     print(f'\n== {label}: {len(tests)} test(s)', flush=True)
     started = time.time()
-    arg = ','.join(f'{PACKAGE}.{t}' for t in tests)
+    arg = ','.join(f'{PACKAGE}.{QUALIFIED.get(t.split("#")[0], t.split("#")[0])}#{t.split("#")[1]}' for t in tests)
     log = os.path.join(ROOT, 'app/build/ui-tests.log')
     with open(log, 'w') as out:
         code = subprocess.call(['./gradlew', '--no-daemon', 'connectedOfficeDebugAndroidTest',

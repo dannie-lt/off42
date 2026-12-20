@@ -34,6 +34,44 @@ def check_signature(bundle, certificate):
         print('All bundle entries verified against the supplied public upload certificate.')
 
 
+EDITOR_TYPES = {
+    'doc42': {'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'application/vnd.oasis.opendocument.text',
+              'application/rtf', 'text/rtf', 'application/msword', 'application/epub+zip', 'text/markdown',
+              'text/x-markdown', 'text/html', 'text/plain', 'text/*', 'application/json', 'application/xml',
+              'application/javascript', 'application/x-javascript', 'application/x-yaml', 'application/yaml',
+              'application/x-sh', 'application/sql'},
+    'xls42': {'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'application/vnd.oasis.opendocument.spreadsheet',
+              'application/vnd.ms-excel', 'text/csv', 'text/comma-separated-values'},
+    'ppt42': {'application/vnd.openxmlformats-officedocument.presentationml.presentation', 'application/vnd.oasis.opendocument.presentation'},
+    'pdf42': {'application/pdf'}, 'lbl42': set(),
+    # IMG42 also plays and cuts videos (ui/VideoScreen.kt).
+    'img42': {'image/png', 'image/jpeg', 'image/bmp', 'image/webp', 'image/gif', 'video/mp4', 'video/quicktime',
+              'video/webm', 'video/3gpp', 'video/x-matroska'},
+    'scn42': {'image/png', 'image/jpeg', 'image/bmp', 'image/webp', 'image/gif'},
+}
+
+# The communication apps: exactly these associations, permissions and (non-exported) receivers. WorkManager (mail check,
+# calendar subscriptions) adds WAKE_LOCK, RECEIVE_BOOT_COMPLETED, FOREGROUND_SERVICE and ACCESS_NETWORK_STATE.
+WORK = {'android.permission.WAKE_LOCK', 'android.permission.RECEIVE_BOOT_COMPLETED', 'android.permission.FOREGROUND_SERVICE',
+        'android.permission.ACCESS_NETWORK_STATE'}
+CONTACTS = {'android.permission.READ_CONTACTS', 'android.permission.WRITE_CONTACTS'}
+CALENDAR = {'android.permission.READ_CALENDAR', 'android.permission.WRITE_CALENDAR', 'android.permission.USE_EXACT_ALARM',
+            'android.permission.SCHEDULE_EXACT_ALARM', 'android.permission.RECEIVE_BOOT_COMPLETED'}
+MEDIA = {'android.permission.CAMERA', 'android.permission.RECORD_AUDIO', 'android.permission.MODIFY_AUDIO_SETTINGS'}
+NET = {'android.permission.INTERNET', 'android.permission.POST_NOTIFICATIONS'}
+COMM = {
+    'eml42': {'VIEW': {'message/rfc822', 'application/mbox'}, 'VIEW schemes': {'mailto'}, 'SENDTO schemes': {'mailto'},
+              'SEND': {'*/*'}, 'SEND_MULTIPLE': {'*/*'}, 'permissions': NET | CONTACTS | WORK, 'receivers': set()},
+    'cal42': {'VIEW': {'text/calendar', 'application/ics'}, 'VIEW schemes': {'webcal', 'webcals'},
+              'SEND': {'text/calendar', 'application/ics'}, 'permissions': NET | CALENDAR | WORK,
+              'receivers': {'cc.off42.office.comm.CalendarAlarmReceiver'}},
+    'com42': {'VIEW schemes': {'com42', 'https'}, 'permissions': NET | MEDIA | CONTACTS,
+              'receivers': {'cc.off42.office.comm.CallActionReceiver'}},
+    'not42': {'VIEW': {'text/markdown', 'text/x-markdown', 'text/plain'}, 'SEND': {'text/plain', 'text/markdown', 'text/x-markdown'},
+              'permissions': set(), 'receivers': set()},
+}
+
+
 def check(product, manifest, bundle):
     package = 'cc.off42.' + product
     root = ET.parse(manifest).getroot()
@@ -46,32 +84,39 @@ def check(product, manifest, bundle):
     require(app is not None and app.get(attr + 'label') == product.upper(), 'Wrong app label')
     require(app.get(attr + 'allowBackup') == 'false', 'Android backup enabled')
     activity = app.find(f"activity[@{attr}name='cc.off42.office.MainActivity']")
-    require(activity is not None, 'Missing editor activity')
+    require(activity is not None, 'Missing main activity')
     handlers = {}
+    schemes = {}
     for item in activity.findall('intent-filter'):
         actions = [action.get(attr + 'name') for action in item.findall('action')]
         types = {data.get(attr + 'mimeType') for data in item.findall('data')} - {None}
+        links = {data.get(attr + 'scheme') for data in item.findall('data')} - {None, 'content'}
         for action in actions:
             handlers.setdefault(action, set()).update(types)
+            schemes.setdefault(action, set()).update(links)
     require('android.intent.action.MAIN' in handlers, 'Missing launcher')
-    allowed = {
-        'doc42': {'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'application/vnd.oasis.opendocument.text',
-                  'application/rtf', 'text/rtf', 'application/msword', 'application/epub+zip', 'text/markdown',
-                  'text/x-markdown', 'text/html', 'text/plain', 'text/*', 'application/json', 'application/xml',
-                  'application/javascript', 'application/x-javascript', 'application/x-yaml', 'application/yaml',
-                  'application/x-sh', 'application/sql'},
-        'xls42': {'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'application/vnd.oasis.opendocument.spreadsheet',
-                  'application/vnd.ms-excel', 'text/csv', 'text/comma-separated-values'},
-        'ppt42': {'application/vnd.openxmlformats-officedocument.presentationml.presentation', 'application/vnd.oasis.opendocument.presentation'},
-        'pdf42': {'application/pdf'}, 'lbl42': set(),
-        # IMG42 also plays and cuts videos (ui/VideoScreen.kt).
-        'img42': {'image/png', 'image/jpeg', 'image/bmp', 'image/webp', 'image/gif', 'video/mp4', 'video/quicktime',
-                  'video/webm', 'video/3gpp', 'video/x-matroska'},
-    }.get(product, {'image/png', 'image/jpeg', 'image/bmp', 'image/webp', 'image/gif'})
-    for action in ('VIEW', 'SEND'):
-        require(handlers.get('android.intent.action.' + action, set()) == allowed, 'Unexpected ' + action + ' file associations')
     permissions = {e.get(attr + 'name') for e in root if e.tag.startswith('uses-permission')}
-    require(permissions <= {package + '.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION'}, f'Unexpected permissions: {permissions}')
+    own = {package + '.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION'}
+    if product in COMM:
+        spec = COMM[product]
+        for action in ('VIEW', 'SEND', 'SEND_MULTIPLE', 'SENDTO'):
+            name = 'android.intent.action.' + action
+            require(handlers.get(name, set()) == spec.get(action, set()), f'Unexpected {action} file associations: {handlers.get(name)}')
+            require(schemes.get(name, set()) == spec.get(action + ' schemes', set()), f'Unexpected {action} link schemes: {schemes.get(name)}')
+        require(permissions == own | spec['permissions'], f'Unexpected permissions: {sorted(permissions - own - spec["permissions"])}, '
+                f'missing: {sorted(spec["permissions"] - permissions)}')
+        receivers = {r.get(attr + 'name') for r in app.findall('receiver')}
+        require(spec['receivers'] <= receivers, f'Missing receivers: {spec["receivers"] - receivers}')
+        for receiver in app.findall('receiver'):
+            if receiver.get(attr + 'name', '').startswith('cc.off42.'):
+                require(receiver.get(attr + 'exported') == 'false', 'Exported receiver: ' + receiver.get(attr + 'name'))
+    else:
+        # The editors: files only, no network or other permissions, no link schemes.
+        allowed = EDITOR_TYPES[product]
+        for action in ('VIEW', 'SEND'):
+            require(handlers.get('android.intent.action.' + action, set()) == allowed, 'Unexpected ' + action + ' file associations')
+        require(not any(schemes.values()), 'Unexpected link schemes')
+        require(permissions <= own, f'Unexpected permissions: {permissions}')
     with ZipFile(bundle) as archive:
         require(archive.testzip() is None, 'AAB CRC check failed')
         libraries = [entry for entry in archive.namelist() if entry.startswith('base/lib/') and entry.endswith('.so')]
@@ -103,7 +148,7 @@ def check(product, manifest, bundle):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('product', choices=('doc42', 'xls42', 'ppt42', 'pdf42', 'img42', 'scn42', 'lbl42'))
+    parser.add_argument('product', choices=('doc42', 'xls42', 'ppt42', 'pdf42', 'img42', 'scn42', 'lbl42', 'eml42', 'com42', 'cal42', 'not42'))
     parser.add_argument('manifest', type=Path)
     parser.add_argument('bundle', type=Path)
     parser.add_argument('--certificate', type=Path, help='PEM or DER upload certificate from Play Console')

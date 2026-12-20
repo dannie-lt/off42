@@ -46,7 +46,7 @@ val KitDark = KitColors(
     mdKeyword = Color(0xFFC58AF9), mdString = Color(0xFF81C995), mdComment = Color(0xFF9AA0A6), mdHeading = Color(0xFF8FB4FF),
 )
 
-/** The seven apps; each has its accent (light, dark): accent, accentText, on, onText, fab, onFab, sel. */
+/** The apps; each has its accent (light, dark): accent, accentText, on, onText, fab, onFab, sel. */
 enum class KitApp(private val light: List<Long>?, private val darkTones: List<Long>?) {
     DOC(null, null),
     XLS(listOf(0xFF0E8A4A, 0xFF0B7A40, 0xFFCDEBD9, 0xFF073D21, 0xFFCDEBD9, 0xFF073D21, 0xFFCDEBD9),
@@ -60,7 +60,16 @@ enum class KitApp(private val light: List<Long>?, private val darkTones: List<Lo
     SCN(listOf(0xFF0F7C86, 0xFF0B6A73, 0xFFCBE9EC, 0xFF053A3F, 0xFFCBE9EC, 0xFF053A3F, 0xFFCBE9EC),
         listOf(0xFF22B3C9, 0xFF7FDCEA, 0xFF14404A, 0xFFC8F3F9, 0xFF14404A, 0xFFC8F3F9, 0xFF14404A)),
     LBL(listOf(0xFFE2522C, 0xFFC8451F, 0xFFF9D8CE, 0xFF5A1C0B, 0xFFF9D8CE, 0xFF5A1C0B, 0xFFF9D8CE),
-        listOf(0xFFF2603A, 0xFFFFAB91, 0xFF4D2418, 0xFFFFDCCF, 0xFF4D2418, 0xFFFFDCCF, 0xFF4D2418));
+        listOf(0xFFF2603A, 0xFFFFAB91, 0xFF4D2418, 0xFFFFDCCF, 0xFF4D2418, 0xFFFFDCCF, 0xFF4D2418)),
+    // The communication apps (accents of the desktop kit, egui42 theme.rs).
+    EML(listOf(0xFF2563EB, 0xFF1D4FC4, 0xFFD7E3FC, 0xFF0C2A66, 0xFFD7E3FC, 0xFF0C2A66, 0xFFD7E3FC),
+        listOf(0xFF4F86F7, 0xFF9DBCFF, 0xFF1E3157, 0xFFD7E3FC, 0xFF1E3157, 0xFFD7E3FC, 0xFF1E3157)),
+    COM(listOf(0xFF5B53F0, 0xFF4A42D6, 0xFFDEDCFC, 0xFF211C6B, 0xFFDEDCFC, 0xFF211C6B, 0xFFDEDCFC),
+        listOf(0xFF7E77F6, 0xFFB9B4FF, 0xFF2B2856, 0xFFDEDCFC, 0xFF2B2856, 0xFFDEDCFC, 0xFF2B2856)),
+    CAL(listOf(0xFFE11D48, 0xFFBE123C, 0xFFF9D2DB, 0xFF5C0A1C, 0xFFF9D2DB, 0xFF5C0A1C, 0xFFF9D2DB),
+        listOf(0xFFF0476B, 0xFFFF9EB3, 0xFF4D1A26, 0xFFFFD6DF, 0xFF4D1A26, 0xFFFFD6DF, 0xFF4D1A26)),
+    NOT(listOf(0xFFD97706, 0xFFB45F04, 0xFFF8E2C2, 0xFF5A3102, 0xFFF8E2C2, 0xFF5A3102, 0xFFF8E2C2),
+        listOf(0xFFF59E0B, 0xFFFFC970, 0xFF4A3212, 0xFFFFE4BA, 0xFF4A3212, 0xFFFFE4BA, 0xFF4A3212));
 
     fun colors(dark: Boolean): KitColors {
         val base = if (dark) KitDark else KitLight

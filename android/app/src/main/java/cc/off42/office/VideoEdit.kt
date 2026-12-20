@@ -44,10 +44,12 @@ class VideoEditException(val reason: Int, val clip: String) : Exception(clip)
  * Writes [clips] one after another into an MP4 at [out] without re-encoding: each clip starts at the key frame at or
  * before its start (the only place a copy can start), samples are copied up to its end, and the next clip continues
  * after it. All clips must share their video and audio formats (the same camera/settings); [keepAudio] false drops sound.
- * Returns the written duration in microseconds.
+ * Returns the written duration in microseconds; [segments] receives where each clip went (subtitles saved beside the
+ * video follow it), and [cancelled] is checked at every sample.
  */
 fun writeMontage(context: Context, clips: List<VideoClip>, out: FileDescriptor, keepAudio: Boolean = true,
-                 onProgress: (Float) -> Unit = {}): Long {
+                 onProgress: (Float) -> Unit = {}, segments: MutableList<MontageSegment>? = null,
+                 cancelled: () -> Boolean = { false }): Long {
     require(clips.isNotEmpty())
     val total = clips.sumOf { it.keptUs }.coerceAtLeast(1)
     val muxer = MediaMuxer(out, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
@@ -92,6 +94,7 @@ fun writeMontage(context: Context, clips: List<VideoClip>, out: FileDescriptor, 
                 if (af != null) { ex.selectTrack(a); ex.seekTo(from, MediaExtractor.SEEK_TO_CLOSEST_SYNC) }
                 var last = 0L
                 while (true) {
+                    if (cancelled()) throw VideoCancelledException()
                     val size = ex.readSampleData(buffer, 0)
                     if (size < 0) break
                     val time = ex.sampleTime
@@ -109,6 +112,7 @@ fun writeMontage(context: Context, clips: List<VideoClip>, out: FileDescriptor, 
                     ex.advance()
                 }
                 // The next clip starts one frame after this one's last sample.
+                segments?.add(MontageSegment(clip, from, offsetUs, last + frameUs(vf)))
                 offsetUs += last + frameUs(vf)
                 done += clip.keptUs
             } finally {

@@ -1,13 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- No permissions: OFF42 has no network access and reads or writes files only through the system file picker,
-     "Open with" and sharing. -->
+<!-- No permissions here: the file editors have no network access and read or write files only through the system
+     file picker, "Open with" and sharing (their flavour manifests remove what libraries add). The communication apps
+     (office, eml42, com42, cal42, not42) declare their own permissions in their flavour manifests. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
-
-    <!-- The ML Kit scanner and text recognition run inside Google Play services; their libraries ask for network
-         access only for optional usage logging, which OFF42 does not allow. -->
-    <uses-permission android:name="android.permission.INTERNET" tools:node="remove" />
-    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" tools:node="remove" />
 
     <application
         android:allowBackup="false"

@@ -83,8 +83,9 @@ jobs:
         run: |
           ./gradlew --no-configuration-cache assembleOfficeDebug bundleOfficeRelease testOfficeDebugUnitTest lintOfficeRelease \
             bundleDoc42Release bundleXls42Release bundlePpt42Release bundlePdf42Release \
-            bundleImg42Release bundleScn42Release bundleLbl42Release
-      - name: Verify the seven store products
+            bundleImg42Release bundleScn42Release bundleLbl42Release \
+            bundleEml42Release bundleCom42Release bundleCal42Release bundleNot42Release
+      - name: Verify the eleven store products
         env:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
@@ -94,7 +95,7 @@ jobs:
             keytool -exportcert -rfc -keystore "$ANDROID_KEYSTORE_FILE" -storepass:env ANDROID_KEYSTORE_PASSWORD -alias "$ANDROID_KEY_ALIAS" > "$RUNNER_TEMP/off42-upload.pem"
             certificate=(--certificate "$RUNNER_TEMP/off42-upload.pem")
           fi
-          for product in doc42 xls42 ppt42 pdf42 img42 scn42 lbl42; do
+          for product in doc42 xls42 ppt42 pdf42 img42 scn42 lbl42 eml42 com42 cal42 not42; do
             variant="${product}Release"
             manifest="app/build/intermediates/merged_manifests/$variant/process${variant^}Manifest/AndroidManifest.xml"
             aab="app/build/outputs/bundle/$variant/app-$product-release.aab"

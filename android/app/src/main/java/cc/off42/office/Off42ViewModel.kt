@@ -98,6 +98,8 @@ val productSections: List<Section> = when (BuildConfig.FLAVOR) {
     "img42" -> listOf(Section.IMAGES)
     "scn42" -> listOf(Section.SCANS)
     "lbl42" -> listOf(Section.LABELS)
+    // The communication apps have no file sections (cc.off42.office.comm).
+    "eml42", "com42", "cal42", "not42" -> emptyList()
     else -> Section.entries.filterNot { it == Section.SCANS }
 }
 
@@ -1410,10 +1412,46 @@ class Off42ViewModel(application: Application, private val savedState: SavedStat
     /** The montage open in IMG42's video player (its clips in order), or null. */
     val video: StateFlow<List<VideoClip>?> = _video.asStateFlow()
 
+    private val _videoTitles = MutableStateFlow<List<VideoTitle>>(emptyList())
+    /** Titles over the open montage, on its own timeline. */
+    val videoTitles: StateFlow<List<VideoTitle>> = _videoTitles.asStateFlow()
+
+    private val _videoSubtitles = MutableStateFlow<VideoSubtitles?>(null)
+    /** Subtitles opened for one of the montage's videos (picked, or found beside the video), or null. */
+    val videoSubtitles: StateFlow<VideoSubtitles?> = _videoSubtitles.asStateFlow()
+
+    /** The subtitles' cues on the last saved video's timeline, for the .srt saved beside it. */
+    private var exportedCues: List<SubtitleCue> = emptyList()
+    private val exportCancel = java.util.concurrent.atomic.AtomicBoolean(false)
+
     private suspend fun openVideoNow(uri: Uri, name: String) {
         val clip = clipOf(uri, name) ?: return
         _video.value = listOf(clip)
+        _videoTitles.value = emptyList()
+        _videoSubtitles.value = null
         show(Section.IMAGES)
+        sidecarSubtitles(uri, name)?.let { _videoSubtitles.value = it }
+    }
+
+    /**
+     * A subtitle file named as the video (movie.mp4 → movie.srt, .vtt or .ass) in the video's folder, when the app can
+     * read that folder: a file address, or a folder the user granted (Images and Markdown pictures share the grants).
+     */
+    private suspend fun sidecarSubtitles(uri: Uri, name: String): VideoSubtitles? = withContext(Dispatchers.IO) {
+        val base = name.substringBeforeLast('.')
+        for (ext in listOf("srt", "vtt", "ass", "ssa")) {
+            val file = "$base.$ext"
+            val bytes = try {
+                when (uri.scheme) {
+                    "file" -> uri.path?.let { java.io.File(it).resolveSibling(file) }?.takeIf { it.isFile && it.length() <= SUBTITLE_LIMIT }?.readBytes()
+                    "content" -> folders.treeFor(uri)?.let { folders.read(it, uri, file) }
+                    else -> null
+                }
+            } catch (_: Exception) { null } ?: continue
+            val parsed = runCatching { parseSubtitles(bytes) }.getOrNull() ?: continue
+            return@withContext VideoSubtitles(file, uri, parsed.first, parsed.second)
+        }
+        null
     }
 
     private suspend fun clipOf(uri: Uri, name: String): VideoClip? = try {
@@ -1437,22 +1475,88 @@ class Off42ViewModel(application: Application, private val savedState: SavedStat
 
     fun setVideoClips(clips: List<VideoClip>) { _video.value = clips.ifEmpty { null } }
 
-    fun closeVideo() { _video.value = null }
+    fun setVideoTitles(titles: List<VideoTitle>) { _videoTitles.value = titles }
 
-    /** Writes the montage to [out] (an MP4 the user chose), without re-encoding. */
-    fun exportVideo(out: Uri, keepAudio: Boolean, onProgress: (Float) -> Unit, done: (Boolean) -> Unit) {
-        val clips = _video.value ?: return
+    fun setVideoSubtitles(subtitles: VideoSubtitles?) { _videoSubtitles.value = subtitles }
+
+    fun closeVideo() {
+        exportCancel.set(true)
+        _video.value = null
+        _videoTitles.value = emptyList()
+        _videoSubtitles.value = null
+    }
+
+    /** Opens a subtitle file (SRT, WebVTT, ASS) for the video [source]; [done] gets whether it could be read. */
+    fun openSubtitles(uri: Uri, source: Uri, done: (Boolean) -> Unit = {}) {
         viewModelScope.launch {
-            val ok = try {
-                withContext(Dispatchers.IO) {
-                    app.contentResolver.openFileDescriptor(out, "rwt")!!.use { writeMontage(app, clips, it.fileDescriptor, keepAudio, onProgress) }
+            val read = try {
+                val (name, bytes) = withContext(Dispatchers.IO) {
+                    val name = app.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+                        ?: uri.lastPathSegment?.substringAfterLast('/') ?: "subtitles"
+                    name to app.contentResolver.openInputStream(uri)!!.use { it.readBounded(SUBTITLE_LIMIT, "Unreadable subtitles") }
                 }
-                notify(app.getString(R.string.video_saved)); true
+                val (format, cues) = engine { parseSubtitles(bytes) }
+                VideoSubtitles(name, source, format, cues)
+            } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
+            if (read == null) notify(app.getString(R.string.video_subtitles_unreadable), error = true) else _videoSubtitles.value = read
+            done(read != null)
+        }
+    }
+
+    /** Saves the open subtitles with their timing shift as an SRT file at [out]. */
+    fun saveSubtitles(out: Uri) {
+        val subtitles = _videoSubtitles.value ?: return
+        writeSrt(out, subtitlesToSrt(subtitles.cues, subtitles.offsetMs))
+    }
+
+    /** Saves the subtitles of the video just exported, on its timeline, as an SRT file at [out]. */
+    fun saveExportedSubtitles(out: Uri) = writeSrt(out, subtitlesToSrt(exportedCues))
+
+    private fun writeSrt(out: Uri, text: String) {
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) { app.contentResolver.openOutputStream(out, "wt")!!.use { it.write(text.toByteArray()) } }
+                notify(app.getString(R.string.video_subtitles_saved))
             } catch (e: CancellationException) { throw e } catch (e: Exception) {
-                runCatching { android.provider.DocumentsContract.deleteDocument(app.contentResolver, out) }
-                notify((e as? VideoEditException)?.let { app.getString(it.reason, it.clip) } ?: app.getString(R.string.video_export_failed), error = true); false
+                notify(app.getString(R.string.video_export_failed), error = true)
             }
-            done(ok)
+        }
+    }
+
+    /** Stops the video being saved (the partial file is deleted). */
+    fun cancelVideoExport() = exportCancel.set(true)
+
+    /**
+     * Writes the montage to [out] (an MP4 the user chose). Without titles or burned-in subtitles the clips are copied
+     * without re-encoding; with them the picture is re-encoded with the overlay drawn in ([renderMontage]). [done]
+     * gets whether the video was saved and, for [SubtitleExport.FILE], whether an .srt is to be saved beside it.
+     */
+    fun exportVideo(out: Uri, keepAudio: Boolean, subtitles: SubtitleExport, onProgress: (Float) -> Unit,
+                    done: (saved: Boolean, saveSubtitles: Boolean) -> Unit) {
+        val clips = _video.value ?: return
+        val subs = _videoSubtitles.value?.takeIf { it.cues.isNotEmpty() && clips.any { c -> c.uri == it.source } }
+        val overlay = MontageOverlay(_videoTitles.value, subs.takeIf { subtitles == SubtitleExport.BURN })
+        exportCancel.set(false)
+        viewModelScope.launch {
+            val segments = try {
+                withContext(Dispatchers.IO) {
+                    app.contentResolver.openFileDescriptor(out, "rwt")!!.use { fd ->
+                        if (overlay.isEmpty) ArrayList<MontageSegment>().also { writeMontage(app, clips, fd.fileDescriptor, keepAudio, onProgress, it, exportCancel::get) }
+                        else renderMontage(app, clips, fd.fileDescriptor, keepAudio, overlay, onProgress, exportCancel::get)
+                    }
+                }
+            } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                withContext(Dispatchers.IO) { runCatching { android.provider.DocumentsContract.deleteDocument(app.contentResolver, out) } }
+                notify(when (e) {
+                    is VideoCancelledException -> app.getString(R.string.video_export_cancelled)
+                    is VideoEditException -> app.getString(e.reason, e.clip)
+                    else -> app.getString(R.string.video_export_failed)
+                }, error = e !is VideoCancelledException)
+                null
+            }
+            if (segments != null) notify(app.getString(R.string.video_saved))
+            exportedCues = if (segments != null && subs != null && subtitles == SubtitleExport.FILE) montageCues(subs, segments) else emptyList()
+            done(segments != null, exportedCues.isNotEmpty())
         }
     }
 

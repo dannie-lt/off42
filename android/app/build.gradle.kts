@@ -16,6 +16,12 @@ if (!rustBindings.exists()) {
 // Release signing comes from the environment (CI secrets); without it the release bundle is left unsigned.
 // The apps that scan pages (ML Kit through Google Play services).
 val scanningFlavors = listOf("office", "scn42")
+// The file editors (no network, no permissions) and the communication apps (mail, calls, calendar, notes and the
+// shared contacts, src/comm). The combined preview carries both.
+val editorFlavors = listOf("doc42", "xls42", "ppt42", "pdf42", "img42", "scn42", "lbl42")
+val commFlavors = listOf("office", "eml42", "com42", "cal42", "not42")
+// The apps that check mail and refresh calendar subscriptions in the background (WorkManager, src/work).
+val workFlavors = listOf("office", "eml42", "cal42")
 
 val keystoreFile = System.getenv("ANDROID_KEYSTORE_FILE")?.takeIf { it.isNotBlank() && file(it).exists() }
 
@@ -43,7 +49,7 @@ android {
     flavorDimensions += "product"
     productFlavors {
         create("office") { dimension = "product" }
-        for (product in listOf("doc42", "xls42", "ppt42", "pdf42", "img42", "scn42", "lbl42")) {
+        for (product in editorFlavors + commFlavors.filter { it != "office" }) {
             create(product) {
                 dimension = "product"
                 applicationId = "cc.off42.$product"
@@ -83,9 +89,23 @@ android {
         }
         // SCN42's scanner and text recognition (Google Play services) exist only in the apps that scan; the
         // other apps get a stub and do not depend on Google Play services.
-        for (flavor in listOf("office", "doc42", "xls42", "ppt42", "pdf42", "img42", "scn42", "lbl42")) {
+        for (flavor in listOf("office") + editorFlavors + commFlavors.filter { it != "office" }) {
             getByName(flavor) {
                 kotlin.directories += if (flavor in scanningFlavors) "src/mlkit/java" else "src/plain/java"
+                // Mail, calls, calendar, notes and contacts exist only in the communication apps; the editors get a
+                // stub and stay free of their permissions and libraries.
+                kotlin.directories += if (flavor in commFlavors) "src/comm/java" else "src/nocomm/java"
+                if (flavor in commFlavors) {
+                    kotlin.directories += if (flavor in workFlavors) "src/work/java" else "src/nowork/java"
+                }
+            }
+            if (flavor in commFlavors) {
+                val name = flavor.replaceFirstChar { it.uppercase() }
+                getByName("test$name") { kotlin.directories += listOf("src/testComm/java", "src/fakesComm/java") }
+                getByName("androidTest$name") {
+                    kotlin.directories += listOf("src/androidTestComm/java", "src/fakesComm/java")
+                    assets.directories += "src/androidTestComm/assets"
+                }
             }
         }
     }
@@ -144,6 +164,14 @@ dependencies {
     for (flavor in scanningFlavors) {
         addProvider("${flavor}Implementation", libs.mlkit.document.scanner)
         addProvider("${flavor}Implementation", libs.mlkit.text.recognition)
+    }
+    // The communication apps: Custom Tabs for the Dannie ID sign-in; WorkManager for the mail check and calendar
+    // subscriptions (it declares the wake-lock, boot and network-state permissions, so only those apps include it).
+    for (flavor in commFlavors) {
+        addProvider("${flavor}Implementation", libs.androidx.browser)
+    }
+    for (flavor in workFlavors) {
+        addProvider("${flavor}Implementation", libs.androidx.work.runtime)
     }
     debugImplementation(libs.compose.ui.tooling)
     debugImplementation(libs.compose.ui.test.manifest)
