@@ -1,0 +1,121 @@
+{
+ "v": 3,
+ "createdOnFiles": {
+  "v": 1,
+  "at": "2026-12-20T00:49:20Z"
+ },
+ "title": "OFF42 для Windows, Linux и веба — дизайн-система и эскизы",
+ "launch": {
+  "view": "canvas"
+ },
+ "pages": [],
+ "boards": {
+  "Main.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 1700,
+   "title": "Дизайн-система"
+  },
+  "Start.dc.html": {
+   "x": 1560,
+   "y": 300,
+   "w": 1440,
+   "h": 900,
+   "title": "Стартовое окно · Windows"
+  },
+  "WebDoc.dc.html": {
+   "x": 3080,
+   "y": 300,
+   "w": 1440,
+   "h": 900,
+   "title": "DOC42 · веб"
+  },
+  "WinXls.dc.html": {
+   "x": 4600,
+   "y": 300,
+   "w": 1440,
+   "h": 900,
+   "title": "XLS42 · Windows"
+  },
+  "LinuxPpt.dc.html": {
+   "x": 1560,
+   "y": 1320,
+   "w": 1440,
+   "h": 900,
+   "title": "PPT42 · Linux"
+  },
+  "WinPdf.dc.html": {
+   "x": 3080,
+   "y": 1320,
+   "w": 1440,
+   "h": 900,
+   "title": "PDF42 · Windows"
+  },
+  "WinVideo.dc.html": {
+   "x": 4600,
+   "y": 1320,
+   "w": 1440,
+   "h": 900,
+   "title": "IMG42 · видео · Windows"
+  },
+  "WebEml.dc.html": {
+   "x": 1560,
+   "y": 2640,
+   "w": 1440,
+   "h": 900,
+   "title": "EML42 · веб"
+  },
+  "WinCal.dc.html": {
+   "x": 3080,
+   "y": 2640,
+   "w": 1440,
+   "h": 900,
+   "title": "CAL42 · Windows"
+  },
+  "LinuxCom.dc.html": {
+   "x": 4600,
+   "y": 2640,
+   "w": 1440,
+   "h": 900,
+   "title": "COM42 · Linux"
+  },
+  "WebNot.dc.html": {
+   "x": 6120,
+   "y": 2640,
+   "w": 1440,
+   "h": 900,
+   "title": "NOT42 · веб"
+  }
+ },
+ "order": [
+  "Main.dc.html",
+  "Start.dc.html",
+  "WebDoc.dc.html",
+  "WinXls.dc.html",
+  "LinuxPpt.dc.html",
+  "WinPdf.dc.html",
+  "WinVideo.dc.html",
+  "WebEml.dc.html",
+  "WinCal.dc.html",
+  "LinuxCom.dc.html",
+  "WebNot.dc.html"
+ ],
+ "notes": {
+  "t1": {
+   "x": 1560,
+   "y": 0,
+   "text": "Окна редакторов: веб, Windows, Linux",
+   "kind": "title1",
+   "maxW": 4480
+  },
+  "t2": {
+   "x": 1560,
+   "y": 2340,
+   "text": "Почта, календарь, звонки, заметки",
+   "kind": "title1",
+   "maxW": 6000
+  }
+ },
+ "designSystems": []
+}

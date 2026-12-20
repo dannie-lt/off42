@@ -288,6 +288,28 @@ The web apps share one frame and one set of controls. This kit is the reference 
 Windows, Linux and Android follow it. It is not modelled on the Mac apps, which follow the Apple system.
 Apps compose these pieces; they do not style their own controls.
 
+- **Shape and navigation rules — approved 2026-12-20** on the Android canvas and the desktop canvas "OFF42 для
+  Windows, Linux и веба" (generator `design/desktop/gen.py`, previews `build/desktop-design-preview/`), applied the same
+  day to the web (`web/src/style.css`, section "Cross-platform kit: shape and navigation rules"), Linux
+  (`rust/crates/egui42/src/{theme,frame,ui}.rs`), Windows (`rust/crates/win42/src/{chrome,native,inspector,start_window,theme}.rs`)
+  and Android (above, "Phone and tablet editors"). Local, not released.
+  - Capsules only for action buttons (primary: app soft container with on-text; secondary: outlined) and search fields.
+  - Radius 8: chips (the chosen one on the soft container), toggles, counters/badges, tool groups, menus and popovers,
+    context bars, toasts. Segmented controls 8 outside / 6 inside. Cards and dialogs 12. Text fields 6. Bottom sheets
+    20 at the top. FAB 16. Badges under ~16 px high (format, read-only) stay 4.
+  - Section switches in inspectors and panels, and worksheet tabs, are underline tabs: the label in the app accent, a
+    3 px accent bar under it, a 1 px divider under the row. Many tabs wrap (web) rather than scroll.
+  - Tool strip on the toolbar colour: tools in groups (fill 4.5 % of the text colour, 1 px border 8 %, radius 8), tool
+    buttons radius 6 (web 30 px, desktop 30×28, Android 40×36), the active tool's icon in the accent on the soft
+    container.
+  - Navigation (drawers, rails, side lists, bottom bars): no indicator pill. The chosen item is its accent icon and
+    bold label; a soft row background at radius 8 is allowed in side lists.
+  - Each app's accent, soft and on-text: DOC #1659D6/#D6E3FB/#0B2F6B, XLS #0E8A4A/#CDEBD9/#073D21, PPT
+    #E5671A/#FBDDC9/#5C2606, PDF #D81E35/#F8D3D8/#5E0A15, IMG #6A2BD9/#E2D5F8/#2C0F66, SCN #0F7C86/#CBE9EC/#053A3F,
+    LBL #E2522C/#F9D8CE/#5A1C0B. Inside an app the selected states use its accent, not system blue (the spreadsheet
+    cell selection on the web still uses `--select`).
+  - Native window frames stay native (Windows title bar, Linux client-side header); only the content follows the kit.
+
 - **Code layout**: `shell/util.ts` (names, MIME, downloads), `shell/ui.ts` (snackbar, buttons, dialogs, menus, menu
   bar), `shell/app.ts` (app list, routing, top bar, recent files, home screen, editor frame, zoom, edit sessions),
   `shell/kit.ts` (controls below), `apps/<app>.ts` (one module per app), `shared/marks.ts` (signatures and stamps).
@@ -1840,6 +1862,38 @@ iPhone and iPad follow the Apple design system with macOS. Android and the brows
     centred, Undo/Redo and the screen's own items at the right; when the tools do not fit (portrait, Split View) they
     move to a centred format bar under it. The inspector is 320 pt, the status bar 32 pt on the bar material. Every
     editor takes its product's accent (SCN42 teal, not PDF red). Settings is an inset-grouped form.
+
+- **Cross-platform system on Android — approved 2026-12-20; kit moved to it the same day (local, not released).**
+  In code: `ui/theme/KitColors.kt` and `Theme.kt` (tokens and app tones), `ui/Kit.kt` (`KitToolGroup`, `KitTool` 40×36,
+  `KitTabs` fixed equal-width underline tabs for 2–3 sections, `KitSegmented` 8/6, `KitChip` 8, capsule `KitPrimaryButton`/`KitSecondaryButton` 48 in the
+  soft container, `KitFab` 16, `KitActionBar` without an indicator); worksheet tabs on the phone are underline tabs;
+  the rail and drawer items have no pill. The phone home has the bottom navigation of places (Recent, Starred, On this
+  device; `KitActionBar`, accent icon and bold label, tags `home-nav-*`); the drawer keeps storages, the apps, Settings
+  and About, and on wide screens it stays open in place of the bottom bar. The Create row starts with the Blank tile
+  in the app's soft colour with its mark and a "+" badge, then the templates' previews (radius 8). IMG42 opens videos
+  in its player (`ui/VideoScreen.kt`): picture on black, a transport row (±10 s, play/pause, speed) and underline tabs
+  Trim / Clips / Export; trimming and joining are written by `VideoEdit.kt` without re-encoding. Generator `design/android/gen.py`, previews `design/android/*.png`. Sketches: the canvas "OFF42 для Android — дизайн-система и эскизы" (13 phone screens and a tablet
+  DOC42). Not modelled on the iPhone or Mac screens; the web kit's tokens with Material 3 structure:
+  - Colours from the web kit unchanged (`--bg` #FFFFFF, `--chrome` #F6F6F7 for bars, `--field` #EEF1F5 for search,
+    `--line` #E2E2E5, `--text` #1D1D1F, `--muted` #6E6E73, `--snack` #30333A; dark `--bg` #1F1F21, `--chrome`
+    #262628, `--surface` #2C2C2E). Each app has an accent, a soft container and on-container text (DOC #1659D6 /
+    #D6E3FB / #0B2F6B, XLS #0E8A4A, PPT #E5671A, PDF #D81E35, IMG #6A2BD9, SCN #0F7C86, LBL #E2522C, EML #2563EB,
+    COM #5B53F0, CAL #E11D48, NOT #D97706). The page, sheet and slide stay white in the dark theme.
+  - Roboto (Roboto Mono for formulas); scale 28/22/18/16/14/12; 4 dp grid.
+  - Shapes: a capsule only for action buttons (40 dp) and search (48 dp). Chips, toggles and counters 8 dp, inner
+    segments 6 dp; tool groups and menus 8 dp; cards 12 dp; bottom sheets 20 dp at the top; text fields 6 dp; FAB
+    16 dp. Sections inside a sheet and worksheet tabs are underline tabs in the accent. Shadows only on floating
+    items (FAB, menus, snackbar).
+  - Editors: top app bar (back, title with state, Undo and the screen's actions, More), then the web kit's tool strip
+    of groups (40×36 buttons, 20 dp suite icons, on = soft container with accent icon) that scrolls sideways. The
+    inspector is a bottom sheet on the phone and a 320 dp side panel on the tablet. Viewer and camera screens (IMG42,
+    SCN42, calls) are dark.
+  - Home: search, file-type chips, Create tiles in each app's soft container with its icon, recent files, extended
+    FAB, bottom navigation (the selected item is its icon and bold label in the accent, no indicator pill; the
+    same on the rail). Below 600 dp bottom navigation; 600–840 dp rail; from 840 dp rail, file list beside the
+    editor and the inspector.
+  - Suite icon set only (stroke 1.6, 24 grid); no Apple icons. Touch targets at least 48 dp; list rows 56 dp,
+    spreadsheet rows 44 dp.
 
 - On iPhone, section, file list and editor use successive screens in both orientations. iPad uses the system split view. The width of the slide editor itself determines whether thumbnails are beside the slide (600 pt or more) or below it. Spreadsheet rows and sheet tabs provide at least 44 pt of touch height.
 - Android uses bottom navigation in compact windows and a navigation rail in wider windows. The file list and editor share a row only when the window is expanded and has enough height. At less than 600 dp of editor width the export toolbar groups formats in the **Save as** menu. Changing the window layout preserves the selected worksheet and its pending edit.
