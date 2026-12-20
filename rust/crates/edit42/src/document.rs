@@ -1053,11 +1053,14 @@ fn run(s: &mut State, command: &Command) -> Result<(Value, Option<Pos>)> {
             if values[2..].iter().any(|m| *m < 0.0) {
                 return Err("Margins cannot be negative".into());
             }
+            if values[2..].iter().any(|m| *m > 600.0) {
+                return Err("The margins leave no room for text".into());
+            }
             let (w, h) = (twips(*width_mm), twips(*height_mm));
             let (top, right, bottom, left) =
                 (twips(*margin_top_mm), twips(*margin_right_mm), twips(*margin_bottom_mm), twips(*margin_left_mm));
             // At least 12.7 mm of text width and height must remain.
-            if left + right + 720 > w || top + bottom + 720 > h {
+            if left.saturating_add(right).saturating_add(720) > w || top.saturating_add(bottom).saturating_add(720) > h {
                 return Err("The margins leave no room for text".into());
             }
             for section in &mut s.sections {

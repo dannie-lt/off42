@@ -13,6 +13,9 @@ impl Parser<'_, '_> {
                     return Err("#LIMIT!");
                 }
                 let value = self.comparison();
+                if matches!(value, Value::Error("#LIMIT!")) {
+                    return Err("#LIMIT!");
+                }
                 if matches!(value, Value::Array(_)) {
                     return Err("#VALUE!");
                 }

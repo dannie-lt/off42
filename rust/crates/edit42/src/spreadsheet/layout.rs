@@ -161,7 +161,7 @@ fn grow(w: &mut Workbook, rows: usize, cols: usize, edit: impl FnOnce(&mut Workb
 }
 
 pub(crate) fn set_widths(w: &mut Workbook, column: usize, count: usize, width: u16) -> Result<Value> {
-    if count == 0 || column + count > MAX_COLS {
+    if count == 0 || column.checked_add(count).is_none_or(|end| end > MAX_COLS) {
         return Err("Choose columns on the sheet".into());
     }
     if !(2..=1785).contains(&width) {
@@ -177,7 +177,7 @@ pub(crate) fn set_widths(w: &mut Workbook, column: usize, count: usize, width: u
 }
 
 pub(crate) fn set_heights(w: &mut Workbook, row: usize, count: usize, height: u16) -> Result<Value> {
-    if count == 0 || row + count > MAX_ROWS || count > 100_000 {
+    if count == 0 || count > 100_000 || row.checked_add(count).is_none_or(|end| end > MAX_ROWS) {
         return Err("Choose rows on the sheet".into());
     }
     if !(2..=545).contains(&height) {
@@ -209,7 +209,7 @@ pub(crate) fn set_freeze(w: &mut Workbook, rows: usize, columns: usize) -> Resul
 
 pub(crate) fn hide(w: &mut Workbook, rows: bool, at: usize, count: usize, hidden: bool) -> Result<Value> {
     let limit = if rows { MAX_ROWS } else { MAX_COLS };
-    if count == 0 || at + count > limit {
+    if count == 0 || at.checked_add(count).is_none_or(|end| end > limit) {
         return Err(if rows { "Choose rows on the sheet" } else { "Choose columns on the sheet" }.into());
     }
     let edit = |w: &mut Workbook| {
@@ -345,7 +345,9 @@ pub(crate) fn autofill(w: &mut Workbook, source: Range, destination: Range) -> R
     }
     let vertical = destination.left == source.left && destination.right == source.right;
     let horizontal = destination.top == source.top && destination.bottom == source.bottom;
-    if !vertical && !horizontal {
+    let both_v = vertical && destination.top < source.top && destination.bottom > source.bottom;
+    let both_h = horizontal && destination.left < source.left && destination.right > source.right;
+    if (!vertical && !horizontal) || both_v || both_h {
         return Err("Fill in one direction at a time".into());
     }
     if cells(destination) > 100_000 {

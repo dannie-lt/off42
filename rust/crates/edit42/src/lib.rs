@@ -48,6 +48,14 @@ pub enum Session {
 }
 
 impl Session {
+    /// When the host restores serialized versions, avoid retaining a second history of decoded models.
+    pub fn use_file_history(&mut self) {
+        match self {
+            Self::Document(d) => d.doc.set_history_limit(0),
+            Self::Spreadsheet(s) => s.book.set_history_limit(0),
+        }
+    }
+
     /// Run provisional commands without changing the live editor or its Undo history.
     pub fn editing_copy(&self) -> Self {
         match self {

@@ -182,12 +182,16 @@ impl Source {
     }
 }
 fn read(z: &mut ZipArchive<Cursor<&[u8]>>, name: &str) -> Result<Vec<u8>, String> {
-    let mut f = z.by_name(name).map_err(|e| e.to_string())?;
-    if f.size() > 32 * 1024 * 1024 {
+    const MAX_PART: u64 = 32 * 1024 * 1024;
+    let f = z.by_name(name).map_err(|e| e.to_string())?;
+    if f.size() > MAX_PART {
         return Err("PPTX part too large".into());
     }
     let mut v = Vec::new();
-    f.read_to_end(&mut v).map_err(|e| e.to_string())?;
+    f.take(MAX_PART + 1).read_to_end(&mut v).map_err(|e| e.to_string())?;
+    if v.len() as u64 > MAX_PART {
+        return Err("PPTX part too large".into());
+    }
     Ok(v)
 }
 fn xml<'a>(bytes: &'a [u8]) -> Result<roxmltree::Document<'a>, String> {
@@ -204,7 +208,7 @@ fn attr<'a>(node: roxmltree::Node<'a, 'a>, name: &str) -> Option<&'a str> {
         .map(|a| a.value())
 }
 fn num(node: roxmltree::Node<'_, '_>, name: &str) -> Option<f64> {
-    attr(node, name)?.parse().ok()
+    attr(node, name)?.parse::<f64>().ok().filter(|v| v.is_finite())
 }
 fn parse_timing(root: roxmltree::Node<'_, '_>) -> Option<SlideTiming> {
     let Some(node) = root
@@ -523,7 +527,7 @@ fn internal_relationship(rel: roxmltree::Node<'_, '_>) -> bool {
 fn color(node: roxmltree::Node<'_, '_>, name: &str) -> Option<[u8; 3]> {
     let shape = local(node, name)?;
     let val = attr(local(shape, "srgbClr")?, "val")?;
-    if val.len() != 6 {
+    if val.len() != 6 || !val.is_ascii() {
         return None;
     }
     Some([
@@ -538,7 +542,7 @@ fn resolved_color(
     aliases: &HashMap<String, String>,
 ) -> Option<[u8; 3]> {
     if let Some(c) = local(node, "srgbClr").and_then(|n| attr(n, "val")) {
-        if c.len() == 6 {
+        if c.len() == 6 && c.is_ascii() {
             return Some([
                 u8::from_str_radix(&c[0..2], 16).ok()?,
                 u8::from_str_radix(&c[2..4], 16).ok()?,
@@ -609,7 +613,7 @@ fn decoration(
         text: content(node),
         text_style: TextStyle::default(),
         paragraphs: Vec::new(),
-        media: Vec::new(),
+        media: Default::default(),
         cells: Vec::new(),
         chart: None,
     })
@@ -679,7 +683,7 @@ fn smartart_shapes(
             text: content(sp),
             text_style,
             paragraphs: Vec::new(),
-            media: Vec::new(),
+            media: Default::default(),
             cells: Vec::new(),
             chart: None,
         });
@@ -829,7 +833,7 @@ pub fn import(bytes: &[u8]) -> Result<(Presentation, Source), String> {
                         .and_then(|n| attr(n, "val"))
                         .or_else(|| local(entry, "sysClr").and_then(|n| attr(n, "lastClr")));
                     if let Some(v) = value {
-                        if v.len() == 6 {
+                        if v.len() == 6 && v.is_ascii() {
                             if let (Ok(r), Ok(g), Ok(b)) = (
                                 u8::from_str_radix(&v[0..2], 16),
                                 u8::from_str_radix(&v[2..4], 16),
@@ -1378,8 +1382,21 @@ fn patch_text(
     for (i, n) in texts.iter().enumerate() {
         let range = n.range();
         let fragment = &source[range.clone()];
+        if let Some(open) = fragment.strip_suffix("/>") {
+            let tag = open
+                .strip_prefix('<')
+                .and_then(|s| s.split_whitespace().next())
+                .ok_or("Invalid text element")?;
+            if i == 0 {
+                patches.push((range, format!("{open}>{}</{tag}>", escape(value))));
+            }
+            continue;
+        }
         let begin = fragment.find('>').ok_or("Invalid text element")? + 1;
         let end = fragment.rfind('<').ok_or("Invalid text element")?;
+        if begin > end {
+            return Err("Invalid text element".into());
+        }
         patches.push((
             range.start + begin..range.start + end,
             if i == 0 { escape(value) } else { String::new() },
@@ -1528,13 +1545,19 @@ fn patch_text_style(
                     update_element(properties, source, &[("algn", value.into())], &[])?,
                 ));
             } else {
-                let start = paragraph.range().start;
-                let end = source[start..paragraph.range().end]
-                    .find('>')
-                    .ok_or("Invalid paragraph")?
-                    + start
-                    + 1;
-                patches.push((end..end,format!("<a:pPr xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" algn=\"{value}\"/>")));
+                let range = paragraph.range();
+                let fragment = &source[range.clone()];
+                let ppr = format!("<a:pPr xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" algn=\"{value}\"/>");
+                if let Some(open) = fragment.strip_suffix("/>") {
+                    let tag = open
+                        .strip_prefix('<')
+                        .and_then(|s| s.split_whitespace().next())
+                        .ok_or("Invalid paragraph")?;
+                    patches.push((range, format!("{open}>{ppr}</{tag}>")));
+                } else {
+                    let end = fragment.find('>').ok_or("Invalid paragraph")? + range.start + 1;
+                    patches.push((end..end, ppr));
+                }
             }
         }
     }
@@ -2378,7 +2401,7 @@ mod tests {
                 assert!(slide.objects.iter().any(|object| object.text == title), "{title}");
             }
             let photo = slides[0].objects.iter().find(|object| object.kind == ObjectKind::Picture).unwrap();
-            assert_eq!(photo.media, image);
+            assert_eq!(photo.media.as_ref(), image.as_slice());
             let table = slides[1].objects.iter().find(|object| object.kind == ObjectKind::Table).unwrap();
             assert_eq!(table.cells, [
                 ["Sample", "Surface", "Use"], ["Cotton rag", surface, "Drawing"],
@@ -2627,7 +2650,7 @@ mod tests {
         assert_eq!(reopened.slides()[0].objects[0].text, "hello");
         assert_eq!(reopened.slides()[0].objects[1].kind, ObjectKind::Line);
         assert_eq!(
-            reopened.slides()[0].objects[2].media,
+            reopened.slides()[0].objects[2].media.as_ref(),
             b"\x89PNG\r\n\x1a\nfixture"
         );
         assert_eq!(reopened.slides()[0].objects[3].cells[0][0], "cell");
@@ -2644,7 +2667,7 @@ mod tests {
         let (loaded, _) = import(&expanded).unwrap();
         assert_eq!(loaded.slides()[0].objects.len(), 7);
         assert_eq!(loaded.slides()[0].objects[4].text, "inserted");
-        assert_eq!(loaded.slides()[0].objects[5].media, b"\xff\xd8\xfffixture");
+        assert_eq!(loaded.slides()[0].objects[5].media.as_ref(), b"\xff\xd8\xfffixture");
         let (mut extended, original) = import(&bytes).unwrap();
         extended.duplicate().unwrap();
         let mut copied = extended.slides()[1].objects[0].clone();
@@ -2740,7 +2763,7 @@ mod tests {
         let x = child.x;
         child.x += 25.0;
         deck.update_object(child).unwrap();
-        assert_eq!(deck.slides()[0].objects[1].media, b"image bytes");
+        assert_eq!(deck.slides()[0].objects[1].media.as_ref(), b"image bytes");
         let mut table = deck.slides()[0].objects[2].clone();
         table.cells[0][0] = "Edited cell".into();
         deck.update_object(table).unwrap();
@@ -2762,7 +2785,7 @@ mod tests {
         assert_eq!(style.align, TextAlign::Center);
         assert!(style.bold);
         assert_eq!(reopened.slides()[0].objects[2].cells[0][0], "Edited cell");
-        assert_eq!(reopened.slides()[0].objects[1].media, b"image bytes");
+        assert_eq!(reopened.slides()[0].objects[1].media.as_ref(), b"image bytes");
         assert!((reopened.slides()[0].objects[3].x - (x + 25.0)).abs() < 0.001);
         assert!((reopened.slides()[0].objects[4].x - (original_x + 30.0)).abs() < 0.001);
         let mut archive = ZipArchive::new(Cursor::new(out.as_slice())).unwrap();
@@ -2875,7 +2898,7 @@ pub fn export_new(deck: &Presentation) -> Result<Vec<u8>, String> {
                     text: (*value).clone(),
                     text_style: themed_style(deck.theme(), row == 0),
                     paragraphs: Vec::new(),
-                    media: Vec::new(),
+                    media: Default::default(),
                     cells: Vec::new(),
                     chart: None,
                 });
@@ -2961,7 +2984,7 @@ pub fn export_new(deck: &Presentation) -> Result<Vec<u8>, String> {
                     let rid = format!("image{id}");
                     let name = format!("image{n}_{id}.{ext}");
                     rels.push_str(&format!("<Relationship Id=\"{rid}\" Type=\"{rns}/image\" Target=\"../media/{name}\"/>"));
-                    parts.push((format!("ppt/media/{name}"), o.media.clone()));
+                    parts.push((format!("ppt/media/{name}"), o.media.to_vec()));
                     target.push_str(&format!("<p:pic><p:nvPicPr><p:cNvPr id=\"{id}\" name=\"Picture {id}\"/><p:cNvPicPr/><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed=\"{rid}\"/><a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr>{xfrm}<a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></p:spPr></p:pic>"));
                 }
                 ObjectKind::Table => {
@@ -3201,7 +3224,7 @@ fn appended_objects(
                 &format!("r:embed=\"{rid}\""),
             );
             relationships.push_str(&format!("<Relationship Id=\"{rid}\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/image\" Target=\"../media/{file}\"/>"));
-            media.push((format!("ppt/media/{file}"), object.media.clone()));
+            media.push((format!("ppt/media/{file}"), object.media.to_vec()));
         }
         if let Some(chart) = object.chart.as_ref().filter(|_| matches!(object.kind, ObjectKind::Chart)) {
             let name = format!("suite42_{}_{}", slide.id, object.id);

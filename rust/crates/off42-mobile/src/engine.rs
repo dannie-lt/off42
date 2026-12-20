@@ -28,6 +28,12 @@ pub struct EditSession {
     inner: Mutex<edit42::Session>,
 }
 
+#[derive(uniffi::Record)]
+pub struct SavedDocument {
+    pub bytes: Vec<u8>,
+    pub preview: crate::DocumentPreview,
+}
+
 impl EditSession {
     pub(crate) fn lock(&self) -> std::sync::MutexGuard<'_, edit42::Session> {
         self.inner.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -69,6 +75,11 @@ impl EditSession {
         }
     }
 
+    /// Opt in only for editors with host-managed Undo/Redo.
+    pub fn use_file_history(&self) {
+        self.lock().use_file_history();
+    }
+
     /// Applies a request (one command object or an array) as one Undo step; returns the command results as JSON
     /// (an array for an array request). Call `snapshot` afterwards for the content to draw.
     pub fn apply(&self, command_json: String) -> Result<String> {
@@ -106,6 +117,18 @@ impl EditSession {
     /// OpenDocument parts only a same-format save keeps (`PackagePartsWouldBeLost` asks for it).
     pub fn save(&self, ext: String, drop_package_parts: bool) -> Result<Vec<u8>> {
         engine(self.lock().save(&crate::extension_of(&ext), drop_package_parts))
+    }
+
+    /// Both outputs describe one revision, even if typing resumes during the save.
+    pub fn save_document_with_preview(&self, ext: String) -> Result<SavedDocument> {
+        let session = self.lock();
+        let edit42::Session::Document(d) = &*session else {
+            return Err(invalid("Select a document"));
+        };
+        let bytes = engine(session.save(&crate::extension_of(&ext), false))?;
+        let (html, info) = crate::core(crate::api::open_document_preview(d.document()))?;
+        let preview = crate::DocumentPreview { html, info: crate::parse(&info)? };
+        Ok(SavedDocument { bytes, preview })
     }
 
     /// Marks the current content as saved (after the host wrote `save`'s bytes).
@@ -371,6 +394,9 @@ pub fn pdf_add_annotation(
     use pdf42_core::{AnnotationKind as K, AnnotationStyle};
     if geometry.iter().any(|v| !v.is_finite()) {
         return Err(invalid("Invalid annotation coordinates"));
+    }
+    if !line_width.is_finite() {
+        return Err(invalid("Invalid annotation line width"));
     }
     let stroke = colour(&color)?;
     let style = if stroke.is_none() && line_width <= 0.0 {

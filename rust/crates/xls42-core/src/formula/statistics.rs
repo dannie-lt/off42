@@ -574,7 +574,7 @@ mod tests {
         for (i, v) in ["2", "4", "6", "8", "10", "12"].into_iter().enumerate() {
             book.set_cell(i, 1, v.into()).unwrap();
         }
-        for (i, (formula, expected)) in [
+        let cases = [
             ("=STDEV.S(A1:A6)", 2.0f64.sqrt() / 2.0),
             ("=AVERAGEA(A1:A6)", 0.8),
             ("=COUNTBLANK(A1:A6)", 2.0),
@@ -585,14 +585,15 @@ mod tests {
             ("=MODE(3,2,3,2)", 3.0),
             ("=MEDIAN(1,TRUE,\"3\")", 1.0),
             ("=1e2+1E-2", 100.01),
-        ]
-        .into_iter()
-        .enumerate()
-        {
+        ];
+        for (i, (formula, _)) in cases.into_iter().enumerate() {
             book.set_cell(i, 2, formula.into()).unwrap();
-            approximately(&book.display_grid()[i][2], expected);
         }
-        for (i, (formula, expected)) in [
+        let grid = book.display_grid();
+        for (i, (_, expected)) in cases.into_iter().enumerate() {
+            approximately(&grid[i][2], expected);
+        }
+        let cases = [
             ("=VAR.S(1)", "#DIV/0!"),
             ("=MEDIAN()", "#VALUE!"),
             ("=GEOMEAN(0,2)", "#NUM!"),
@@ -605,12 +606,13 @@ mod tests {
             ("=STDEV.S(1e308,-1e308)", "#NUM!"),
             ("=1e+", "#ERROR!"),
             ("=1E99999", "#NUM!"),
-        ]
-        .into_iter()
-        .enumerate()
-        {
+        ];
+        for (i, (formula, _)) in cases.into_iter().enumerate() {
             book.set_cell(i, 3, formula.into()).unwrap();
-            assert_eq!(book.display_grid()[i][3], expected, "{formula}");
+        }
+        let grid = book.display_grid();
+        for (i, (formula, expected)) in cases.into_iter().enumerate() {
+            assert_eq!(grid[i][3], expected, "{formula}");
         }
     }
     #[test]

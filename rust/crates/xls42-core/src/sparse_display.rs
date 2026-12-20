@@ -22,10 +22,28 @@ impl Workbook {
     pub fn cell_inputs(&self)->impl Iterator<Item=(SheetId,usize,usize,&str)>+'_ {
         self.history.current().sheets.iter().flat_map(|sheet|sheet.cells.iter().map(move|(&(r,c),cell)|(sheet.id,r,c,cell.text.raw())))
     }
+    /// Includes stored blank cells with formatting, skips unallocated coordinates.
+    pub fn active_inputs(&self) -> impl Iterator<Item = (usize, usize, &str)> + '_ {
+        self.history.current().sheet().cells.iter().map(|(&(r, c), cell)| (r, c, cell.text.raw()))
+    }
     pub fn display_cells(&self) -> BTreeMap<(usize, usize), String> {
         let calculation = formula::calculation_at(self, chrono::Local::now().naive_local());
         self.display_cells_with(&calculation)
     }
+    /// Calculate cross-window references as usual. Skip allocating display strings for
+    /// off-screen raw cells when filters or spilled formula results don't need them.
+    pub fn display_window(&self, rows: usize, cols: usize) -> BTreeMap<(usize, usize), String> {
+        let calculation = formula::calculation_at(self, chrono::Local::now().naive_local());
+        let view = self.sheet_view();
+        if self.sheet_filter().is_some() || !view.hidden_rows.is_empty() || !view.hidden_columns.is_empty()
+            || calculation.values.keys().any(|&(r, c)| r >= rows || c >= cols)
+        {
+            return self.display_cells_with(&calculation);
+        }
+        // The snapshot also visits raw inputs to flag truncation.
+        self.formatted_window(&calculation, rows, cols)
+    }
+
     pub fn calculated_cells(&self) -> BTreeMap<(usize, usize), String> {
         let calculation = formula::calculation_at(self, chrono::Local::now().naive_local());
         self.calculated_cells_with(&calculation)
@@ -71,6 +89,15 @@ impl Workbook {
         &self,
         calculation: &formula::Calculation,
     ) -> BTreeMap<(usize, usize), String> {
+        self.calculated_window(calculation, usize::MAX, usize::MAX)
+    }
+
+    fn calculated_window(
+        &self,
+        calculation: &formula::Calculation,
+        rows: usize,
+        cols: usize,
+    ) -> BTreeMap<(usize, usize), String> {
         let mut cells: BTreeMap<_, _> = self
             .history
             .current()
@@ -78,6 +105,7 @@ impl Workbook {
             .cells
             .iter()
             .filter_map(|(&cell, value)| {
+                if cell.0 >= rows || cell.1 >= cols { return None; }
                 let text = match &value.text {
                     CellContent::Boolean(v) => {
                         if v.raw().eq_ignore_ascii_case("true") {
@@ -116,7 +144,16 @@ impl Workbook {
         &self,
         calculation: &formula::Calculation,
     ) -> BTreeMap<(usize, usize), String> {
-        let mut cells = self.calculated_cells_with(calculation);
+        self.formatted_window(calculation, usize::MAX, usize::MAX)
+    }
+
+    fn formatted_window(
+        &self,
+        calculation: &formula::Calculation,
+        rows: usize,
+        cols: usize,
+    ) -> BTreeMap<(usize, usize), String> {
+        let mut cells = self.calculated_window(calculation, rows, cols);
         for (&(r, c), text) in &mut cells {
             display::format_cell(
                 self,

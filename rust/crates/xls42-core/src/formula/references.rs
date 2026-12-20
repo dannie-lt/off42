@@ -1,8 +1,5 @@
 //! Computed references retain sheet/rectangle identity for aggregates and reference metadata.
-use super::{
-    finite, information, lookup_equal, lookup_order, statistics, text::Arg, wildcard, Parser,
-    Value, MAX_DEPTH, MAX_STEPS,
-};
+use super::{information, statistics, text::Arg, Parser, Value, MAX_DEPTH, MAX_STEPS};
 use crate::SheetId;
 type Result<T> = std::result::Result<T, &'static str>;
 type Rect = (SheetId, usize, usize, usize, usize);
@@ -191,13 +188,17 @@ impl Parser<'_, '_> {
             if parts.next().is_some() {
                 return Err("#REF!");
             }
-            return self.checked_rect(
-                sheet,
-                first.0,
-                first.1,
-                last.0 - first.0 + 1,
-                last.1 - first.1 + 1,
-            );
+            let rows = last
+                .0
+                .checked_sub(first.0)
+                .and_then(|d| d.checked_add(1))
+                .ok_or("#REF!")?;
+            let cols = last
+                .1
+                .checked_sub(first.1)
+                .and_then(|d| d.checked_add(1))
+                .ok_or("#REF!")?;
+            return self.checked_rect(sheet, first.0, first.1, rows, cols);
         }
         let (sheet, top, left, bottom, right) = self.required_range()?;
         if !self.take(b',') {
@@ -282,145 +283,7 @@ impl Parser<'_, '_> {
             .ok_or("#REF!")?;
         Ok((sheet.id, address))
     }
-    pub(super) fn extended_lookup(&mut self, name: &str) -> Value {
-        let result = (|| -> Result<Value> {
-            let needle = self.comparison();
-            if let Value::Error(e) = needle {
-                return Err(e);
-            }
-            if !self.take(b',') {
-                return Err("#VALUE!");
-            }
-            let range = self.required_range()?;
-            let mode = if self.take(b',') {
-                self.optional_ref_number(if name == "XMATCH" { 0 } else { 1 })?
-            } else if name == "XMATCH" {
-                0
-            } else {
-                return Err("#VALUE!");
-            };
-            let (search, approximate) = if name == "XMATCH" {
-                let search = if self.take(b',') {
-                    self.optional_ref_number(1)?
-                } else {
-                    1
-                };
-                if ![-1, 0, 1, 2].contains(&mode) || ![-2, -1, 1, 2].contains(&search) {
-                    return Err("#VALUE!");
-                }
-                (search, false)
-            } else {
-                (
-                    1,
-                    if self.take(b',') {
-                        information::truth(self.comparison())?
-                    } else {
-                        true
-                    },
-                )
-            };
-            if !self.take(b')') {
-                return Err("#VALUE!");
-            }
-            let (rows, cols) = (range.3 - range.1 + 1, range.4 - range.2 + 1);
-            if name == "XMATCH" && rows > 1 && cols > 1 {
-                return Err("#VALUE!");
-            }
-            if name == "HLOOKUP" && (mode < 1 || mode > rows as i64) {
-                return Err(if mode < 1 { "#VALUE!" } else { "#REF!" });
-            }
-            let length = if name == "HLOOKUP" || rows == 1 {
-                cols
-            } else {
-                rows
-            };
-            let mut best: Option<(usize, Value)> = None;
-            for offset in 0..length {
-                let i = if search < 0 {
-                    length - offset - 1
-                } else {
-                    offset
-                };
-                self.eval.steps += 1;
-                if self.eval.steps > MAX_STEPS {
-                    return Err("#LIMIT!");
-                }
-                let value = self.eval.cell(
-                    range.0,
-                    range.1 + if name == "XMATCH" && rows > 1 { i } else { 0 },
-                    range.2 + if name == "HLOOKUP" || rows == 1 { i } else { 0 },
-                    self.depth + 1,
-                );
-                if (name == "XMATCH" && mode == 2) || (name == "HLOOKUP" && !approximate) {
-                    if let (Value::Text(pattern), Value::Text(text)) = (&needle, &value) {
-                        self.eval.steps = self
-                            .eval
-                            .steps
-                            .saturating_add(pattern.len().saturating_mul(text.len()));
-                        if self.eval.steps > MAX_STEPS {
-                            return Err("#LIMIT!");
-                        }
-                    }
-                }
-                let equal = lookup_equal(&needle, &value)
-                    || ((name == "XMATCH" && mode == 2) || (name == "HLOOKUP" && !approximate))
-                        && matches!((&needle,&value),(Value::Text(a),Value::Text(b))if wildcard(a,b));
-                if equal {
-                    return Ok(if name == "XMATCH" {
-                        finite((i + 1) as f64)
-                    } else {
-                        self.eval.cell(
-                            range.0,
-                            range.1 + mode as usize - 1,
-                            range.2 + i,
-                            self.depth + 1,
-                        )
-                    });
-                }
-                let direction = if name == "HLOOKUP" && approximate {
-                    -1
-                } else if name == "XMATCH" && matches!(mode, -1 | 1) {
-                    mode
-                } else {
-                    0
-                };
-                if direction != 0
-                    && lookup_order(&value, &needle).is_some_and(|o| {
-                        if direction < 0 {
-                            o.is_lt()
-                        } else {
-                            o.is_gt()
-                        }
-                    })
-                    && best.as_ref().is_none_or(|(_, old)| {
-                        lookup_order(&value, old).is_some_and(|o| {
-                            if direction < 0 {
-                                o.is_gt()
-                            } else {
-                                o.is_lt()
-                            }
-                        })
-                    })
-                {
-                    best = Some((i, value));
-                }
-            }
-            let Some((i, _)) = best else {
-                return Err("#N/A");
-            };
-            Ok(if name == "XMATCH" {
-                finite((i + 1) as f64)
-            } else {
-                self.eval.cell(
-                    range.0,
-                    range.1 + mode as usize - 1,
-                    range.2 + i,
-                    self.depth + 1,
-                )
-            })
-        })();
-        result.unwrap_or_else(Value::Error)
-    }
+
 }
 fn r1c1(input: &str, origin: (usize, usize)) -> Result<(i64, i64)> {
     fn part(input: &[u8], pos: &mut usize, prefix: u8, origin: usize) -> Result<i64> {

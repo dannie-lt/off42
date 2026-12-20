@@ -294,19 +294,20 @@ mod tests {
     #[test]
     fn quoted_function_names_are_not_nested_summaries_and_errors_have_types() {
         let mut b = Workbook::new(12, 5).unwrap();
-        for (r, (f, e)) in [
+        let cases = [
             ("=SUBTOTAL(3,\"SUBTOTAL(\")", "1"),
             ("=SUBTOTAL(0,A1:A2)", "#VALUE!"),
             ("=AGGREGATE(20,0,A1:A2)", "#VALUE!"),
             ("=AGGREGATE(9,8,A1:A2)", "#VALUE!"),
             ("=SUBTOTAL(9,1,2,3)", "6"),
             ("=AGGREGATE(15,6,A1:A2,0)", "#NUM!"),
-        ]
-        .iter()
-        .enumerate()
-        {
+        ];
+        for (r, (f, _)) in cases.iter().enumerate() {
             b.set_cell(r, 3, (*f).into()).unwrap();
-            assert_eq!(&b.display_grid()[r][3], e, "{f}");
+        }
+        let grid = b.display_grid();
+        for (r, (f, e)) in cases.iter().enumerate() {
+            assert_eq!(&grid[r][3], e, "{f}");
         }
     }
 }

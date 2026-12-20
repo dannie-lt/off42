@@ -194,13 +194,15 @@ pub struct SlideObject {
     pub text_style: TextStyle,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub paragraphs: Vec<RichParagraph>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub media: Vec<u8>,
+    /// Identical immutable picture payloads are shared across undo revisions.
+    #[serde(default, skip_serializing_if = "media_is_empty")]
+    pub media: std::sync::Arc<[u8]>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub cells: Vec<Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chart: Option<chart::Chart>,
 }
+fn media_is_empty(bytes: &[u8]) -> bool { bytes.is_empty() }
 fn enabled() -> bool {
     true
 }
@@ -457,12 +459,19 @@ impl Presentation {
         }
     }
     /// Independent current state for readonly exports, with no live history mutations.
-    pub fn snapshot_copy(&self)->Self{Self{history:SnapshotHistory::new(self.history.snapshot(),HISTORY_LIMIT)}}
+    pub fn snapshot_copy(&self) -> Self {
+        Self { history: self.history.fork(self.history.limit()) }
+    }
+
+    /// Hosts that group commands and own Undo can turn off the nested history.
+    pub fn set_history_limit(&mut self, steps: usize) {
+        self.history.set_limit(steps);
+    }
     /// Apply a compound edit as a single undo step, discarding partial changes on error.
     pub fn edit_together(&mut self, edit: impl FnOnce(&mut Self) -> Result<(), String>) -> Result<(), String> {
-        let mut draft = Self { history: SnapshotHistory::new(self.history.snapshot(), 0) };
+        let mut draft = Self { history: self.history.fork(0) };
         edit(&mut draft)?;
-        self.history.apply(draft.history.snapshot());
+        self.history.apply(draft.history.into_current());
         Ok(())
     }
     pub fn slides(&self) -> &[Slide] {
@@ -752,7 +761,7 @@ impl Presentation {
             text,
             text_style,
             paragraphs: Vec::new(),
-            media,
+            media: media.into(),
             cells,
             chart,
         });

@@ -140,7 +140,8 @@ struct State {
 struct ChromeFrame {
     title: RECT,
     strip: Option<RECT>,
-    dividers: Vec<i32>,
+    /// The tool groups in the strip: each a rounded group (radius 8) behind its buttons.
+    groups: Vec<RECT>,
     sidebar_line: Option<RECT>,
     formula: Option<RECT>,
     name_box: Option<RECT>,
@@ -1396,24 +1397,32 @@ unsafe fn layout(hwnd: HWND) {
                 }
             })
             .collect();
-        let gap = |i: usize| if i > 0 && info[i].2 != info[i - 1].2 { px(13) } else { 0 };
+        // Tools are grouped: each group a rounded frame (3 px padding) with 6 px between groups.
+        let gap = |i: usize| if i > 0 && info[i].2 != info[i - 1].2 { px(10) } else { 0 };
         let total: i32 = (0..toolbar_len).map(|i| gap(i) + widths[i] + px(2)).sum();
-        let limit = end - px(10);
-        let reserve = if strip.left + px(10) + total > limit { px(36) } else { 0 };
-        let mut x = strip.left + px(10);
+        let limit = end - px(14);
+        let reserve = if strip.left + px(15) + total > limit { px(40) } else { 0 };
+        let mut x = strip.left + px(15);
         let mut placed = 0;
+        let group_rect = |left: i32, right: i32| RECT { left: left - px(3), top: strip.top + px(2), right: right + px(3), bottom: strip.bottom - px(2) };
+        let mut group_left = x;
         for i in 0..toolbar_len {
             if x + gap(i) + widths[i] > limit - reserve {
                 break;
             }
             if gap(i) > 0 {
-                frame.dividers.push(x + gap(i) / 2 - 1);
+                frame.groups.push(group_rect(group_left, x - px(2)));
+                group_left = x + gap(i);
             }
             x += gap(i);
             MoveWindow(toolbar[i].1, x, strip.top + px(4), widths[i], px(28), 1);
             ShowWindow(toolbar[i].1, SW_SHOW);
             x += widths[i] + px(2);
             placed += 1;
+        }
+        if placed > 0 {
+            frame.groups.push(group_rect(group_left, x - px(2)));
+            x += px(4);
         }
         for (_, button) in toolbar.iter().skip(placed) {
             ShowWindow(*button, SW_HIDE);
@@ -7954,6 +7963,11 @@ fn app_accent(s: &State) -> crate::chrome::Rgb {
     crate::chrome::accent(s.app.name())
 }
 
+/// The running app's accent, for panes that do not hold the app state (the inspector).
+pub(crate) fn current_accent() -> crate::chrome::Rgb {
+    STATE.with(|s| s.try_borrow().ok().and_then(|s| s.as_ref().map(app_accent))).unwrap_or_else(|| crate::chrome::accent(""))
+}
+
 /// Background, title row, toolbar strip, separators and formula bar of the main window.
 unsafe fn paint_main(hwnd: HWND) {
     let mut ps: PAINTSTRUCT = zeroed();
@@ -8024,8 +8038,14 @@ unsafe fn paint_chrome(hwnd: HWND, dc: HDC, client: RECT) {
         ui::fill(dc, &line, p.separator);
     }
     if let Some(strip) = view.frame.strip {
-        for x in &view.frame.dividers {
-            ui::fill(dc, &RECT { left: *x, top: strip.top + px(9), right: *x + 1, bottom: strip.bottom - px(9) }, p.divider);
+        ui::fill(dc, &RECT { left: strip.left, top: strip.top, right: strip.right, bottom: strip.bottom - 1 }, p.strip);
+        let (group_fill, group_line) = ui::tool_group(&p);
+        let radius = ui::RADIUS_CHIP * f64::from(dpi) / 96.0;
+        for group in &view.frame.groups {
+            let (w, h) = (f64::from(group.right - group.left), f64::from(group.bottom - group.top));
+            ui::paint(dc, *group, group_line, 255, |s| s.round_rect(0.0, 0.0, w, h, radius));
+            let one = f64::from(dpi) / 96.0;
+            ui::paint(dc, *group, group_fill, 255, |s| s.round_rect(one, one, w - 2.0 * one, h - 2.0 * one, radius - one));
         }
         if let (Some(area), Some(caption)) = (view.frame.caption, &view.caption) {
             ui::text(dc, area, caption, p.secondary, ui::font(px(ui::SMALL), 400), DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
@@ -8055,7 +8075,8 @@ unsafe fn paint_chrome(hwnd: HWND, dc: HDC, client: RECT) {
     // Status chip in the sheet-tab bar: a rounded pill behind the native static that carries its text.
     if let Some(chip) = view.frame.status_chip {
         let (w, h) = (f64::from(chip.right - chip.left), f64::from(chip.bottom - chip.top));
-        ui::paint(dc, chip, p.strip, 255, |s| s.round_rect(0.0, 0.0, w, h, h / 2.0));
+        let radius = (ui::RADIUS_CHIP * f64::from(dpi) / 96.0).min(h / 2.0);
+        ui::paint(dc, chip, p.strip, 255, |s| s.round_rect(0.0, 0.0, w, h, radius));
     }
 }
 
@@ -8137,7 +8158,8 @@ unsafe fn chrome_ctlcolor(m: u32, w: WPARAM, l: LPARAM) -> Option<LRESULT> {
 }
 
 enum ButtonKind {
-    Strip(Option<crate::chrome::Icon>),
+    /// A tool in the strip: inside a tool group (`true`) or on the bare strip (More…).
+    Strip(Option<crate::chrome::Icon>, bool),
     /// An accent pill: Save in the title row, or the app's primary command in the toolbar strip (`true`).
     Pill(crate::chrome::Icon, bool),
     Plain(crate::chrome::Icon),
@@ -8160,7 +8182,7 @@ unsafe fn custom_draw_button(draw: &NMCUSTOMDRAW) -> Option<LRESULT> {
         } else if h == s.sheet_add {
             ButtonKind::Plain(ui::Icon::Plus)
         } else if h == s.toolbar_more {
-            ButtonKind::Strip(Some(ui::Icon::More))
+            ButtonKind::Strip(Some(ui::Icon::More), false)
         } else if let Some(icon) = crate::text_editor::switch_icon(h) {
             ButtonKind::Plain(icon)
         } else if h == s.zoom_buttons[0] {
@@ -8171,7 +8193,7 @@ unsafe fn custom_draw_button(draw: &NMCUSTOMDRAW) -> Option<LRESULT> {
             ButtonKind::Text
         } else {
             let index = s.toolbar.iter().position(|&(_, b)| b == h)?;
-            ButtonKind::Strip(s.toolbar_info.get(index).and_then(|info| info.1))
+            ButtonKind::Strip(s.toolbar_info.get(index).and_then(|info| info.1), true)
         };
         Some((kind, app_accent(s)))
     })?;
@@ -8205,16 +8227,17 @@ unsafe fn custom_draw_button(draw: &NMCUSTOMDRAW) -> Option<LRESULT> {
                 ui::paint(dc, rc, ink, 255, |s| s.round_outline(one, one, w - 2.0 * one, hgt - 2.0 * one, hgt / 2.0 - one, 1.5 * one));
             }
         }
-        ButtonKind::Strip(_) | ButtonKind::Plain(_) | ButtonKind::Text => {
-            let (icon, plain) = match kind {
-                ButtonKind::Plain(icon) => (Some(icon), true),
-                ButtonKind::Strip(icon) => (icon, false),
-                ButtonKind::Text => (None, true),
-                ButtonKind::Pill(..) => (None, false),
+        ButtonKind::Strip(..) | ButtonKind::Plain(_) | ButtonKind::Text => {
+            let (icon, plain, grouped) = match kind {
+                ButtonKind::Plain(icon) => (Some(icon), true, false),
+                ButtonKind::Strip(icon, grouped) => (icon, false, grouped),
+                ButtonKind::Text => (None, true, false),
+                ButtonKind::Pill(..) => (None, false, false),
             };
-            let behind = if plain { p.background } else { p.strip };
+            let behind = if plain { p.background } else if grouped { ui::tool_group(&p).0 } else { p.strip };
             ui::fill(dc, &rc, behind);
-            let radius = 4.0 * one;
+            // Tool buttons: radius 6; a checked tool on the soft tint with an accent icon.
+            let radius = ui::RADIUS_TOOL * one;
             let fill = if checked {
                 Some(ui::accent_fill(accent, dark))
             } else if pushed {
@@ -8227,7 +8250,13 @@ unsafe fn custom_draw_button(draw: &NMCUSTOMDRAW) -> Option<LRESULT> {
             if let Some(fill) = fill {
                 ui::paint(dc, rc, fill, 255, |s| s.round_rect(0.0, 0.0, w, hgt, radius));
             }
-            let ink = if checked { ui::accent_ink(accent, dark) } else if icon.is_some() { p.icon } else { p.text };
+            let ink = if checked {
+                if icon.is_some() { ui::accent_text(accent, dark) } else { ui::accent_ink(accent, dark) }
+            } else if icon.is_some() {
+                p.icon
+            } else {
+                p.text
+            };
             let ink = if enabled { ink } else { ui::mix(ink, behind, 0.6) };
             match icon {
                 Some(icon) => {
@@ -8278,13 +8307,19 @@ unsafe fn draw_list_item(item: &DRAWITEMSTRUCT) {
         return;
     };
     if tabs {
-        let area = RECT { left: rc.left + px(2), top: rc.top, right: rc.right - px(2), bottom: rc.bottom - px(2) };
+        // Worksheet tabs are underline tabs: the selected sheet on the content colour, its name in the accent and a
+        // 3 px accent bar beneath.
+        let area = rc;
         if selected {
-            let (w, h) = (f64::from(area.right - area.left), f64::from(area.bottom - area.top));
-            ui::paint(dc, area, ui::accent_fill(accent, dark), 255, |s| s.round_rect(0.0, -6.0 * one, w, h + 6.0 * one, 6.0 * one));
+            ui::fill(dc, &area, ui::content_background(dark));
+            ui::fill(dc, &RECT { right: area.left + 1, ..area }, p.separator);
+            ui::fill(dc, &RECT { left: area.right - 1, ..area }, p.separator);
+            let (w, h) = (f64::from(area.right - area.left), f64::from(px(3)));
+            let bar = RECT { top: area.bottom - px(3), ..area };
+            ui::paint(dc, bar, ui::accent_text(accent, dark), 255, |s| s.round_rect(0.0, 0.0, w, h + one, one));
         }
         let font = ui::font(px(ui::BODY), if selected { 600 } else { 400 });
-        let ink = if selected { ui::accent_ink(accent, dark) } else { p.icon };
+        let ink = if selected { ui::accent_text(accent, dark) } else { p.icon };
         ui::text(dc, RECT { left: area.left + px(12), right: area.right - px(12), ..area }, &label, ink, font, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
         return;
     }
@@ -8316,7 +8351,8 @@ unsafe fn draw_list_item(item: &DRAWITEMSTRUCT) {
     let area = RECT { left: rc.left + px(6), top: rc.top + px(1), right: rc.right - px(6), bottom: rc.bottom - px(1) };
     if selected {
         let (w, h) = (f64::from(area.right - area.left), f64::from(area.bottom - area.top));
-        ui::paint(dc, area, ui::accent_fill(accent, dark), 255, |s| s.round_rect(0.0, 0.0, w, h, h / 2.0));
+        // Side lists: no indicator pill; the selected row is bold on a soft row (radius 8).
+        ui::paint(dc, area, ui::accent_fill(accent, dark), 255, |s| s.round_rect(0.0, 0.0, w, h, (ui::RADIUS_CHIP * one).min(h / 2.0)));
     }
     let ink = if selected { ui::accent_ink(accent, dark) } else { p.text };
     ui::text(dc, RECT { left: area.left + px(10), right: area.right - px(8), ..area }, &label, ink, ui::font(px(ui::SMALL), if selected { 600 } else { 400 }), DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);

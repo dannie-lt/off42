@@ -21,13 +21,14 @@ mod tests;
 
 pub use pdf::images_pdf;
 
-/// Undo steps kept per deck, and the memory they may hold (a step keeps a copy of the deck, pictures included).
+/// Undo steps kept per deck, and the memory they may hold (conservative estimate including shared pictures).
 const HISTORY_STEPS: usize = 100;
 const HISTORY_BYTES: usize = 384 * 1024 * 1024;
 
 pub struct Deck {
     deck: Presentation,
     source: Option<DeckSource>,
+    file_history: bool,
     undo: Vec<(Presentation, u64, usize)>,
     redo: Vec<(Presentation, u64, usize)>,
     generation: u64,
@@ -62,8 +63,9 @@ impl Deck {
     }
 
     fn with(mut deck: Presentation, source: Option<DeckSource>) -> Self {
+        deck.set_history_limit(0);
         let _ = deck.select(0);
-        Self { deck, source, undo: Vec::new(), redo: Vec::new(), generation: 0, next_generation: 1, saved: 0 }
+        Self { deck, source, file_history: false, undo: Vec::new(), redo: Vec::new(), generation: 0, next_generation: 1, saved: 0 }
     }
 
     pub fn deck(&self) -> &Presentation {
@@ -97,6 +99,12 @@ impl Deck {
         if scale.is_finite() && scale > 0.0 { scale } else { 1.0 }
     }
 
+    pub fn use_file_history(&mut self) {
+        self.file_history = true;
+        self.undo.clear();
+        self.redo.clear();
+    }
+
     pub fn can_undo(&self) -> bool {
         !self.undo.is_empty()
     }
@@ -124,8 +132,6 @@ impl Deck {
             return Err("At most 1000 commands per request".into());
         }
         let before = self.deck.snapshot_copy();
-        let before_slides = self.deck.slides().to_vec();
-        let before_theme = self.deck.theme().cloned();
         let mut results = Vec::with_capacity(list.len());
         for command in list {
             match commands::run(self, command, media) {
@@ -136,39 +142,58 @@ impl Deck {
                 }
             }
         }
-        if self.deck.slides() != before_slides.as_slice() || self.deck.theme() != before_theme.as_ref() {
-            let weight = weight(&before);
-            self.undo.push((before, self.generation, weight));
+        if self.deck.slides() != before.slides() || self.deck.theme() != before.theme() {
+            if !self.file_history {
+                let weight = weight(&before);
+                self.undo.push((before, self.generation, weight));
+                self.trim();
+            }
             self.redo.clear();
             self.generation = self.next_generation;
             self.next_generation += 1;
-            self.trim();
         }
         let value = if single { results.into_iter().next().unwrap_or(Value::Null) } else { Value::Array(results) };
         Ok(json!({ "result": value, "current": self.deck.current(), "status": self.status() }).to_string())
     }
 
     fn trim(&mut self) {
-        while self.undo.len() > HISTORY_STEPS
-            || (self.undo.len() > 10 && self.undo.iter().map(|s| s.2).sum::<usize>() > HISTORY_BYTES)
-        {
+        if self.undo.len() > HISTORY_STEPS {
             self.undo.remove(0);
         }
+        // First use the cheap upper estimate. Only count shared allocations when
+        // the estimate would evict a revision that might fit.
+        let estimate = self.undo.iter().fold(0usize, |n, s| n.saturating_add(s.2));
+        if estimate <= HISTORY_BYTES || self.undo.len() <= 1 { return; }
+        let mut seen = std::collections::HashSet::new();
+        let mut total = 0usize;
+        let mut retained = 0;
+        for (state, _, cost) in self.undo.iter().rev() {
+            let mut unique = *cost;
+            for object in state.slides().iter().flat_map(|s| &s.objects) {
+                if !object.media.is_empty() && !seen.insert(object.media.as_ptr()) {
+                    unique = unique.saturating_sub(object.media.len());
+                }
+            }
+            total = total.saturating_add(unique);
+            if total > HISTORY_BYTES && retained > 0 { break; }
+            retained += 1;
+        }
+        self.undo.drain(..self.undo.len() - retained);
     }
 
     pub fn undo(&mut self) -> bool {
-        let Some((state, generation, weight)) = self.undo.pop() else { return false };
+        let Some((state, generation, _)) = self.undo.pop() else { return false };
         let current = std::mem::replace(&mut self.deck, state);
-        let w = weight_of(&current, weight);
+        let w = weight(&current);
         self.redo.push((current, self.generation, w));
         self.generation = generation;
         true
     }
 
     pub fn redo(&mut self) -> bool {
-        let Some((state, generation, weight)) = self.redo.pop() else { return false };
+        let Some((state, generation, _)) = self.redo.pop() else { return false };
         let current = std::mem::replace(&mut self.deck, state);
-        let w = weight_of(&current, weight);
+        let w = weight(&current);
         self.undo.push((current, self.generation, w));
         self.generation = generation;
         true
@@ -353,16 +378,18 @@ impl Deck {
 }
 
 fn weight(deck: &Presentation) -> usize {
-    deck.slides()
-        .iter()
-        .flat_map(|s| &s.objects)
-        .map(|o| o.media.len() + o.text.len())
-        .sum::<usize>()
-        + 64 * 1024
-}
-
-fn weight_of(deck: &Presentation, _hint: usize) -> usize {
-    weight(deck)
+    let mut total = 64usize * 1024;
+    for slide in deck.slides() {
+        total = total.saturating_add(slide.notes.len() + slide.title.len() + slide.body.len());
+        for object in &slide.objects {
+            total = total.saturating_add(std::mem::size_of_val(object))
+                .saturating_add(object.media.len()).saturating_add(object.text.len());
+            for cell in object.cells.iter().flatten() {
+                total = total.saturating_add(cell.len());
+            }
+        }
+    }
+    total
 }
 
 pub(crate) fn hex(c: [u8; 3]) -> String {

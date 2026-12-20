@@ -547,7 +547,7 @@ impl RichDocument {
         }
     }
     pub fn editing_copy(&self) -> Self {
-        Self { history: SnapshotHistory::new(self.snapshot(), 0) }
+        Self { history: self.history.fork(0) }
     }
     pub fn state(&self) -> &State {
         self.history.current()
@@ -559,7 +559,28 @@ impl RichDocument {
         let mut next = self.state().clone();
         operation(&mut next)?;
         validate(&next)?;
-        Ok(self.history.apply(next))
+        let changed = self.history.apply(next);
+        if changed {
+            // Package parts and inline images can dwarf the edited text.
+            self.history.trim_undo(96 * 1024 * 1024, |state| {
+                let packages = state.docx_parts.values().chain(state.odt_parts.values());
+                let payload = packages.fold(0usize, |n, bytes| n.saturating_add(bytes.len()));
+                state.blocks.iter().fold(payload, |n, block| {
+                    fn paragraph_size(p: &Paragraph) -> usize {
+                        p.runs.iter().map(|r| std::mem::size_of::<Run>() + r.text.len()).sum()
+                    }
+                    let extra = match block {
+                        Block::Image(image) => image.data.len(),
+                        Block::Paragraph(p) => paragraph_size(p),
+                        Block::Table(table) => table.rows.iter().flatten()
+                            .flat_map(|cell| &cell.paragraphs).map(paragraph_size).sum(),
+                        Block::SectionBreak => 0,
+                    };
+                    n.saturating_add(std::mem::size_of::<Block>()).saturating_add(extra)
+                })
+            });
+        }
+        Ok(changed)
     }
     /// Like [`Self::transact`], but the change joins the latest Undo step instead of starting a new one (hosts use
     /// it to group consecutive typing). Validation and rollback are the same.

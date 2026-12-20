@@ -310,6 +310,7 @@ fn annotate(doc: &mut img42_core::ImageDocument, shapes: &[serde_json::Value]) -
     let (w, h) = (doc.width(), doc.height());
     let clamp = |(x, y): (f64, f64)| (x.round().clamp(0.0, (w - 1) as f64) as u32, y.round().clamp(0.0, (h - 1) as f64) as u32);
     for shape in shapes {
+        doc.discard_history();
         let kind = shape.get("kind").and_then(|k| k.as_str()).unwrap_or("");
         let colour = rgb(shape, [230, 40, 40])?;
         let rgba = [colour[0], colour[1], colour[2], 255];
@@ -427,10 +428,10 @@ fn apply_operation(doc: &mut img42_core::ImageDocument, op: &serde_json::Value) 
             let mut w = int(op, "width", 0, 0..=10_000)? as u32;
             let mut h = int(op, "height", 0, 0..=10_000)? as u32;
             if w == 0 {
-                w = distance(corners[0], corners[1]).max(distance(corners[3], corners[2])).round() as u32 + 1;
+                w = (distance(corners[0], corners[1]).max(distance(corners[3], corners[2])).round() as u32).saturating_add(1);
             }
             if h == 0 {
-                h = distance(corners[0], corners[3]).max(distance(corners[1], corners[2])).round() as u32 + 1;
+                h = (distance(corners[0], corners[3]).max(distance(corners[1], corners[2])).round() as u32).saturating_add(1);
             }
             via_scan(doc, |s| s.perspective(0, corners, w.min(10_000), h.min(10_000)))
         }
@@ -496,6 +497,7 @@ pub fn image_edit(bytes: Vec<u8>, operations_json: String, format: String) -> Re
     let mut doc = open_image(&bytes)?;
     for op in &operations {
         apply_operation(&mut doc, op)?;
+        doc.discard_history();
     }
     encode(&mut doc, &bytes, &format)
 }

@@ -6,6 +6,7 @@ pub mod text_search;
 use std::{
     io::{self, Write},
     path::{Path, PathBuf},
+    sync::Arc,
 };
 
 /// Path for Win32 move/replace calls (tempfile's persist, ReplaceFileW), which
@@ -99,18 +100,27 @@ impl Default for TextValue {
 }
 
 pub struct SnapshotHistory<T> {
-    current: T,
-    saved: T,
-    undo: Vec<(T,u64)>,
-    redo: Vec<(T,u64)>,
+    current: Arc<T>,
+    saved: Arc<T>,
+    undo: Vec<(Arc<T>, u64, Option<usize>)>,
+    redo: Vec<(Arc<T>, u64, Option<usize>)>,
     current_id:u64,
     next_id:u64,
     limit: usize,
 }
 impl<T: Clone + PartialEq> SnapshotHistory<T> {
     pub fn new(initial: T, limit: usize) -> Self {
+        Self::from_shared(Arc::new(initial), limit)
+    }
+
+    /// An independent history sharing only the immutable starting revision.
+    pub fn fork(&self, limit: usize) -> Self {
+        Self::from_shared(Arc::clone(&self.current), limit)
+    }
+
+    fn from_shared(initial: Arc<T>, limit: usize) -> Self {
         Self {
-            current: initial.clone(),
+            current: Arc::clone(&initial),
             saved: initial,
             undo: Vec::new(),
             redo: Vec::new(),
@@ -121,10 +131,10 @@ impl<T: Clone + PartialEq> SnapshotHistory<T> {
     }
     /// Replace current state without changing history or saved state; may change dirty status.
     pub fn replace_current(&mut self, value: T) {
-        if self.current != value {
+        if *self.current != value {
             self.advance_identity();
         }
-        self.current = value;
+        self.current = Arc::new(value);
     }
     /// Opaque identity of this exact history state, retained through Undo/Redo.
     pub fn current_id(&self) -> u64 {
@@ -138,7 +148,7 @@ impl<T: Clone + PartialEq> SnapshotHistory<T> {
     pub fn current(&self) -> &T {
         &self.current
     }
-    fn push(stack: &mut Vec<(T, u64)>, value: (T, u64), limit: usize) {
+    fn push(stack: &mut Vec<(Arc<T>, u64, Option<usize>)>, value: (Arc<T>, u64, Option<usize>), limit: usize) {
         if limit > 0 {
             if stack.len() == limit {
                 stack.remove(0);
@@ -147,24 +157,24 @@ impl<T: Clone + PartialEq> SnapshotHistory<T> {
         }
     }
     pub fn apply(&mut self, value: T) -> bool {
-        if value == self.current {
+        if value == *self.current {
             return false;
         }
         Self::push(
             &mut self.undo,
-            (self.current.clone(), self.current_id),
+            (Arc::clone(&self.current), self.current_id, None),
             self.limit,
         );
-        self.current = value;
+        self.current = Arc::new(value);
         self.advance_identity();
         self.redo.clear();
         true
     }
     pub fn undo(&mut self) -> bool {
-        if let Some((value, id)) = self.undo.pop() {
+        if let Some((value, id, _)) = self.undo.pop() {
             Self::push(
                 &mut self.redo,
-                (self.current.clone(), self.current_id),
+                (Arc::clone(&self.current), self.current_id, None),
                 self.limit,
             );
             self.current = value;
@@ -175,10 +185,10 @@ impl<T: Clone + PartialEq> SnapshotHistory<T> {
         }
     }
     pub fn redo(&mut self) -> bool {
-        if let Some((value, id)) = self.redo.pop() {
+        if let Some((value, id, _)) = self.redo.pop() {
             Self::push(
                 &mut self.undo,
-                (self.current.clone(), self.current_id),
+                (Arc::clone(&self.current), self.current_id, None),
                 self.limit,
             );
             self.current = value;
@@ -201,13 +211,36 @@ impl<T: Clone + PartialEq> SnapshotHistory<T> {
         self.current != self.saved
     }
     pub fn mark_saved(&mut self) {
-        self.saved = self.current.clone();
+        self.saved = Arc::clone(&self.current);
     }
     pub fn snapshot(&self) -> T {
-        self.current.clone()
+        (*self.current).clone()
     }
+    /// Consume a finished transaction without duplicating its document.
+    pub fn into_current(self) -> T {
+        drop(self.saved);
+        drop(self.undo);
+        drop(self.redo);
+        Arc::unwrap_or_clone(self.current)
+    }
+
+    /// Retain a contiguous suffix, including at least the latest undo step.
+    pub fn trim_undo(&mut self, budget: usize, estimate: impl Fn(&T) -> usize) {
+        let mut remaining = budget;
+        for index in (0..self.undo.len()).rev() {
+            // Old snapshots are immutable. Only scan a newly pushed revision.
+            let (state, _, cached) = &mut self.undo[index];
+            let cost = *cached.get_or_insert_with(|| estimate(state));
+            if cost > remaining {
+                self.undo.drain(..(index + 1).min(self.undo.len() - 1));
+                break;
+            }
+            remaining -= cost;
+        }
+    }
+
     pub fn mark_saved_snapshot(&mut self, snapshot: T) {
-        self.saved = snapshot;
+        self.saved = Arc::new(snapshot);
     }
     /// Change how many Undo (and Redo) steps are kept; the oldest steps beyond the new limit are dropped.
     pub fn set_limit(&mut self, limit: usize) {
@@ -223,10 +256,10 @@ impl<T: Clone + PartialEq> SnapshotHistory<T> {
     /// Replace the current state as part of the latest Undo step (for example consecutive typing), without a new
     /// history entry; Redo is discarded. Returns false when the state is unchanged.
     pub fn amend(&mut self, value: T) -> bool {
-        if value == self.current {
+        if value == *self.current {
             return false;
         }
-        self.current = value;
+        self.current = Arc::new(value);
         self.advance_identity();
         self.redo.clear();
         true

@@ -45,7 +45,7 @@ struct State {
     form_values: HashMap<ObjectId, String>,
     raster_pages: HashMap<ObjectId, RasterPage>,
     imported_revision: bool,
-    attachments_added: Vec<(String, Vec<u8>)>,
+    attachments_added: Vec<(String, std::sync::Arc<[u8]>)>,
     attachments_removed: HashSet<String>,
     bookmarks: Option<Vec<Bookmark>>,
     imported_acroforms: Vec<ObjectId>,
@@ -401,6 +401,9 @@ fn flatten_pages(doc: &mut Document, root: ObjectId, pages: &[ObjectId]) -> Resu
             .collect::<Vec<_>>(),
     );
     node.set("Count", pages.len() as i64);
+    for key in [b"MediaBox".as_slice(), b"CropBox", b"Rotate", b"Resources"] {
+        node.remove(key);
+    }
     Ok(())
 }
 /// What a page draws: its content streams and the XObjects, patterns and shadings of its own resources, with
@@ -409,15 +412,23 @@ fn flatten_pages(doc: &mut Document, root: ObjectId, pages: &[ObjectId]) -> Resu
 fn page_content_objects(doc: &Document, page: ObjectId) -> Result<HashSet<ObjectId>, String> {
     let node = doc.get_dictionary(page).map_err(|e| e.to_string())?;
     let mut pending: Vec<Object> = node.get(b"Contents").ok().cloned().into_iter().collect();
-    if let Ok(resources) = node.get(b"Resources") {
-        let resources = doc.dereference(resources).map_err(|e| e.to_string())?.1;
-        if let Ok(resources) = resources.as_dict() {
-            for key in [b"XObject".as_slice(), b"Pattern", b"Shading"] {
-                if let Ok(value) = resources.get(key) {
-                    pending.push(value.clone());
+    let mut cur = page;
+    let mut seen_nodes = HashSet::new();
+    while seen_nodes.insert(cur) {
+        let Ok(d) = doc.get_dictionary(cur) else { break };
+        if let Ok(resources) = d.get(b"Resources") {
+            let resources = doc.dereference(resources).map_err(|e| e.to_string())?.1;
+            if let Ok(resources) = resources.as_dict() {
+                for key in [b"XObject".as_slice(), b"Pattern", b"Shading"] {
+                    if let Ok(value) = resources.get(key) {
+                        pending.push(value.clone());
+                    }
                 }
             }
+            break;
         }
+        let Ok(parent) = d.get(b"Parent").and_then(|p| p.as_reference()) else { break };
+        cur = parent;
     }
     let mut ids = HashSet::new();
     let mut count = 0;
@@ -1362,11 +1373,11 @@ impl PdfDocument {
             .pages
             .get(index)
             .ok_or("page index out of range")?;
-        if self.history.current().raster_pages.contains_key(&id) {
-            return Ok(0);
-        }
         if let Some(value) = self.history.current().rotations.get(&id) {
             return Ok(*value);
+        }
+        if self.history.current().raster_pages.contains_key(&id) {
+            return Ok(0);
         }
         self.base_rotation(id)
     }
@@ -1410,7 +1421,12 @@ impl PdfDocument {
         let mut state = self.history.current().clone();
         let id = state.pages[index];
         state.selected = id;
-        if angle == self.base_rotation(id)? {
+        let base = if state.raster_pages.contains_key(&id) {
+            0
+        } else {
+            self.base_rotation(id)?
+        };
+        if angle == base {
             state.rotations.remove(&id);
         } else {
             state.rotations.insert(id, angle);
@@ -1426,11 +1442,11 @@ impl PdfDocument {
             .pages
             .get(index)
             .ok_or("page index out of range")?;
-        if let Some(raster) = self.history.current().raster_pages.get(&id) {
-            return Ok([0., 0., raster.page_width, raster.page_height]);
-        }
         if let Some(crop) = self.history.current().crops.get(&id) {
             return Ok(*crop);
+        }
+        if let Some(raster) = self.history.current().raster_pages.get(&id) {
+            return Ok([0., 0., raster.page_width, raster.page_height]);
         }
         let mut media = None;
         loop {
@@ -2443,7 +2459,7 @@ impl PdfDocument {
         {
             return Err("Added attachments exceed 64 MB".into());
         }
-        state.attachments_added.push((name, data));
+        state.attachments_added.push((name, data.into()));
         self.apply_edit(state)?;
         Ok(())
     }
@@ -3680,11 +3696,6 @@ impl PdfDocument {
             let id = doc.add_object(info);
             doc.trailer.set("Info", Object::Reference(id));
         }
-        for (&id, &rotation) in &state.rotations {
-            doc.get_dictionary_mut(id)
-                .map_err(|e| e.to_string())?
-                .set("Rotate", rotation);
-        }
         let mut redacted_objects = HashSet::new();
         if !state.raster_pages.is_empty() {
             // The tag tree can hold the redacted words (ActualText, Alt) and keep the old content streams alive
@@ -3707,6 +3718,11 @@ impl PdfDocument {
             ));
             let page = doc.get_dictionary_mut(id).map_err(|e| e.to_string())?;
             *page = lopdf::dictionary! {"Type"=>"Page", "Parent"=>self.root, "MediaBox"=>vec![0.into(),0.into(),Object::Real(raster.page_width as f32),Object::Real(raster.page_height as f32)], "Rotate"=>0, "Resources"=>lopdf::dictionary!{"XObject"=>lopdf::dictionary!{"Im0"=>image}}, "Contents"=>content};
+        }
+        for (&id, &rotation) in &state.rotations {
+            doc.get_dictionary_mut(id)
+                .map_err(|e| e.to_string())?
+                .set("Rotate", rotation);
         }
         for (&id, crop) in &state.crops {
             doc.get_dictionary_mut(id).map_err(|e| e.to_string())?.set(
@@ -4368,7 +4384,7 @@ impl PdfDocument {
                 .map(|(_, name, spec)| (name, spec))
                 .collect();
             for (name, data) in &state.attachments_added {
-                let stream=doc.add_object(lopdf::Stream::new(lopdf::dictionary!{"Type"=>"EmbeddedFile","Params"=>lopdf::dictionary!{"Size"=>data.len() as i64}},data.clone()));
+                let stream=doc.add_object(lopdf::Stream::new(lopdf::dictionary!{"Type"=>"EmbeddedFile","Params"=>lopdf::dictionary!{"Size"=>data.len() as i64}},data.to_vec()));
                 let spec=doc.add_object(lopdf::dictionary!{"Type"=>"Filespec","F"=>lopdf::text_string(name),"UF"=>lopdf::text_string(name),"EF"=>lopdf::dictionary!{"F"=>stream,"UF"=>stream}});
                 entries.push((lopdf::text_string(name), Object::Reference(spec)));
             }

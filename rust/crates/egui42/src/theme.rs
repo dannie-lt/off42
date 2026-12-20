@@ -77,69 +77,69 @@ pub struct AppInfo {
     pub exe: &'static str,
     pub title: &'static str,
     pub accent: Color32,
-    /// Light tint of the app's colour (the web's primary pills).
-    #[allow(dead_code)]
+    /// Soft tint of the app's colour (kit `soft`): primary pills, active tools, selected rows.
     pub pill: Color32,
-    #[allow(dead_code)]
+    /// Text and icons drawn on the soft tint (kit `on`).
     pub pill_text: Color32,
     pub logo: crate::icons::Logo,
 }
 
+/// App accents of the cross-platform kit (web kit tokens): accent, soft tint and the text drawn on the tint.
 pub const APPS: [AppInfo; 7] = [
     AppInfo {
         exe: "DOC42",
         title: "Documents",
-        accent: Color32::from_rgb(0x2f, 0x6f, 0xde),
-        pill: Color32::from_rgb(0xc9, 0xdc, 0xfb),
+        accent: Color32::from_rgb(0x16, 0x59, 0xd6),
+        pill: Color32::from_rgb(0xd6, 0xe3, 0xfb),
         pill_text: Color32::from_rgb(0x0b, 0x2f, 0x6b),
         logo: crate::icons::Logo::Document,
     },
     AppInfo {
         exe: "XLS42",
         title: "Spreadsheets",
-        accent: Color32::from_rgb(0x1e, 0x8e, 0x4f),
-        pill: Color32::from_rgb(0xc4, 0xeb, 0xd3),
-        pill_text: Color32::from_rgb(0x0b, 0x3d, 0x20),
+        accent: Color32::from_rgb(0x0e, 0x8a, 0x4a),
+        pill: Color32::from_rgb(0xcd, 0xeb, 0xd9),
+        pill_text: Color32::from_rgb(0x07, 0x3d, 0x21),
         logo: crate::icons::Logo::Sheet,
     },
     AppInfo {
         exe: "PPT42",
         title: "Presentations",
-        accent: Color32::from_rgb(0xe0, 0x89, 0x1b),
-        pill: Color32::from_rgb(0xfb, 0xdc, 0xb3),
-        pill_text: Color32::from_rgb(0x4a, 0x2a, 0x00),
+        accent: Color32::from_rgb(0xe5, 0x67, 0x1a),
+        pill: Color32::from_rgb(0xfb, 0xdd, 0xc9),
+        pill_text: Color32::from_rgb(0x5c, 0x26, 0x06),
         logo: crate::icons::Logo::Slides,
     },
     AppInfo {
         exe: "PDF42",
         title: "PDF",
-        accent: Color32::from_rgb(0xd2, 0x3f, 0x31),
-        pill: Color32::from_rgb(0xf8, 0xd3, 0xcf),
-        pill_text: Color32::from_rgb(0x5c, 0x13, 0x0c),
+        accent: Color32::from_rgb(0xd8, 0x1e, 0x35),
+        pill: Color32::from_rgb(0xf8, 0xd3, 0xd8),
+        pill_text: Color32::from_rgb(0x5e, 0x0a, 0x15),
         logo: crate::icons::Logo::Pdf,
     },
     AppInfo {
         exe: "IMG42",
         title: "Images",
-        accent: Color32::from_rgb(0x7b, 0x4f, 0xc4),
-        pill: Color32::from_rgb(0xe3, 0xd7, 0xf5),
-        pill_text: Color32::from_rgb(0x2e, 0x17, 0x58),
+        accent: Color32::from_rgb(0x6a, 0x2b, 0xd9),
+        pill: Color32::from_rgb(0xe2, 0xd5, 0xf8),
+        pill_text: Color32::from_rgb(0x2c, 0x0f, 0x66),
         logo: crate::icons::Logo::Image,
     },
     AppInfo {
         exe: "SCN42",
         title: "Scans",
-        accent: Color32::from_rgb(0x0b, 0x8a, 0x8a),
-        pill: Color32::from_rgb(0xc2, 0xe8, 0xe8),
-        pill_text: Color32::from_rgb(0x05, 0x3c, 0x3c),
+        accent: Color32::from_rgb(0x0f, 0x7c, 0x86),
+        pill: Color32::from_rgb(0xcb, 0xe9, 0xec),
+        pill_text: Color32::from_rgb(0x05, 0x3a, 0x3f),
         logo: crate::icons::Logo::Scan,
     },
     AppInfo {
         exe: "LBL42",
         title: "Labels",
-        accent: Color32::from_rgb(0xf2, 0x60, 0x3a),
-        pill: Color32::from_rgb(0xfc, 0xd9, 0xcf),
-        pill_text: Color32::from_rgb(0x5e, 0x1a, 0x07),
+        accent: Color32::from_rgb(0xe2, 0x52, 0x2c),
+        pill: Color32::from_rgb(0xf9, 0xd8, 0xce),
+        pill_text: Color32::from_rgb(0x5a, 0x1c, 0x0b),
         logo: crate::icons::Logo::Label,
     },
 ];
@@ -151,12 +151,23 @@ pub fn app_info(name: &str) -> AppInfo {
         .unwrap_or(APPS[0])
 }
 
-/// Semantic colours for one theme. Paper (pages, slides, pictures) stays white in both.
+/// Semantic colours for one theme: the neutrals of the cross-platform kit (web kit tokens). Paper (pages, slides,
+/// pictures) stays white in both.
 #[derive(Clone, Copy, Debug)]
 pub struct Palette {
     pub dark: bool,
+    /// Content background (kit `bg`).
     pub bg: Color32,
+    /// Header bar, status bar and sheet tab row (kit `chrome`).
+    pub chrome: Color32,
+    /// Side rails and the inspector.
+    pub side: Color32,
+    /// The desk around pages and slides.
+    pub canvas: Color32,
+    /// Search fields and wells (kit `field`).
+    pub field: Color32,
     pub surface: Color32,
+    /// The tool strip (kit `toolbar`).
     pub toolbar: Color32,
     pub hover: Color32,
     pub pressed: Color32,
@@ -164,7 +175,9 @@ pub struct Palette {
     pub text: Color32,
     pub muted: Color32,
     pub icon: Color32,
+    /// 1 px dividers (kit `line`).
     pub line: Color32,
+    /// Control outlines (kit `line-strong`).
     pub separator: Color32,
     pub select: Color32,
     pub select_soft: Color32,
@@ -183,57 +196,65 @@ pub struct Palette {
 
 pub const LIGHT: Palette = Palette {
     dark: false,
-    bg: Color32::from_rgb(0xf8, 0xf9, 0xfb),
+    bg: Color32::WHITE,
+    chrome: Color32::from_rgb(0xf6, 0xf6, 0xf7),
+    side: Color32::from_rgb(0xf9, 0xf9, 0xfa),
+    canvas: Color32::from_rgb(0xec, 0xec, 0xee),
+    field: Color32::from_rgb(0xee, 0xf1, 0xf5),
     surface: Color32::WHITE,
     toolbar: Color32::from_rgb(0xed, 0xf1, 0xf7),
-    hover: Color32::from_rgb(0xdd, 0xe2, 0xea),
-    pressed: Color32::from_rgb(0xd0, 0xd7, 0xe2),
-    menu_hover: Color32::from_rgb(0xf0, 0xf2, 0xf5),
-    text: Color32::from_rgb(0x1f, 0x1f, 0x1f),
-    muted: Color32::from_rgb(0x5b, 0x5f, 0x66),
-    icon: Color32::from_rgb(0x44, 0x47, 0x46),
-    line: Color32::from_rgb(0xe1, 0xe3, 0xe6),
-    separator: Color32::from_rgb(0xc7, 0xcc, 0xd4),
-    select: Color32::from_rgb(0x1a, 0x73, 0xe8),
-    select_soft: Color32::from_rgb(0xd3, 0xe3, 0xfd),
-    toggled: Color32::from_rgb(0xd3, 0xe2, 0xfd),
+    hover: Color32::from_rgb(0xe6, 0xe7, 0xea),
+    pressed: Color32::from_rgb(0xda, 0xdb, 0xdf),
+    menu_hover: Color32::from_rgb(0xf0, 0xf1, 0xf3),
+    text: Color32::from_rgb(0x1d, 0x1d, 0x1f),
+    muted: Color32::from_rgb(0x6e, 0x6e, 0x73),
+    icon: Color32::from_rgb(0x3a, 0x3a, 0x3c),
+    line: Color32::from_rgb(0xe2, 0xe2, 0xe5),
+    separator: Color32::from_rgb(0xd2, 0xd2, 0xd7),
+    select: Color32::from_rgb(0x16, 0x59, 0xd6),
+    select_soft: Color32::from_rgb(0xd6, 0xe3, 0xfb),
+    toggled: Color32::from_rgb(0xd6, 0xe3, 0xfb),
     toggled_text: Color32::from_rgb(0x0b, 0x2f, 0x6b),
-    snack: Color32::from_rgb(0x30, 0x33, 0x3a),
-    snack_text: Color32::from_rgb(0xf1, 0xf3, 0xf4),
+    snack: Color32::from_rgb(0x2c, 0x2c, 0x2e),
+    snack_text: Color32::from_rgb(0xf6, 0xf6, 0xf7),
     snack_action: Color32::from_rgb(0xa8, 0xc7, 0xfa),
-    grid_head: Color32::from_rgb(0xf8, 0xf9, 0xfa),
-    grid_line: Color32::from_rgb(0xe1, 0xe3, 0xe6),
+    grid_head: Color32::from_rgb(0xf6, 0xf6, 0xf7),
+    grid_line: Color32::from_rgb(0xe2, 0xe2, 0xe5),
     grid_cell: Color32::WHITE,
     paper: Color32::WHITE,
-    paper_text: Color32::from_rgb(0x1f, 0x1f, 0x1f),
+    paper_text: Color32::from_rgb(0x1d, 0x1d, 0x1f),
     error: Color32::from_rgb(0xb3, 0x26, 0x1e),
 };
 
 pub const DARK: Palette = Palette {
     dark: true,
-    bg: Color32::from_rgb(0x1b, 0x1c, 0x1f),
-    surface: Color32::from_rgb(0x27, 0x29, 0x2d),
-    toolbar: Color32::from_rgb(0x2b, 0x2f, 0x36),
-    hover: Color32::from_rgb(0x3a, 0x3f, 0x48),
-    pressed: Color32::from_rgb(0x45, 0x4b, 0x55),
-    menu_hover: Color32::from_rgb(0x34, 0x38, 0x3f),
-    text: Color32::from_rgb(0xe3, 0xe3, 0xe3),
-    muted: Color32::from_rgb(0xa8, 0xad, 0xb4),
-    icon: Color32::from_rgb(0xc4, 0xc7, 0xc5),
-    line: Color32::from_rgb(0x3c, 0x40, 0x43),
-    separator: Color32::from_rgb(0x5f, 0x63, 0x68),
+    bg: Color32::from_rgb(0x1f, 0x1f, 0x21),
+    chrome: Color32::from_rgb(0x26, 0x26, 0x28),
+    side: Color32::from_rgb(0x23, 0x23, 0x25),
+    canvas: Color32::from_rgb(0x18, 0x18, 0x1a),
+    field: Color32::from_rgb(0x33, 0x33, 0x36),
+    surface: Color32::from_rgb(0x2c, 0x2c, 0x2e),
+    toolbar: Color32::from_rgb(0x2a, 0x2b, 0x2f),
+    hover: Color32::from_rgb(0x3a, 0x3a, 0x3d),
+    pressed: Color32::from_rgb(0x45, 0x45, 0x49),
+    menu_hover: Color32::from_rgb(0x36, 0x36, 0x39),
+    text: Color32::from_rgb(0xec, 0xec, 0xee),
+    muted: Color32::from_rgb(0xa1, 0xa1, 0xa6),
+    icon: Color32::from_rgb(0xc7, 0xc7, 0xcc),
+    line: Color32::from_rgb(0x38, 0x38, 0x3b),
+    separator: Color32::from_rgb(0x4a, 0x4a, 0x4e),
     select: Color32::from_rgb(0x8a, 0xb4, 0xf8),
-    select_soft: Color32::from_rgb(0x39, 0x44, 0x57),
-    toggled: Color32::from_rgb(0x3b, 0x4a, 0x63),
-    toggled_text: Color32::from_rgb(0xd3, 0xe3, 0xfd),
-    snack: Color32::from_rgb(0xe3, 0xe3, 0xe3),
-    snack_text: Color32::from_rgb(0x1f, 0x1f, 0x1f),
-    snack_action: Color32::from_rgb(0x0b, 0x57, 0xd0),
-    grid_head: Color32::from_rgb(0x23, 0x25, 0x29),
-    grid_line: Color32::from_rgb(0x3c, 0x40, 0x43),
-    grid_cell: Color32::from_rgb(0x1f, 0x20, 0x23),
+    select_soft: Color32::from_rgb(0x2b, 0x3a, 0x55),
+    toggled: Color32::from_rgb(0x2b, 0x3a, 0x55),
+    toggled_text: Color32::from_rgb(0xd6, 0xe3, 0xfb),
+    snack: Color32::from_rgb(0xec, 0xec, 0xee),
+    snack_text: Color32::from_rgb(0x1d, 0x1d, 0x1f),
+    snack_action: Color32::from_rgb(0x16, 0x59, 0xd6),
+    grid_head: Color32::from_rgb(0x26, 0x26, 0x28),
+    grid_line: Color32::from_rgb(0x38, 0x38, 0x3b),
+    grid_cell: Color32::from_rgb(0x1f, 0x1f, 0x21),
     paper: Color32::WHITE,
-    paper_text: Color32::from_rgb(0x1f, 0x1f, 0x1f),
+    paper_text: Color32::from_rgb(0x1d, 0x1d, 0x1f),
     error: Color32::from_rgb(0xf2, 0xb8, 0xb5),
 };
 
@@ -245,13 +266,49 @@ pub fn palette(ctx: &egui::Context) -> Palette {
     }
 }
 
-/// Primary button colours: the light tint in light mode, a deep tint in dark mode.
-#[allow(dead_code)]
+/// The app's soft tint and the ink drawn on it: the light tint in light mode, a deep tint in dark mode.
 pub fn pill(info: &AppInfo, p: &Palette) -> (Color32, Color32) {
     if p.dark {
         (mix(info.accent, p.bg, 0.55), mix(info.accent, Color32::WHITE, 0.8))
     } else {
         (info.pill, info.pill_text)
+    }
+}
+
+/// Kit radii: capsules only for action buttons and search fields; chips, toggles, tool groups, menus and
+/// tooltips 8; tool buttons and text fields 6; cards and dialogs 12.
+pub const RADIUS_CHIP: u8 = 8;
+pub const RADIUS_TOOL: u8 = 6;
+pub const RADIUS_FIELD: u8 = 6;
+pub const RADIUS_CARD: u8 = 12;
+
+/// A capsule: fully rounded ends for a control `height` high.
+pub fn capsule(height: f32) -> CornerRadius {
+    CornerRadius::same((height / 2.0).round().min(255.0) as u8)
+}
+
+/// The frame of one group of tools in the tool strip: a faint fill (4.5 % of the text colour) with a 1 px
+/// outline (8 %), radius 8.
+pub fn tool_group(p: &Palette) -> egui::Frame {
+    egui::Frame::new()
+        .fill(p.text.gamma_multiply(0.045))
+        .stroke(Stroke::new(1.0, p.text.gamma_multiply(0.08)))
+        .corner_radius(RADIUS_CHIP)
+        .inner_margin(Margin::symmetric(3, 1))
+}
+
+/// An underline tab row's selected marker: the 3 px accent bar under `rect`.
+pub fn underline(painter: &egui::Painter, rect: egui::Rect, accent: Color32) {
+    let bar = egui::Rect::from_min_max(egui::pos2(rect.left(), rect.bottom() - 3.0), rect.right_bottom());
+    painter.rect_filled(bar, CornerRadius { nw: 2, ne: 2, sw: 0, se: 0 }, accent);
+}
+
+/// The accent drawn as text on the window background: the accent itself in light mode, a lighter shade in dark.
+pub fn accent_text(info: &AppInfo, p: &Palette) -> Color32 {
+    if p.dark {
+        mix(info.accent, Color32::WHITE, 0.35)
+    } else {
+        info.accent
     }
 }
 
@@ -358,27 +415,23 @@ fn style_for(p: &Palette, base: &egui::Style) -> egui::Style {
     v.override_text_color = None;
     v.panel_fill = p.bg;
     v.window_fill = p.surface;
-    v.window_stroke = Stroke::new(1.0, if p.dark { p.line } else { Color32::TRANSPARENT });
-    v.window_corner_radius = CornerRadius::same(12);
-    v.menu_corner_radius = CornerRadius::same(8);
+    v.window_corner_radius = CornerRadius::same(RADIUS_CARD);
+    v.menu_corner_radius = CornerRadius::same(RADIUS_CHIP);
     v.window_shadow = shadow(p.dark);
     v.popup_shadow = shadow(p.dark);
     v.extreme_bg_color = p.surface;
+    v.window_stroke = Stroke::new(1.0, p.line);
     v.text_edit_bg_color = Some(p.surface);
     v.faint_bg_color = p.grid_head;
     v.code_bg_color = p.toolbar;
     v.hyperlink_color = p.select;
     v.error_fg_color = p.error;
-    v.selection.bg_fill = if p.dark {
-        Color32::from_rgb(0x2f, 0x4a, 0x7a)
-    } else {
-        Color32::from_rgb(0xc9, 0xdc, 0xfb)
-    };
+    v.selection.bg_fill = p.select_soft;
     v.selection.stroke = Stroke::new(1.0, p.select);
     v.text_cursor.stroke = Stroke::new(1.5, p.text);
     v.striped = false;
     v.indent_has_left_vline = false;
-    let radius = CornerRadius::same(6);
+    let radius = CornerRadius::same(RADIUS_TOOL);
     let w = &mut v.widgets;
     w.noninteractive.bg_fill = p.surface;
     w.noninteractive.weak_bg_fill = p.surface;

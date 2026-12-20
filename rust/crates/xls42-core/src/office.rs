@@ -1136,6 +1136,8 @@ fn ods_function_name(mut name: &str) -> String {
                     | "CEILING"
                     | "FLOOR"
                     | "AGGREGATE"
+                    | "ARRAYTOTEXT"
+                    | "VALUETOTEXT"
                     | "TEXTBEFORE"
                     | "TEXTAFTER"
                     | "NUMBERVALUE"
@@ -2360,8 +2362,14 @@ fn zip_text(
     if file.size() > LIMIT as u64 {
         return Err(Error::Limit);
     }
-    let mut text = String::new();
-    file.read_to_string(&mut text)?;
+    let mut bytes = Vec::new();
+    (&mut file)
+        .take(LIMIT as u64 + 1)
+        .read_to_end(&mut bytes)?;
+    if bytes.len() > LIMIT {
+        return Err(Error::Limit);
+    }
+    let text = String::from_utf8(bytes).map_err(|_| Error::Invalid("invalid UTF-8 in archive"))?;
     Ok(Some(text))
 }
 pub(super) fn xml<'a>(text: &'a str) -> Result<roxmltree::Document<'a>, Error> {
@@ -2375,11 +2383,11 @@ fn attrs<'a, 'b>(node: roxmltree::Node<'a, 'b>, name: &str) -> Option<&'a str> {
 }
 fn xlsx_color(n: Option<roxmltree::Node<'_, '_>>) -> Option<u32> {
     let rgb = n?.attribute("rgb")?;
-    let rgb = if rgb.len() == 8 { &rgb[2..] } else { rgb };
+    let rgb = if rgb.len() == 8 && rgb.is_ascii() { &rgb[2..] } else { rgb };
     parse_rgb(&format!("#{rgb}"))
 }
 fn a1(s: &str) -> Option<(usize, usize)> {
-    let s = s.trim_matches('$');
+    let s = s.replace('$', "");
     let idx = s.find(|ch: char| ch.is_ascii_digit())?;
     let mut col = 0usize;
     for c in s[..idx].bytes() {
@@ -2390,7 +2398,7 @@ fn a1(s: &str) -> Option<(usize, usize)> {
             .checked_mul(26)?
             .checked_add((c.to_ascii_uppercase() - b'A' + 1) as usize)?
     }
-    let row = s[idx..].replace('$', "").parse::<usize>().ok()?;
+    let row = s[idx..].parse::<usize>().ok()?;
     Some((row.checked_sub(1)?, col.checked_sub(1)?))
 }
 fn import_xlsx_layout(bytes: &[u8], state: &mut State) -> Result<(), Error> {

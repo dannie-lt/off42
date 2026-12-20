@@ -33,33 +33,36 @@ pub(crate) struct Palette {
     pub snackbar_text: Rgb,
 }
 
+/// The cross-platform kit's neutrals (web kit tokens): chrome #F6F6F7, toolbar #EDF1F7, line #E2E2E5,
+/// line-strong #D2D2D7, text #1D1D1F, muted #6E6E73.
 pub(crate) const LIGHT: Palette = Palette {
-    background: [0xf8, 0xf9, 0xfb],
+    background: [0xf6, 0xf6, 0xf7],
     strip: [0xed, 0xf1, 0xf7],
-    hover: [0xdd, 0xe2, 0xea],
-    pressed: [0xcf, 0xd6, 0xe1],
-    separator: [0xe1, 0xe3, 0xe6],
-    divider: [0xc7, 0xcc, 0xd4],
-    text: [0x1f, 0x1f, 0x1f],
-    secondary: [0x5b, 0x5f, 0x66],
-    icon: [0x44, 0x47, 0x46],
-    canvas: [0xf8, 0xf9, 0xfb],
+    hover: [0xe3, 0xe6, 0xeb],
+    pressed: [0xd6, 0xda, 0xe1],
+    separator: [0xe2, 0xe2, 0xe5],
+    divider: [0xd2, 0xd2, 0xd7],
+    text: [0x1d, 0x1d, 0x1f],
+    secondary: [0x6e, 0x6e, 0x73],
+    icon: [0x3a, 0x3a, 0x3c],
+    canvas: [0xec, 0xec, 0xee],
     shadow: [0x3c, 0x40, 0x43],
-    snackbar: [0x30, 0x33, 0x3a],
-    snackbar_text: [0xf1, 0xf3, 0xf4],
+    snackbar: [0x2c, 0x2c, 0x2e],
+    snackbar_text: [0xf6, 0xf6, 0xf7],
 };
 
+/// Dark kit neutrals: bg #1F1F21, chrome #262628, surface #2C2C2E.
 pub(crate) const DARK: Palette = Palette {
-    background: [0x1f, 0x20, 0x23],
-    strip: [0x2c, 0x2f, 0x35],
-    hover: [0x3b, 0x3f, 0x47],
-    pressed: [0x47, 0x4c, 0x55],
-    separator: [0x35, 0x38, 0x3e],
-    divider: [0x4c, 0x50, 0x58],
-    text: [0xe8, 0xea, 0xed],
-    secondary: [0x9a, 0xa0, 0xa6],
-    icon: [0xc4, 0xc7, 0xc5],
-    canvas: [0x17, 0x18, 0x1b],
+    background: [0x26, 0x26, 0x28],
+    strip: [0x2c, 0x2c, 0x2e],
+    hover: [0x3a, 0x3a, 0x3d],
+    pressed: [0x45, 0x45, 0x49],
+    separator: [0x38, 0x38, 0x3b],
+    divider: [0x4a, 0x4a, 0x4e],
+    text: [0xec, 0xec, 0xee],
+    secondary: [0xa1, 0xa1, 0xa6],
+    icon: [0xc7, 0xc7, 0xcc],
+    canvas: [0x1f, 0x1f, 0x21],
     shadow: [0x00, 0x00, 0x00],
     snackbar: [0xe8, 0xea, 0xed],
     snackbar_text: [0x1f, 0x1f, 0x1f],
@@ -67,20 +70,50 @@ pub(crate) const DARK: Palette = Palette {
 
 /// Desk colour around Rich Edit pages. DOC42's editor is document content and stays paper-like in both
 /// appearances, so this does not follow dark mode.
-pub(crate) const DESK: Rgb = [0xee, 0xf0, 0xf3];
-pub(crate) const DESK_EDGE: Rgb = [0xd5, 0xd9, 0xdf];
+pub(crate) const DESK: Rgb = [0xec, 0xec, 0xee];
+pub(crate) const DESK_EDGE: Rgb = [0xd2, 0xd2, 0xd7];
+
+/// Content background (kit `bg`): the selected sheet tab and other surfaces that sit on the chrome.
+pub(crate) fn content_background(dark: bool) -> Rgb {
+    if dark {
+        [0x1f, 0x1f, 0x21]
+    } else {
+        [0xff; 3]
+    }
+}
+
+/// Kit radii in 96-dpi pixels: chips, toggles, tool groups, menus and tooltips 8; tool buttons and text fields 6;
+/// cards and dialogs 12. Capsules (height / 2) only for action buttons and search fields.
+pub(crate) const RADIUS_CHIP: f64 = 8.0;
+pub(crate) const RADIUS_TOOL: f64 = 6.0;
+
+/// The app accents of the cross-platform kit (web kit tokens): accent, soft tint and the text drawn on the tint.
+const KIT: [(&str, Rgb, Rgb, Rgb); 7] = [
+    ("DOC42", [0x16, 0x59, 0xd6], [0xd6, 0xe3, 0xfb], [0x0b, 0x2f, 0x6b]),
+    ("XLS42", [0x0e, 0x8a, 0x4a], [0xcd, 0xeb, 0xd9], [0x07, 0x3d, 0x21]),
+    ("PPT42", [0xe5, 0x67, 0x1a], [0xfb, 0xdd, 0xc9], [0x5c, 0x26, 0x06]),
+    ("PDF42", [0xd8, 0x1e, 0x35], [0xf8, 0xd3, 0xd8], [0x5e, 0x0a, 0x15]),
+    ("IMG42", [0x6a, 0x2b, 0xd9], [0xe2, 0xd5, 0xf8], [0x2c, 0x0f, 0x66]),
+    ("SCN42", [0x0f, 0x7c, 0x86], [0xcb, 0xe9, 0xec], [0x05, 0x3a, 0x3f]),
+    ("LBL42", [0xe2, 0x52, 0x2c], [0xf9, 0xd8, 0xce], [0x5a, 0x1c, 0x0b]),
+];
 
 /// Per-app accent, the same family as the web apps and the macOS icons.
 pub(crate) fn accent(app: &str) -> Rgb {
-    match app {
-        "DOC42" => [0x2f, 0x6f, 0xde],
-        "XLS42" => [0x1e, 0x8e, 0x4f],
-        "PPT42" => [0xe0, 0x89, 0x1b],
-        "PDF42" => [0xd2, 0x3f, 0x31],
-        "IMG42" => [0x7b, 0x4f, 0xc4],
-        "SCN42" => [0x0b, 0x8a, 0x8a],
-        "LBL42" => [0xf2, 0x60, 0x3a],
-        _ => [0x2f, 0x6f, 0xde],
+    KIT.iter().find(|k| k.0 == app).unwrap_or(&KIT[0]).1
+}
+
+/// The kit's soft tint and its text for an accent, when the accent is one of the apps'.
+fn kit_tint(accent: Rgb) -> Option<(Rgb, Rgb)> {
+    KIT.iter().find(|k| k.1 == accent).map(|k| (k.2, k.3))
+}
+
+/// The accent as text or an icon on the chrome: the accent itself in light mode, a lighter shade in dark.
+pub(crate) fn accent_text(accent: Rgb, dark: bool) -> Rgb {
+    if dark {
+        mix(accent, [255; 3], 0.35)
+    } else {
+        accent
     }
 }
 
@@ -96,8 +129,13 @@ pub(crate) fn accent_fill(accent: Rgb, dark: bool) -> Rgb {
     if dark {
         mix(accent, DARK.background, 0.62)
     } else {
-        mix(accent, [255; 3], 0.74)
+        kit_tint(accent).map_or_else(|| mix(accent, [255; 3], 0.74), |t| t.0)
     }
+}
+
+/// Fill of one tool group in the strip: 4.5 % of the text colour over the strip; its outline is 8 %.
+pub(crate) fn tool_group(p: &Palette) -> (Rgb, Rgb) {
+    (mix(p.strip, p.text, 0.045), mix(p.strip, p.text, 0.08))
 }
 
 /// Text and icons drawn on [`accent_fill`].
@@ -105,7 +143,7 @@ pub(crate) fn accent_ink(accent: Rgb, dark: bool) -> Rgb {
     if dark {
         mix(accent, [255; 3], 0.72)
     } else {
-        mix(accent, [0; 3], 0.58)
+        kit_tint(accent).map_or_else(|| mix(accent, [0; 3], 0.58), |t| t.1)
     }
 }
 
@@ -935,12 +973,12 @@ mod tests {
 
     #[test]
     fn accents_match_the_web_apps() {
-        assert_eq!(accent("DOC42"), [0x2f, 0x6f, 0xde]);
-        assert_eq!(accent("XLS42"), [0x1e, 0x8e, 0x4f]);
-        assert_eq!(accent("PPT42"), [0xe0, 0x89, 0x1b]);
-        assert_eq!(accent("PDF42"), [0xd2, 0x3f, 0x31]);
+        assert_eq!(accent("DOC42"), [0x16, 0x59, 0xd6]);
+        assert_eq!(accent("XLS42"), [0x0e, 0x8a, 0x4a]);
+        assert_eq!(accent("PPT42"), [0xe5, 0x67, 0x1a]);
+        assert_eq!(accent("PDF42"), [0xd8, 0x1e, 0x35]);
         assert_ne!(accent("IMG42"), accent("SCN42"));
-        assert_eq!(accent("LBL42"), [0xf2, 0x60, 0x3a]);
+        assert_eq!(accent("LBL42"), [0xe2, 0x52, 0x2c]);
         assert_ne!(accent("LBL42"), accent("PDF42"));
         assert_ne!(accent("LBL42"), accent("PPT42"));
     }

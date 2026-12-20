@@ -10,7 +10,7 @@
 //!
 //! The pane posts `WM_COMMAND` with the ids below to its parent; the host reads the values with `values()`.
 #![cfg(windows)]
-use crate::chrome::{self, Rgb};
+use crate::chrome;
 use crate::wide;
 use std::cell::RefCell;
 use std::mem::zeroed;
@@ -555,25 +555,29 @@ unsafe fn paint(hwnd: HWND) {
     // 1 px separator on the document side.
     let line = RECT { left: rect.left, top: rect.top, right: rect.left + 1, bottom: rect.bottom };
     chrome::fill(dc, &line, palette.separator);
-    // Segmented tabs.
+    // Section switches are underline tabs: the selected label in the accent with a 3 px bar beneath, a 1 px
+    // divider under the row.
     let titles = PANE.with(|p| p.borrow().as_ref().map(|p| (tabs(p), p.tab))).unwrap_or((Vec::new(), Tab::Document));
-    let margin = px(hwnd, 16);
-    let area = RECT { left: margin, top: px(hwnd, 12), right: rect.right - margin, bottom: px(hwnd, 44) };
-    let (w, h) = (f64::from(area.right - area.left), f64::from(area.bottom - area.top));
-    chrome::paint(dc, area, palette.strip, 255, |s| s.round_rect(0.0, 0.0, w, h, 7.0));
-    let count = titles.0.len().max(1) as i32;
-    let segment = (area.right - area.left) / count;
-    let font = chrome::font(px(hwnd, chrome::SMALL), 600);
+    let margin = px(hwnd, 10);
+    let row = RECT { left: rect.left + 1, top: rect.top, right: rect.right, bottom: px(hwnd, 40) };
+    chrome::fill(dc, &RECT { top: row.bottom - 1, ..row }, palette.separator);
+    let dark = crate::theme::is_dark();
+    let accent = chrome::accent_text(crate::native::current_accent(), dark);
+    let font = chrome::font(px(hwnd, chrome::SMALL), 400);
+    let selected_font = chrome::font(px(hwnd, chrome::SMALL), 600);
     let mut hits = Vec::new();
-    for (index, (tab, title)) in titles.0.iter().enumerate() {
-        let r = RECT { left: area.left + segment * index as i32 + 2, top: area.top + 2, right: area.left + segment * (index as i32 + 1) - 2, bottom: area.bottom - 2 };
-        if *tab == titles.1 {
-            let (sw, sh) = (f64::from(r.right - r.left), f64::from(r.bottom - r.top));
-            let fill: Rgb = if crate::chrome::luminance(palette.background) < 0.3 { palette.hover } else { [0xff, 0xff, 0xff] };
-            chrome::paint(dc, r, fill, 255, |s| s.round_rect(0.0, 0.0, sw, sh, 6.0));
+    let mut x = margin;
+    for (tab, title) in titles.0.iter() {
+        let on = *tab == titles.1;
+        let width = (chrome::measure(hwnd, if on { selected_font } else { font }, title).cx + px(hwnd, 24)).min((row.right - margin - x).max(px(hwnd, 24)));
+        let r = RECT { left: x, top: row.top, right: x + width, bottom: row.bottom };
+        if on {
+            let bar = RECT { left: r.left + px(hwnd, 4), top: r.bottom - px(hwnd, 3), right: r.right - px(hwnd, 4), bottom: r.bottom };
+            chrome::fill(dc, &bar, accent);
         }
-        chrome::text(dc, r, title, if *tab == titles.1 { palette.text } else { palette.secondary }, font, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+        chrome::text(dc, RECT { bottom: r.bottom - px(hwnd, 2), ..r }, title, if on { accent } else { palette.secondary }, if on { selected_font } else { font }, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
         hits.push((*tab, r));
+        x = r.right;
     }
     with(|p| p.tabs = hits);
     EndPaint(hwnd, &ps);

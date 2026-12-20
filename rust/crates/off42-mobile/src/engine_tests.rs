@@ -52,6 +52,30 @@ fn docx_sessions_take_typing_and_save_what_was_typed() {
     assert!(EditSession::blank(FileKind::Pdf).is_err());
 }
 
+#[test]
+fn file_history_document_preview_matches_saved_revision() {
+    let session = EditSession::blank(FileKind::Document).unwrap();
+    session.use_file_history();
+    let (id, _) = first_paragraph(&json(&session.snapshot(s("")).unwrap()));
+    let insert = |text: &str| serde_json::json!({
+        "command":"insert_text", "at":{"id":id,"offset":0}, "text":text
+    }).to_string();
+    session.apply(insert("Before")).unwrap();
+    let first = session.save_document_with_preview(s("docx")).unwrap();
+    session.apply(insert("After ")).unwrap();
+    assert!(!session.status().can_undo);
+    assert!(session.status().dirty);
+    let second = session.save_document_with_preview(s("docx")).unwrap();
+    for (result, expected) in [(first, "Before"), (second, "After Before")] {
+        let reopened = EditSession::open(result.bytes, s("docx")).unwrap();
+        assert_eq!(first_paragraph(&json(&reopened.snapshot(s("")).unwrap())).1, expected);
+        assert!(result.preview.html.contains(expected));
+        if expected == "Before" { assert!(!result.preview.html.contains("After ")); }
+    }
+    let sheet = EditSession::blank(FileKind::Spreadsheet).unwrap();
+    assert!(sheet.save_document_with_preview(s("docx")).is_err());
+}
+
 fn sample_format() -> CellFormat {
     CellFormat {
         number_format: s(""),

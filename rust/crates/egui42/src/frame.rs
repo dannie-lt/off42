@@ -412,7 +412,7 @@ impl Host {
     }
 
     pub(crate) fn header_bar(&mut self, root: &mut Ui, ctx: &egui::Context, p: &Palette) {
-        let fill = if p.dark { theme::mix(p.bg, Color32::BLACK, 0.25) } else { Color32::from_rgb(0xeb, 0xeb, 0xed) };
+        let fill = p.chrome;
         let mut picked: Option<Target> = None;
         let title = self.file_title();
         let modified = self.modified();
@@ -450,8 +450,9 @@ impl Host {
                     }
                     if !insert.is_empty() {
                         let button = egui::Button::new((self.icons.image(Icon::Plus, 16.0).tint(p.icon), RichText::new(tr("Insert")).font(theme::semibold(13.5)).color(p.text), self.icons.image(Icon::ChevronDown, 12.0).tint(p.muted)))
-                            .fill(p.hover.gamma_multiply(0.6))
-                            .corner_radius(6)
+                            .fill(p.text.gamma_multiply(0.045))
+                            .stroke(Stroke::new(1.0, p.text.gamma_multiply(0.08)))
+                            .corner_radius(theme::RADIUS_CHIP)
                             .min_size(Vec2::new(0.0, 32.0));
                         let menu = egui::containers::menu::MenuButton::from_button(button).ui(ui, |ui| {
                             if let Some(t) = self.menu_entries(ui, &insert) {
@@ -463,9 +464,11 @@ impl Host {
                     }
                     if let Some((id, title)) = &primary {
                         let enabled = self.command_enabled(*id);
-                        let button = egui::Button::new(RichText::new(title).font(theme::semibold(13.5)).color(Color32::WHITE))
-                            .fill(self.info.accent)
-                            .corner_radius(6)
+                        // An action button: a capsule on the app's soft tint (Show, Print).
+                        let (soft, on) = theme::pill(&self.info, p);
+                        let button = egui::Button::new(RichText::new(title).font(theme::semibold(13.5)).color(on))
+                            .fill(soft)
+                            .corner_radius(theme::capsule(32.0))
                             .min_size(Vec2::new(0.0, 32.0));
                         let response = ui.add_enabled(enabled, button);
                         let label = title.clone();
@@ -498,7 +501,7 @@ impl Host {
                         if self.header_icon(ui, Icon::Inspector, &label, true, self.inspector, p).clicked() {
                             picked = Some(Target::Standard(Standard::ToggleInspector));
                         }
-                        let button = egui::Button::image(self.icons.image(Icon::Menu, 18.0).tint(p.icon)).corner_radius(6).min_size(Vec2::splat(32.0));
+                        let button = egui::Button::image(self.icons.image(Icon::Menu, 18.0).tint(p.icon)).corner_radius(theme::RADIUS_TOOL).min_size(Vec2::splat(32.0));
                         let menu = egui::containers::menu::MenuButton::from_button(button).ui(ui, |ui| {
                             ui.set_min_width(280.0);
                             if let Some(t) = self.menu_entries(ui, &main_menu) {
@@ -543,7 +546,8 @@ impl Host {
     /// The header bar's search field (apps with Find & Replace): Enter opens Find & Replace in the inspector.
     fn header_search(&mut self, ui: &mut Ui, p: &Palette) {
         let hint = tr("Search");
-        let frame = Frame::new().fill(if p.dark { p.toolbar } else { Color32::from_rgb(0xdf, 0xe0, 0xe3) }).corner_radius(6).inner_margin(Margin::symmetric(8, 3));
+        // Search fields are capsules on the field colour.
+        let frame = Frame::new().fill(p.field).corner_radius(theme::capsule(30.0)).inner_margin(Margin::symmetric(12, 3));
         let inner = frame.show(ui, |ui| {
             // One 24-point row, the icon, the text and its hint all centred on it (the hint used to sit high: the
             // field kept its own top margin and the row aligned to the top).
@@ -599,7 +603,7 @@ impl Host {
         let panel = egui::Panel::top("strip")
             .exact_size(STRIP_HEIGHT)
             .show_separator_line(false)
-            .frame(Frame::new().fill(p.bg).inner_margin(Margin::symmetric(10, 0)))
+            .frame(Frame::new().fill(p.toolbar).inner_margin(Margin::symmetric(12, 0)))
             .show(root, |ui| {
                 let r = ui.max_rect();
                 ui.painter().hline(r.x_range(), r.bottom() - 0.5, Stroke::new(1.0, p.line));
@@ -609,30 +613,44 @@ impl Host {
                     let trailing = caption.as_ref().map_or(0.0, |c| (c.chars().count() as f32 * 7.0 + 16.0).min(260.0));
                     let mut width_left = ui.available_width() - 40.0 - trailing;
                     let mut overflow = Vec::new();
+                    // The tools that fit, split into the app's groups; each group is drawn as one rounded tool group.
+                    let mut groups: Vec<Vec<(u16, String, Icon)>> = Vec::new();
                     for (i, (id, title, icon, new_group)) in commands.iter().enumerate() {
-                        let w = 32.0 + if *new_group && i > 0 { 13.0 } else { 0.0 };
+                        let starts = i == 0 || *new_group;
+                        let w = 32.0 + if starts { 14.0 } else { 0.0 };
                         if w > width_left || !overflow.is_empty() {
                             overflow.push((*id, title.clone(), *icon));
                             continue;
                         }
                         width_left -= w;
-                        if *new_group && i > 0 {
-                            Self::separator(ui, p, true);
+                        if starts || groups.is_empty() {
+                            groups.push(Vec::new());
                         }
-                        let enabled = self.command_enabled(*id);
-                        let checked = self.app.command_state(*id).checked;
-                        let response = self.icon_button(ui, *icon, title, enabled, checked, p);
-                        match self.app.toolbar_menu(*id).filter(|_| enabled) {
-                            Some(menu) => {
-                                let mut chosen = None;
-                                egui::Popup::menu(&response).show(|ui| chosen = self.toolbar_menu_items(ui, &menu));
-                                if let Some(command) = chosen {
-                                    picked = Some(command);
+                        groups.last_mut().expect("a tool group").push((*id, title.clone(), *icon));
+                    }
+                    ui.spacing_mut().item_spacing.x = 6.0;
+                    for group in &groups {
+                        theme::tool_group(p).show(ui, |ui| {
+                            ui.horizontal(|ui| {
+                                ui.spacing_mut().item_spacing.x = 2.0;
+                                for (id, title, icon) in group {
+                                    let enabled = self.command_enabled(*id);
+                                    let checked = self.app.command_state(*id).checked;
+                                    let response = self.icon_button(ui, *icon, title, enabled, checked, p);
+                                    match self.app.toolbar_menu(*id).filter(|_| enabled) {
+                                        Some(menu) => {
+                                            let mut chosen = None;
+                                            egui::Popup::menu(&response).show(|ui| chosen = self.toolbar_menu_items(ui, &menu));
+                                            if let Some(command) = chosen {
+                                                picked = Some(command);
+                                            }
+                                        }
+                                        None if response.clicked() => picked = Some(*id),
+                                        None => {}
+                                    }
                                 }
-                            }
-                            None if response.clicked() => picked = Some(*id),
-                            None => {}
-                        }
+                            });
+                        });
                     }
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         if let Some(caption) = &caption {
@@ -645,7 +663,7 @@ impl Host {
                         if overflow.is_empty() {
                             return;
                         }
-                        let more = egui::containers::menu::MenuButton::from_button(egui::Button::image(self.icons.image(Icon::More, 18.0).tint(p.icon))).ui(ui, |ui| {
+                        let more = egui::containers::menu::MenuButton::from_button(egui::Button::image(self.icons.image(Icon::More, 18.0).tint(p.icon)).corner_radius(theme::RADIUS_TOOL).min_size(Vec2::new(30.0, 28.0))).ui(ui, |ui| {
                             for (id, title, icon) in &overflow {
                                 match self.app.toolbar_menu(*id).filter(|_| self.command_enabled(*id)) {
                                     Some(menu) => {
@@ -708,7 +726,7 @@ impl Host {
         let panel = egui::Panel::bottom("status")
             .exact_size(STATUS_HEIGHT)
             .show_separator_line(false)
-            .frame(Frame::new().fill(p.bg).inner_margin(Margin { left: 14, right: 10, top: 0, bottom: 0 }))
+            .frame(Frame::new().fill(p.chrome).inner_margin(Margin { left: 14, right: 10, top: 0, bottom: 0 }))
             .show(root, |ui| {
                 let r = ui.max_rect();
                 ui.painter().hline(r.x_range(), r.top(), Stroke::new(1.0, p.line));
@@ -721,7 +739,7 @@ impl Host {
                         let width = (ui.available_width() - right - badge_width).max(40.0);
                         let label = ui.scope(|ui| {
                             ui.set_max_width(width);
-                            ui.add(egui::Label::new(RichText::new(&text).size(12.0).color(p.icon)).truncate())
+                            ui.add(egui::Label::new(RichText::new(&text).size(12.0).color(p.muted)).truncate())
                         });
                         Self::landmark(ui, label.inner.rect, Role::Status, "Document status");
                     }
@@ -799,7 +817,7 @@ impl Host {
             _ => color.gamma_multiply(if response.hovered() { 0.24 } else { 0.16 }),
         };
         let painter = ui.painter_at(rect);
-        painter.rect_filled(rect, 10.0, fill);
+        painter.rect_filled(rect, f32::from(theme::RADIUS_CHIP), fill);
         let mut x = rect.left() + 8.0;
         if !badge.icon.is_empty() {
             let icon = Rect::from_min_size(Pos2::new(x, rect.center().y - Self::BADGE_ICON / 2.0), Vec2::splat(Self::BADGE_ICON));
@@ -905,35 +923,38 @@ impl Host {
             .exact_size(INSPECTOR_WIDTH)
             .resizable(false)
             .show_separator_line(false)
-            .frame(Frame::new().fill(p.bg).inner_margin(Margin { left: 16, right: 16, top: 12, bottom: 12 }))
+            .frame(Frame::new().fill(p.side).inner_margin(Margin { left: 16, right: 16, top: 0, bottom: 12 }))
             .show(root, |ui| {
-                let r = ui.max_rect().expand2(Vec2::new(16.0, 12.0));
+                let r = ui.max_rect().expand2(Vec2::new(16.0, 0.0));
                 ui.painter().vline(r.left(), r.y_range(), Stroke::new(1.0, p.line));
-                // Tabs as one segmented control.
-                let seg = Frame::new().fill(if p.dark { p.toolbar } else { Color32::from_rgb(0xe8, 0xe9, 0xec) }).corner_radius(7).inner_margin(Margin::same(2)).show(ui, |ui| {
-                    ui.set_width(ui.available_width());
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = 0.0;
-                        let w = ui.available_width() / tabs.len() as f32;
-                        for (tab, title) in &tabs {
-                            let on = *tab == self.inspector_tab;
-                            let (rect, response) = ui.allocate_exact_size(Vec2::new(w, 26.0), Sense::click());
-                            if on {
-                                ui.painter().rect_filled(rect, 5.0, if p.dark { p.hover } else { Color32::WHITE });
-                            }
-                            let font = if on { theme::semibold(12.5) } else { FontId::proportional(12.5) };
-                            ui.painter_at(rect).text(rect.center(), Align2::CENTER_CENTER, title, font, if on { p.text } else { p.muted });
-                            let label = title.clone();
-                            response.widget_info(|| {
-                                let mut info = WidgetInfo::labeled(Role::Tab, true, &label);
-                                info.selected = Some(on);
-                                info
-                            });
-                            if response.clicked() {
-                                self.inspector_tab = *tab;
-                            }
+                // Section switches are underline tabs: the selected label in the accent with a 3 px bar beneath,
+                // a 1 px divider under the row.
+                let accent = theme::accent_text(&self.info, p);
+                let row_top = ui.cursor().top();
+                ui.painter().hline(r.x_range(), row_top + 38.0 - 0.5, Stroke::new(1.0, p.line));
+                let seg = ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 0.0;
+                    for (tab, title) in &tabs {
+                        let on = *tab == self.inspector_tab;
+                        let font = FontId::proportional(13.0);
+                        let galley = ui.painter().layout_no_wrap(title.clone(), font.clone(), p.text);
+                        let w = (galley.size().x + 24.0).min(ui.available_width().max(24.0));
+                        let (rect, response) = ui.allocate_exact_size(Vec2::new(w, 38.0), Sense::click());
+                        let color = if on { accent } else if response.hovered() { p.text } else { p.muted };
+                        ui.painter_at(rect).text(rect.center() - Vec2::new(0.0, 1.0), Align2::CENTER_CENTER, title, font, color);
+                        if on {
+                            theme::underline(ui.painter(), rect.shrink2(Vec2::new(4.0, 0.0)), accent);
                         }
-                    });
+                        let label = title.clone();
+                        response.widget_info(|| {
+                            let mut info = WidgetInfo::labeled(Role::Tab, true, &label);
+                            info.selected = Some(on);
+                            info
+                        });
+                        if response.clicked() {
+                            self.inspector_tab = *tab;
+                        }
+                    }
                 });
                 Self::landmark(ui, seg.response.rect, Role::TabList, "Inspector tabs");
                 ui.add_space(14.0);
@@ -1028,19 +1049,24 @@ impl Host {
         ui.horizontal(|ui| {
             if form.live {
                 // Properties are already applied; Done only closes the form.
-                if ui.add(egui::Button::new(RichText::new(tr("Done")).color(Color32::WHITE)).fill(self.info.accent).corner_radius(6).min_size(Vec2::new(0.0, 30.0))).clicked() {
+                if ui.add(egui::Button::new(RichText::new(tr("Done")).color(Color32::WHITE)).fill(self.info.accent).corner_radius(theme::capsule(30.0)).min_size(Vec2::new(0.0, 30.0))).clicked() {
                     close = true;
                 }
                 return;
             }
-            let button = egui::Button::new(RichText::new(&action).color(Color32::WHITE)).fill(self.info.accent).corner_radius(6).min_size(Vec2::new(0.0, 30.0));
-            let response = ui.add(button);
+            let max_action = (ui.available_width() - 76.0).max(80.0);
+            let button = egui::Button::new(RichText::new(&action).color(Color32::WHITE))
+                .truncate()
+                .fill(self.info.accent)
+                .corner_radius(theme::capsule(30.0))
+                .min_size(Vec2::new(0.0, 30.0));
+            let response = ui.add_sized(Vec2::new(max_action.min(ui.available_width()), 30.0), button);
             let label = action.clone();
             response.widget_info(|| WidgetInfo::labeled(Role::Button, true, &label));
             if response.clicked() {
                 run = true;
             }
-            let done = ui.add(egui::Button::new(tr("Close")).corner_radius(6).min_size(Vec2::new(0.0, 30.0)));
+            let done = ui.add(egui::Button::new(tr("Close")).corner_radius(theme::capsule(30.0)).min_size(Vec2::new(0.0, 30.0)));
             if done.clicked() {
                 close = true;
             }
@@ -1110,7 +1136,7 @@ impl Host {
             ui.add_space(6.0);
         }
         let enabled = count > 0;
-        let response = ui.add_enabled(enabled, egui::Button::new(tr("Replace All")).corner_radius(6).min_size(Vec2::new(0.0, 30.0)));
+        let response = ui.add_enabled(enabled, egui::Button::new(tr("Replace All")).corner_radius(theme::capsule(30.0)).min_size(Vec2::new(0.0, 30.0)));
         if response.clicked() && self.commit_text() {
             let (find, replace) = (self.find.clone(), self.replace.clone());
             let options = suite42_core::text_search::Options { match_case: false, whole_words: false, regex: false };
@@ -1220,7 +1246,7 @@ impl Host {
                     ui.label("");
                     return;
                 }
-                Frame::new().fill(p.surface).stroke(Stroke::new(1.0, p.separator)).corner_radius(4).inner_margin(Margin::symmetric(6, 2)).show(ui, |ui| {
+                Frame::new().fill(p.surface).stroke(Stroke::new(1.0, p.separator)).corner_radius(theme::RADIUS_TOOL).inner_margin(Margin::symmetric(6, 2)).show(ui, |ui| {
                     ui.label(RichText::new(text).monospace().size(12.0).color(p.text));
                 });
             };
@@ -1280,9 +1306,18 @@ impl Host {
             egui::Grid::new("off42-settings-grid").num_columns(2).spacing(Vec2::new(16.0, 12.0)).show(ui, |ui| {
                 ui.label(tr("Appearance"));
                 let pref = ctx.options(|o| o.theme_preference);
-                ui.horizontal(|ui| {
+                // A segmented control: radius 8 outside, 6 inside, the chosen segment on the soft tint.
+                let (soft, on) = theme::pill(&self.info, p);
+                Frame::new().fill(p.field).corner_radius(theme::RADIUS_CHIP).inner_margin(Margin::same(2)).show(ui, |ui| ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 0.0;
                     for (label, value) in [("System", egui::ThemePreference::System), ("Light", egui::ThemePreference::Light), ("Dark", egui::ThemePreference::Dark)] {
-                        let r = ui.add(egui::Button::selectable(pref == value, tr(label)).corner_radius(6));
+                        let chosen = pref == value;
+                        let r = ui.add(
+                            egui::Button::new(RichText::new(tr(label)).color(if chosen { on } else { p.text }))
+                                .fill(if chosen { soft } else { Color32::TRANSPARENT })
+                                .stroke(Stroke::NONE)
+                                .corner_radius(theme::RADIUS_TOOL),
+                        );
                         let text = tr(label);
                         r.widget_info(|| {
                             let mut info = WidgetInfo::labeled(Role::RadioButton, true, &text);
@@ -1293,7 +1328,7 @@ impl Host {
                             ctx.set_theme(value);
                         }
                     }
-                });
+                }));
                 ui.end_row();
                 ui.label(tr("Language"));
                 let current = localization::current();
@@ -1356,8 +1391,8 @@ impl Host {
 
     pub(crate) fn home_ui(&mut self, root: &mut Ui, p: &Palette) {
         let ctx = root.ctx().clone();
-        let side = if p.dark { theme::mix(p.bg, p.surface, 0.55) } else { Color32::from_rgb(0xf3, 0xf4, 0xf6) };
-        let surface = if p.dark { p.bg } else { Color32::WHITE };
+        let side = p.chrome;
+        let surface = p.bg;
         let panel = egui::Panel::left("start-side")
             .exact_size(280.0)
             .resizable(false)
@@ -1403,16 +1438,21 @@ impl Host {
             .map(|s| s.label(Os::Linux));
             let primary = i == 0;
             let (rect, response) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 34.0), Sense::click());
+            // Action buttons are capsules: the primary one on the app's soft tint, the others outlined.
+            let (soft, on) = theme::pill(&self.info, p);
             let (fill, ink) = if primary {
-                (if response.hovered() { theme::mix(self.info.accent, Color32::BLACK, 0.08) } else { self.info.accent }, Color32::WHITE)
+                (if response.hovered() { theme::mix(soft, self.info.accent, 0.12) } else { soft }, on)
             } else {
-                (if response.hovered() { p.hover } else if p.dark { p.toolbar } else { Color32::from_rgb(0xe6, 0xe8, 0xeb) }, p.text)
+                (if response.hovered() { p.hover } else { Color32::TRANSPARENT }, p.text)
             };
-            ui.painter().rect_filled(rect, 7.0, fill);
+            ui.painter().rect_filled(rect, theme::capsule(rect.height()), fill);
+            if !primary {
+                ui.painter().rect_stroke(rect, theme::capsule(rect.height()), Stroke::new(1.0, p.separator), StrokeKind::Inside);
+            }
             let font = if primary { theme::semibold(13.5) } else { FontId::proportional(13.5) };
-            ui.painter().text(Pos2::new(rect.left() + 12.0, rect.center().y), Align2::LEFT_CENTER, &title, font, ink);
+            ui.painter().text(Pos2::new(rect.left() + 16.0, rect.center().y), Align2::LEFT_CENTER, &title, font, ink);
             if let Some(keys) = &keys {
-                ui.painter().text(Pos2::new(rect.right() - 12.0, rect.center().y), Align2::RIGHT_CENTER, keys, FontId::proportional(11.5), ink.gamma_multiply(0.7));
+                ui.painter().text(Pos2::new(rect.right() - 16.0, rect.center().y), Align2::RIGHT_CENTER, keys, FontId::proportional(11.5), ink.gamma_multiply(0.7));
             }
             let label = title.clone();
             response.widget_info(|| WidgetInfo::labeled(Role::Button, true, &label));
@@ -1447,12 +1487,12 @@ impl Host {
     fn recent_list(&mut self, ui: &mut Ui, p: &Palette) {
         let start = ui.cursor().min;
         ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
-            Frame::new().fill(if p.dark { p.toolbar } else { Color32::from_rgb(0xee, 0xf0, 0xf3) }).corner_radius(7).inner_margin(Margin::symmetric(10, 5)).show(ui, |ui| {
+            Frame::new().fill(p.field).corner_radius(theme::capsule(28.0)).inner_margin(Margin::symmetric(12, 5)).show(ui, |ui| {
                 ui.set_width(220.0);
-                ui.horizontal(|ui| {
+                ui.allocate_ui_with_layout(Vec2::new(220.0, 22.0), Layout::left_to_right(Align::Center), |ui| {
                     ui.add(self.icons.image(Icon::Search, 15.0).tint(p.muted));
                     let hint = tr(start::words::SEARCH_SHORT);
-                    let field = ui.add(egui::TextEdit::singleline(&mut self.search).frame(Frame::NONE).hint_text(hint).desired_width(f32::INFINITY));
+                    let field = ui.add(egui::TextEdit::singleline(&mut self.search).frame(Frame::NONE).margin(Margin::ZERO).hint_text(hint).desired_width(f32::INFINITY));
                     let label = tr(start::words::SEARCH);
                     field.widget_info(|| WidgetInfo::labeled(Role::SearchInput, true, &label));
                 });
@@ -1484,7 +1524,7 @@ impl Host {
             for (row, pinned) in &rows {
                 let (rect, response) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 46.0), Sense::click());
                 if response.hovered() {
-                    ui.painter().rect_filled(rect, 7.0, p.menu_hover);
+                    ui.painter().rect_filled(rect, f32::from(theme::RADIUS_CHIP), p.menu_hover);
                 }
                 let label = format!("{}, {}", row.name, row.folder);
                 response.widget_info(|| WidgetInfo::labeled(Role::Button, true, &label));
@@ -1577,12 +1617,12 @@ impl Host {
                     ui.horizontal(|ui| {
                         ui.label(RichText::new(tr("Templates")).font(theme::semibold(18.0)).color(p.text));
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            Frame::new().fill(if p.dark { p.toolbar } else { Color32::from_rgb(0xee, 0xf0, 0xf3) }).corner_radius(7).inner_margin(Margin::symmetric(10, 5)).show(ui, |ui| {
+                            Frame::new().fill(p.field).corner_radius(theme::capsule(28.0)).inner_margin(Margin::symmetric(12, 5)).show(ui, |ui| {
                                 ui.set_width(220.0);
-                                ui.horizontal(|ui| {
+                                ui.allocate_ui_with_layout(Vec2::new(220.0, 22.0), Layout::left_to_right(Align::Center), |ui| {
                                     ui.add(host.icons.image(Icon::Search, 15.0).tint(p.muted));
                                     let hint = tr("Search");
-                                    let field = ui.add(egui::TextEdit::singleline(&mut host.template_search).frame(Frame::NONE).hint_text(hint.clone()).desired_width(f32::INFINITY));
+                                    let field = ui.add(egui::TextEdit::singleline(&mut host.template_search).frame(Frame::NONE).margin(Margin::ZERO).hint_text(hint.clone()).desired_width(f32::INFINITY));
                                     field.widget_info(|| WidgetInfo::labeled(Role::SearchInput, true, "Search templates"));
                                 });
                             });
@@ -1599,11 +1639,11 @@ impl Host {
                     });
                     ui.separator();
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        let create = ui.add(egui::Button::new(RichText::new(tr("Create")).color(Color32::WHITE)).fill(host.info.accent).corner_radius(6).min_size(Vec2::new(96.0, 30.0)));
+                        let create = ui.add(egui::Button::new(RichText::new(tr("Create")).color(Color32::WHITE)).fill(host.info.accent).corner_radius(theme::capsule(30.0)).min_size(Vec2::new(96.0, 30.0)));
                         if create.clicked() {
                             done = Some(Some(host.template_choice.clone().unwrap_or(None)));
                         }
-                        if ui.add(egui::Button::new(tr("Cancel")).corner_radius(6).min_size(Vec2::new(96.0, 30.0))).clicked() {
+                        if ui.add(egui::Button::new(tr("Cancel")).corner_radius(theme::capsule(30.0)).min_size(Vec2::new(96.0, 30.0))).clicked() {
                             done = Some(None);
                         }
                     });

@@ -484,6 +484,14 @@ mod tests {
             (r#"=INFO("RECALC")"#, "Automatic"),
             (r#"=INFO("numfile")"#, "1"),
             (r#"=TEXTJOIN("-",FALSE,"a","","b")"#, "a--b"),
+            (r#"=ARRAYTOTEXT({1,5;2,3})"#, "1, 5, 2, 3"),
+            (r#"=ARRAYTOTEXT({1,"two";TRUE,4},1)"#, "{1,\"two\";TRUE,4}"),
+            (r#"=VALUETOTEXT("a""b",1)"#, "\"a\"\"b\""),
+            ("=ARRAYTOTEXT({1,2},2)", "#VALUE!"),
+            ("=VALUETOTEXT(123,0.5)", "#VALUE!"),
+            ("=ISTEXT(VALUETOTEXT(123))", "TRUE"),
+            ("=ISTEXT(VALUETOTEXT(1/0))", "TRUE"),
+            (r#"=ARRAYTOTEXT(REPT("x",32767),1)"#, "#VALUE!"),
             (r#"=TEXTBEFORE("john.smith@x.com","@")"#, "john.smith"),
             (r#"=TEXTAFTER("a-b-c","-",2)"#, "c"),
             (r#"=TEXTAFTER("a-b-c","-",-1)"#, "c"),
@@ -561,7 +569,11 @@ mod tests {
             .unwrap();
         book.set_cell(3, 1, r#"=TEXTJOIN("-",FALSE,A2,A3)"#.into())
             .unwrap();
+        book.set_cell(0, 2, "=ARRAYTOTEXT(A1:A4,1)".into()).unwrap();
+        book.set_cell(1, 2, "=VALUETOTEXT(A1,1)".into()).unwrap();
         let grid = book.display_grid();
+        assert_eq!(grid[0][2], "{\"board\";;0;TRUE}");
+        assert_eq!(grid[1][2], "\"board\"");
         assert_eq!(grid[0][1], "board--0-TRUE");
         assert_eq!(grid[1][1], "board-0-TRUE");
         assert_eq!(grid[2][1], "board0TRUE");
@@ -584,11 +596,18 @@ mod tests {
             let bytes = external.finish().unwrap().into_inner();
             let mut reopened = Workbook::from_office_bytes(&bytes, format).unwrap();
             reopened.set_cell(0, 0, "changed".into()).unwrap();
-            assert_eq!(reopened.display_grid()[0][1], "changed--0-TRUE");
+            let changed = reopened.display_grid();
+            assert_eq!(changed[0][1], "changed--0-TRUE");
+            assert_eq!(changed[0][2], "{\"changed\";;0;TRUE}");
+            assert_eq!(changed[1][2], "\"changed\"");
             assert!(reopened.undo());
-            assert_eq!(reopened.display_grid()[0][1], "board--0-TRUE");
+            let undone = reopened.display_grid();
+            assert_eq!(undone[0][1], "board--0-TRUE");
+            assert_eq!(undone[0][2], "{\"board\";;0;TRUE}");
             assert!(reopened.redo());
-            assert_eq!(reopened.display_grid()[1][1], "changed-0-TRUE");
+            let redone = reopened.display_grid();
+            assert_eq!(redone[1][1], "changed-0-TRUE");
+            assert_eq!(redone[0][2], "{\"changed\";;0;TRUE}");
         }
     }
 }

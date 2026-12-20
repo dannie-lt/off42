@@ -67,6 +67,11 @@ impl PresentationSession {
         Ok(Arc::new(Self { inner: Mutex::new(engine(Deck::blank_themed(&theme))?) }))
     }
 
+    /// Opt in only for editors with host-managed Undo/Redo.
+    pub fn use_file_history(&self) {
+        self.lock().use_file_history();
+    }
+
     /// Applies a request; `media` carries the bytes of an inserted picture (empty otherwise). Returns
     /// `{result, current, status}` as JSON.
     pub fn apply(&self, command_json: String, media: Vec<u8>) -> Result<String> {

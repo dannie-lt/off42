@@ -158,7 +158,10 @@ fn num(v: &Value, key: &str) -> Result<f64> {
     get(v, key)?.as_f64().filter(|x| x.is_finite()).ok_or_else(|| format!("\"{key}\" must be a number"))
 }
 fn index(v: &Value, key: &str) -> Result<usize> {
-    get(v, key)?.as_u64().map(|x| x as usize).ok_or_else(|| format!("\"{key}\" must be a page index"))
+    get(v, key)?
+        .as_u64()
+        .and_then(|x| usize::try_from(x).ok())
+        .ok_or_else(|| format!("\"{key}\" must be a page index"))
 }
 fn text<'a>(v: &'a Value, key: &str) -> &'a str {
     v.get(key).and_then(Value::as_str).unwrap_or("")
@@ -174,7 +177,14 @@ fn rect(v: &Value, key: &str) -> Result<[f64; 4]> {
 fn indices(v: &Value, key: &str, count: usize) -> Result<Vec<usize>> {
     match v.get(key) {
         None | Some(Value::Null) => Ok((0..count).collect()),
-        Some(Value::Array(a)) => a.iter().map(|x| x.as_u64().map(|x| x as usize).ok_or_else(|| "Invalid page list".to_string())).collect(),
+        Some(Value::Array(a)) => a
+            .iter()
+            .map(|x| {
+                x.as_u64()
+                    .and_then(|x| usize::try_from(x).ok())
+                    .ok_or_else(|| "Invalid page list".to_string())
+            })
+            .collect(),
         _ => Err("Invalid page list".into()),
     }
 }
@@ -235,7 +245,14 @@ fn command(doc: &mut PdfDocument, c: &Value, data: &[u8]) -> Result<Value> {
         }
         "rotate" => {
             let degrees = c.get("degrees").and_then(Value::as_i64).unwrap_or(90);
-            for i in indices(c, "pages", 0).ok().filter(|v| !v.is_empty()).unwrap_or(vec![page()?]) {
+            let targets = match c.get("pages") {
+                None | Some(Value::Null) => vec![page()?],
+                Some(_) => {
+                    let list = indices(c, "pages", 0)?;
+                    if list.is_empty() { vec![page()?] } else { list }
+                }
+            };
+            for i in targets {
                 doc.rotate(i, degrees)?;
             }
             Value::Null
@@ -357,10 +374,17 @@ fn command(doc: &mut PdfDocument, c: &Value, data: &[u8]) -> Result<Value> {
         }
         "pageNumbers" => {
             let pages = indices(c, "pages", doc.page_count())?;
+            let slot = match c.get("slot") {
+                None | Some(Value::Null) => 4,
+                Some(v) => v
+                    .as_u64()
+                    .and_then(|x| usize::try_from(x).ok())
+                    .ok_or("Invalid page number slot")?,
+            };
             doc.add_page_numbers(
                 &pages,
                 &PageNumbers {
-                    slot: c.get("slot").and_then(Value::as_u64).unwrap_or(4) as usize,
+                    slot,
                     start: c.get("start").and_then(Value::as_u64).unwrap_or(1),
                     skip_first: c.get("skipFirst").and_then(Value::as_bool).unwrap_or(false),
                     format: match text(c, "format") {
@@ -391,10 +415,14 @@ fn command(doc: &mut PdfDocument, c: &Value, data: &[u8]) -> Result<Value> {
         }
         "bookmarkAdd" => {
             if let Some(p) = c.get("page").and_then(Value::as_u64) {
-                doc.select(p as usize)?;
+                let p = usize::try_from(p).map_err(|_| "Invalid page index")?;
+                doc.select(p)?;
             }
             match c.get("parent").and_then(Value::as_u64) {
-                Some(parent) => doc.add_child_bookmark(parent as usize, text(c, "title"))?,
+                Some(parent) => {
+                    let parent = usize::try_from(parent).map_err(|_| "Invalid parent bookmark")?;
+                    doc.add_child_bookmark(parent, text(c, "title"))?
+                }
                 None => doc.add_bookmark(text(c, "title"))?,
             }
             Value::Null
@@ -501,7 +529,11 @@ pub fn pdf_merge(data: &[u8], parts: &str) -> Result<Vec<u8>> {
     let mut inputs = Vec::new();
     let mut at = 0usize;
     for part in &parts {
-        let length = part.get("length").and_then(Value::as_u64).ok_or("Invalid file length")? as usize;
+        let length = part
+            .get("length")
+            .and_then(Value::as_u64)
+            .and_then(|x| usize::try_from(x).ok())
+            .ok_or("Invalid file length")?;
         let end = at.checked_add(length).filter(|e| *e <= data.len()).ok_or("File list does not match the data")?;
         inputs.push((part.get("name").and_then(Value::as_str).unwrap_or("PDF"), &data[at..end]));
         at = end;
@@ -518,16 +550,25 @@ pub fn pdf_sign_prepare(handle: u32, request: &str) -> Result<String> {
     let c: Value = serde_json::from_str(request).map_err(|e| format!("Invalid request: {e}"))?;
     let draft = with_doc(handle, |doc| {
         if let Some(p) = c.get("page").and_then(Value::as_u64) {
-            doc.select(p as usize)?;
+            let p = usize::try_from(p).map_err(|_| "Invalid page index")?;
+            doc.select(p)?;
         }
         let visible = c.get("visible").and_then(Value::as_bool).unwrap_or(false);
         doc.capture_signature(visible, text(&c, "reason"))?.prepare(text(&c, "subject"), text(&c, "pdfDate"), text(&c, "displayedDate"))
     })?;
     let mut all = open();
+    if all.drafts.len() >= 16 {
+        return Err("Too many open signature drafts".into());
+    }
     let id = all.next;
     all.next = all.next.checked_add(1).ok_or("Too many PDFs")?;
     all.drafts.insert(id, draft);
     Ok(json!({ "draft": id }).to_string())
+}
+
+/// Discards a prepared signature draft without finishing it.
+pub fn pdf_sign_cancel(draft: u32) {
+    open().drafts.remove(&draft);
 }
 
 /// The byte ranges a signature covers, concatenated (what the CMS message digest is computed over).
@@ -808,5 +849,13 @@ mod tests {
         // A signed PDF opens read-only.
         let r: Value = serde_json::from_str(&pdf_state(handle(&out)).unwrap()).unwrap();
         assert_eq!(r["signed"], true);
+    }
+
+    #[test]
+    fn multi_page_rotate_without_single_page_field_succeeds() {
+        let h = handle(&pdf(2));
+        let res = run(h, json!({"op": "rotate", "pages": [0, 1], "degrees": 90}));
+        assert_eq!(res["state"]["pages"][0]["rotation"], 90);
+        assert_eq!(res["state"]["pages"][1]["rotation"], 90);
     }
 }

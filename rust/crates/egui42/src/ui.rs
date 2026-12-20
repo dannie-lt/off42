@@ -1166,8 +1166,10 @@ impl Host {
     // ----- shared widgets -------------------------------------------------------------
 
     fn icon_button(&self, ui: &mut Ui, icon: Icon, label: &str, enabled: bool, checked: bool, p: &Palette) -> Response {
-        let size = Vec2::splat(30.0);
+        // Tool buttons: 30 × 28, radius 6; a checked tool sits on the app's soft tint with an accent icon.
+        let size = Vec2::new(30.0, 28.0);
         let (rect, response) = ui.allocate_exact_size(size, if enabled { Sense::click() } else { Sense::hover() });
+        let (soft, _) = theme::pill(&self.info, p);
         let label = label.to_string();
         response.widget_info(|| {
             let mut info = WidgetInfo::labeled(Role::Button, enabled, &label);
@@ -1175,7 +1177,7 @@ impl Host {
             info
         });
         let bg = if checked {
-            p.toggled
+            soft
         } else if enabled && response.is_pointer_button_down_on() {
             p.pressed
         } else if enabled && response.hovered() {
@@ -1183,11 +1185,11 @@ impl Host {
         } else {
             Color32::TRANSPARENT
         };
-        ui.painter().rect_filled(rect, 4.0, bg);
+        ui.painter().rect_filled(rect, f32::from(theme::RADIUS_TOOL), bg);
         let color = if !enabled {
             p.icon.gamma_multiply(0.38)
         } else if checked {
-            p.toggled_text
+            theme::accent_text(&self.info, p)
         } else {
             p.icon
         };
@@ -1270,10 +1272,10 @@ impl Host {
     fn card(&self, ui: &mut Ui, card: &start::TemplateCard, preview: Option<&egui::TextureHandle>, blank: bool, p: &Palette) -> Response {
         let (title, description) = (card.title.as_str(), card.description.as_str());
         let (rect, response) = ui.allocate_exact_size(Vec2::new(176.0, 228.0), Sense::click());
-        let border = if response.hovered() { self.info.accent } else if p.dark { p.line } else { Color32::from_rgb(0xda, 0xdc, 0xe0) };
-        ui.painter().rect(rect, 8.0, p.surface, Stroke::new(1.0, border), StrokeKind::Inside);
+        let border = if response.hovered() { self.info.accent } else { p.line };
+        ui.painter().rect(rect, f32::from(theme::RADIUS_CARD), p.surface, Stroke::new(1.0, border), StrokeKind::Inside);
         let well = Rect::from_min_size(rect.min + Vec2::new(8.0, 8.0), Vec2::new(rect.width() - 16.0, 120.0));
-        ui.painter().rect_filled(well, 6.0, if p.dark { p.bg } else { Color32::from_rgb(0xee, 0xf0, 0xf3) });
+        ui.painter().rect_filled(well, f32::from(theme::RADIUS_CHIP), p.field);
         match preview {
             Some(texture) => {
                 let size = texture.size_vec2();
@@ -1283,7 +1285,7 @@ impl Host {
             }
             None if blank => {
                 let page = Rect::from_center_size(well.center(), Vec2::new(64.0, 84.0));
-                ui.painter().rect(page, 3.0, Color32::WHITE, Stroke::new(1.0, Color32::from_rgb(0xd5, 0xd9, 0xdf)), StrokeKind::Inside);
+                ui.painter().rect(page, 3.0, Color32::WHITE, Stroke::new(1.0, theme::LIGHT.separator), StrokeKind::Inside);
                 self.icons.paint(ui.painter(), Rect::from_center_size(page.center(), Vec2::splat(30.0)), Icon::Plus, self.info.accent);
             }
             None => {
@@ -1330,8 +1332,12 @@ impl Host {
                         ui.spacing_mut().item_spacing.x = 2.0;
                         for (i, option) in filter.options.iter().enumerate() {
                             let on = i == filter.selected;
-                            let button = egui::Button::selectable(on, RichText::new(option).size(13.0).color(if on { p.toggled_text } else { p.text }))
-                                .corner_radius(14)
+                            // Filter chips: radius 8, outlined; the chosen one on the app's soft tint.
+                            let (soft, ink) = theme::pill(&self.info, p);
+                            let button = egui::Button::new(RichText::new(option).size(13.0).color(if on { ink } else { p.text }))
+                                .fill(if on { soft } else { Color32::TRANSPARENT })
+                                .stroke(if on { Stroke::NONE } else { Stroke::new(1.0, p.separator) })
+                                .corner_radius(theme::RADIUS_CHIP)
                                 .min_size(Vec2::new(0.0, 28.0));
                             let response = ui.add(button);
                             let label = option.clone();
@@ -1350,7 +1356,7 @@ impl Host {
                 } else {
                     ui.label(RichText::new(&filter.label).size(13.0).color(p.muted));
                     let current = filter.options.get(filter.selected).cloned().unwrap_or_default();
-                    let button = egui::Button::new(RichText::new(format!("{current}  ▾")).size(13.0).color(p.text)).corner_radius(14).min_size(Vec2::new(0.0, 28.0));
+                    let button = egui::Button::new(RichText::new(format!("{current}  ▾")).size(13.0).color(p.text)).corner_radius(theme::RADIUS_CHIP).min_size(Vec2::new(0.0, 28.0));
                     let menu = egui::containers::menu::MenuButton::from_button(button).ui(ui, |ui| {
                         for (i, option) in filter.options.iter().enumerate() {
                             if ui.selectable_label(i == filter.selected, option).clicked() {
@@ -1404,19 +1410,19 @@ impl Host {
                 egui::CentralPanel::default().frame(Frame::new().fill(p.grid_cell)).show(root, |ui| self.grid(ui, p));
             }
             Kind::Canvas => {
-                egui::CentralPanel::default().frame(Frame::new().fill(p.bg)).show(root, |ui| self.interactive_canvas(ui, p));
+                egui::CentralPanel::default().frame(Frame::new().fill(p.canvas)).show(root, |ui| self.interactive_canvas(ui, p));
             }
             Kind::Slides => {
                 if sidebar {
                     self.slide_strip(root, p);
                 }
-                egui::CentralPanel::default().frame(Frame::new().fill(p.bg)).show(root, |ui| self.slide_canvas(ui, p));
+                egui::CentralPanel::default().frame(Frame::new().fill(p.canvas)).show(root, |ui| self.slide_canvas(ui, p));
             }
             Kind::Image => {
                 if sidebar {
                     self.item_list(root, p);
                 }
-                egui::CentralPanel::default().frame(Frame::new().fill(p.bg)).show(root, |ui| self.image_canvas(ui, p));
+                egui::CentralPanel::default().frame(Frame::new().fill(p.canvas)).show(root, |ui| self.image_canvas(ui, p));
             }
             Kind::Text => {
                 if !sidebar {
@@ -1425,7 +1431,7 @@ impl Host {
                 } else {
                     self.item_list(root, p);
                 }
-                egui::CentralPanel::default().frame(Frame::new().fill(p.bg)).show(root, |ui| self.page(ui, p));
+                egui::CentralPanel::default().frame(Frame::new().fill(p.canvas)).show(root, |ui| self.page(ui, p));
             }
         }
     }
@@ -1782,7 +1788,7 @@ impl Host {
             .exact_size(212.0)
             .resizable(false)
             .show_separator_line(false)
-            .frame(Frame::new().fill(p.bg).inner_margin(Margin { left: 0, right: 12, top: 8, bottom: 8 }))
+            .frame(Frame::new().fill(p.side).inner_margin(Margin { left: 0, right: 12, top: 8, bottom: 8 }))
             .show(root, |ui| {
                 egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
                     ui.spacing_mut().item_spacing.y = 14.0;
@@ -1791,7 +1797,7 @@ impl Host {
                         let number = Pos2::new(row.left() + 22.0, row.top() + 2.0);
                         ui.painter().text(number, Align2::RIGHT_TOP, (i + 1).to_string(), FontId::proportional(12.0), p.muted);
                         let card = Rect::from_min_size(Pos2::new(row.left() + 30.0, row.top()), Vec2::new(164.0, 92.0));
-                        let ring = if i == selected { Stroke::new(2.0, self.info.accent) } else { Stroke::new(1.0, if p.dark { p.line } else { Color32::from_rgb(0xda, 0xdc, 0xe0) }) };
+                        let ring = if i == selected { Stroke::new(2.0, self.info.accent) } else { Stroke::new(1.0, p.line) };
                         ui.painter().rect_filled(card, 6.0, p.paper);
                         let preview = (card.is_positive() && ui.is_rect_visible(card)).then(|| self.app.presenter_preview(i)).flatten();
                         match preview {
@@ -1841,7 +1847,7 @@ impl Host {
             .exact_size(180.0)
             .resizable(false)
             .show_separator_line(false)
-            .frame(Frame::new().fill(p.bg).inner_margin(Margin { left: 12, right: 12, top: 16, bottom: 12 }))
+            .frame(Frame::new().fill(p.side).inner_margin(Margin { left: 12, right: 12, top: 16, bottom: 12 }))
             .show(root, |ui| {
                 ui.spacing_mut().item_spacing.y = 12.0;
                 let mut source = None;
@@ -1907,15 +1913,17 @@ impl Host {
             .default_size(220.0)
             .resizable(true)
             .show_separator_line(false)
-            .frame(Frame::new().fill(p.bg).inner_margin(Margin::symmetric(8, 8)))
+            .frame(Frame::new().fill(p.side).inner_margin(Margin::symmetric(8, 8)))
             .show(root, |ui| {
                 egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
                     theme::flat(ui);
                     ui.spacing_mut().item_spacing.y = 2.0;
                     for (i, item) in items.iter().enumerate().take(5000) {
                         let on = i == selected;
-                        let text = RichText::new(item).color(if on { p.toggled_text } else { p.text });
-                        let button = egui::Button::new(text).fill(if on { p.toggled } else { Color32::TRANSPARENT }).corner_radius(16).min_size(Vec2::new(ui.available_width(), 32.0)).truncate();
+                        // Side lists: no indicator pill; the selected row is bold on a soft row (radius 8).
+                        let (soft, ink) = theme::pill(&self.info, p);
+                        let text = if on { RichText::new(item).font(theme::semibold(14.0)).color(ink) } else { RichText::new(item).color(p.text) };
+                        let button = egui::Button::new(text).fill(if on { soft } else { Color32::TRANSPARENT }).corner_radius(theme::RADIUS_CHIP).min_size(Vec2::new(ui.available_width(), 32.0)).truncate();
                         if ui.add(button).clicked() {
                             clicked = Some(i);
                         }
@@ -2355,7 +2363,7 @@ impl Host {
                     Align2::CENTER_CENTER,
                     "fx",
                     if formula_active { theme::semibold(14.0) } else { FontId::proportional(14.0) },
-                    if formula_active { p.select } else { p.muted },
+                    if formula_active { self.info.accent } else { p.muted },
                 );
                 if fx_resp.clicked() && !readonly {
                     self.ensure_table_origin();
@@ -2458,6 +2466,9 @@ impl Host {
     }
 
     fn grid(&mut self, ui: &mut Ui, p: &Palette) {
+        // Selection in the app's accent: soft headers and range, an accent outline on the focused cell.
+        let (select_soft, _) = theme::pill(&self.info, p);
+        let select = self.info.accent;
         let zoom = self.zoom.unwrap_or(1.0);
         let sparse = self.app.sparse_table();
         let dense = if sparse.is_none() { table_rows(self.app.as_ref(), 5000, 200) } else { None };
@@ -2545,7 +2556,7 @@ impl Host {
                 for c in (first_col..last_col).filter(|&c| widths[c] > 0.0) {
                     let cell_rect = Rect::from_min_max(Pos2::new(origin.x + xs[c], y), Pos2::new(origin.x + xs[c + 1], y + row_h));
                     if in_range(r, c) && range.is_some_and(|g| g.top != g.bottom || g.left != g.right) {
-                        painter.rect_filled(cell_rect, 0.0, p.select_soft.gamma_multiply(0.6));
+                        painter.rect_filled(cell_rect, 0.0, select_soft.gamma_multiply(0.6));
                     }
                     let value = cell(r, c);
                     if !value.is_empty() {
@@ -2616,11 +2627,11 @@ impl Host {
             for c in (first_col..last_col).filter(|&c| widths[c] > 0.0) {
                 let head = Rect::from_min_max(Pos2::new(origin.x + xs[c], top), Pos2::new(origin.x + xs[c + 1], top + row_h));
                 let on = selected.is_some_and(|(_, sc)| sc == c);
-                painter.rect_filled(head, 0.0, if on { p.select_soft } else { p.grid_head });
+                painter.rect_filled(head, 0.0, if on { select_soft } else { p.grid_head });
                 painter.vline(head.right(), head.y_range(), line);
                 painter.hline(head.x_range(), head.bottom(), line);
                 let f = if on { theme::semibold(13.0 * zoom) } else { font.clone() };
-                painter.text(head.center(), Align2::CENTER_CENTER, column_name(c), f, p.icon);
+                painter.text(head.center(), Align2::CENTER_CENTER, column_name(c), f, if on { theme::accent_text(&self.info, p) } else { p.muted });
             }
             for r in first_row..last_row {
                 let y = origin.y + row_h * (r + 1) as f32;
@@ -2629,11 +2640,11 @@ impl Host {
                     continue;
                 }
                 let on = selected.is_some_and(|(sr, _)| sr == r);
-                painter.rect_filled(head, 0.0, if on { p.select_soft } else { p.grid_head });
+                painter.rect_filled(head, 0.0, if on { select_soft } else { p.grid_head });
                 painter.vline(head.right(), head.y_range(), line);
                 painter.hline(head.x_range(), head.bottom(), line);
                 let f = if on { theme::semibold(12.0 * zoom) } else { FontId::proportional(12.0 * zoom) };
-                painter.text(head.center(), Align2::CENTER_CENTER, self.app.grid_row_label(r), f, p.icon);
+                painter.text(head.center(), Align2::CENTER_CENTER, self.app.grid_row_label(r), f, if on { theme::accent_text(&self.info, p) } else { p.muted });
             }
             let corner = Rect::from_min_size(Pos2::new(left, top), Vec2::new(head_w, row_h));
             painter.rect_filled(corner, 0.0, p.grid_head);
@@ -2645,7 +2656,7 @@ impl Host {
                     let y = origin.y + row_h * (r + 1) as f32;
                     let focus = Rect::from_min_max(Pos2::new(origin.x + xs[c], y), Pos2::new(origin.x + xs[c + 1], y + row_h));
                     if focus.top() >= top + row_h - 1.0 && focus.left() >= left + head_w - 1.0 {
-                        painter.rect_stroke(focus, 0.0, Stroke::new(2.0, p.select), StrokeKind::Inside);
+                        painter.rect_stroke(focus, 0.0, Stroke::new(2.0, select), StrokeKind::Inside);
                     }
                 }
             }
@@ -2834,10 +2845,10 @@ impl Host {
         let panel = egui::Panel::bottom("sheets")
             .exact_size(SHEET_TABS_HEIGHT)
             .show_separator_line(false)
-            .frame(Frame::new().fill(p.bg).inner_margin(Margin::symmetric(8, 0)))
+            .frame(Frame::new().fill(p.chrome).inner_margin(Margin::symmetric(8, 0)))
             .show(root, |ui| {
                 let r = ui.max_rect();
-                ui.painter().hline(r.x_range(), r.top(), Stroke::new(1.0, p.grid_line));
+                ui.painter().hline(r.x_range(), r.top() + 0.5, Stroke::new(1.0, p.line));
                 ui.horizontal_centered(|ui| {
                     ui.spacing_mut().item_spacing.x = 4.0;
                     theme::flat(ui);
@@ -2847,7 +2858,7 @@ impl Host {
                         }
                     }
                     if let Some((names, current)) = &sheets {
-                        let all = egui::containers::menu::MenuButton::from_button(egui::Button::image(self.icons.image(Icon::List, 18.0).tint(p.icon))).ui(ui, |ui| {
+                        let all = egui::containers::menu::MenuButton::from_button(egui::Button::image(self.icons.image(Icon::List, 18.0).tint(p.icon)).corner_radius(theme::RADIUS_TOOL).min_size(Vec2::new(30.0, 28.0))).ui(ui, |ui| {
                             for (i, name) in names.iter().enumerate() {
                                 if self.menu_item(ui, None, name, None, true, i == *current).clicked() {
                                     select = Some(i);
@@ -2857,20 +2868,31 @@ impl Host {
                         });
                         all.0.widget_info(|| WidgetInfo::labeled(Role::Button, true, "All sheets"));
                         ui.add_space(8.0);
+                        // Worksheet tabs are underline tabs: the selected sheet on the page colour with its name in the
+                        // accent and a 3 px accent bar beneath.
+                        let accent = theme::accent_text(&self.info, p);
+                        let tab_height = ui.available_height();
                         for (i, name) in names.iter().enumerate() {
                             let on = i == *current;
-                            let font = if on { theme::semibold(14.0) } else { FontId::proportional(14.0) };
-                            let galley = ui.painter().layout_no_wrap(name.clone(), font, p.text);
-                            let (rect, response) = ui.allocate_exact_size(Vec2::new(galley.size().x + 28.0, 32.0), Sense::click());
-                            let (fill, color) = if on {
-                                (if p.dark { p.select_soft } else { Color32::from_rgb(0xe3, 0xec, 0xfb) }, if p.dark { p.select } else { Color32::from_rgb(0x0b, 0x57, 0xd0) })
+                            let font = if on { theme::semibold(13.5) } else { FontId::proportional(13.5) };
+                            let galley = ui.painter().layout_no_wrap(name.clone(), font.clone(), p.text);
+                            let (rect, response) = ui.allocate_exact_size(Vec2::new(galley.size().x + 32.0, tab_height), Sense::click());
+                            let color = if on {
+                                accent
                             } else if response.hovered() {
-                                (p.hover, p.icon)
+                                p.text
                             } else {
-                                (Color32::TRANSPARENT, p.icon)
+                                p.icon
                             };
-                            ui.painter().rect_filled(rect, CornerRadius { nw: 4, ne: 4, sw: 0, se: 0 }, fill);
-                            ui.painter().text(rect.center(), Align2::CENTER_CENTER, name, if on { theme::semibold(14.0) } else { FontId::proportional(14.0) }, color);
+                            if on {
+                                ui.painter().rect_filled(rect, 0.0, p.bg);
+                                ui.painter().vline(rect.left(), rect.y_range(), Stroke::new(1.0, p.line));
+                                ui.painter().vline(rect.right(), rect.y_range(), Stroke::new(1.0, p.line));
+                                theme::underline(ui.painter(), rect, accent);
+                            } else if response.hovered() {
+                                ui.painter().rect_filled(rect, 0.0, p.hover.gamma_multiply(0.5));
+                            }
+                            ui.painter().text(rect.center(), Align2::CENTER_CENTER, name, font, color);
                             let label = name.clone();
                             response.widget_info(|| {
                                 let mut info = WidgetInfo::labeled(Role::Tab, true, &label);
@@ -2885,8 +2907,8 @@ impl Host {
                     if !status.is_empty() {
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             ui.add_space(8.0);
-                            let chip = Frame::new().stroke(Stroke::new(1.0, p.separator)).corner_radius(4).inner_margin(Margin::symmetric(10, 4)).show(ui, |ui| {
-                                ui.label(RichText::new(&status).size(13.0).color(p.icon));
+                            let chip = Frame::new().stroke(Stroke::new(1.0, p.separator)).corner_radius(theme::RADIUS_CHIP).inner_margin(Margin::symmetric(10, 3)).show(ui, |ui| {
+                                ui.label(RichText::new(&status).size(12.0).color(p.icon));
                             });
                             Self::landmark(ui, chip.response.rect, Role::Status, "Workbook status");
                         });
@@ -3069,7 +3091,7 @@ impl Host {
                 .show(ctx, |ui| {
                     let frame = Frame::new()
                         .fill(p.snack)
-                        .corner_radius(6)
+                        .corner_radius(theme::RADIUS_CHIP)
                         .inner_margin(Margin { left: 16, right: 8, top: 8, bottom: 8 })
                         .shadow(egui::Shadow { offset: [0, 4], blur: 12, spread: 0, color: Color32::from_black_alpha(64) })
                         .show(ui, |ui| {
@@ -3194,7 +3216,7 @@ impl Host {
                         if primary_button(ui, &tr("Yes"), p).clicked() {
                             done = Some(Some((*id, DialogResult::Confirmed(true))));
                         }
-                        if ui.add(egui::Button::new(tr("No")).corner_radius(16).min_size(Vec2::new(88.0, 32.0))).clicked() {
+                        if ui.add(egui::Button::new(tr("No")).corner_radius(theme::capsule(32.0)).min_size(Vec2::new(88.0, 32.0))).clicked() {
                             done = Some(Some((*id, DialogResult::Confirmed(false))));
                         }
                     });
@@ -3222,7 +3244,7 @@ impl Host {
                     });
                     ui.add_space(12.0);
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if ui.add(egui::Button::new(tr("Cancel")).corner_radius(16).min_size(Vec2::new(88.0, 32.0))).clicked() {
+                        if ui.add(egui::Button::new(tr("Cancel")).corner_radius(theme::capsule(32.0)).min_size(Vec2::new(88.0, 32.0))).clicked() {
                             done = Some(None);
                         }
                     });
@@ -3263,7 +3285,7 @@ impl Host {
                         if primary_button(ui, &tr("OK"), p).clicked() {
                             done = Some(Some((*id, DialogResult::Font(choice.clone()))));
                         }
-                        if ui.add(egui::Button::new(tr("Cancel")).corner_radius(16).min_size(Vec2::new(88.0, 32.0))).clicked() {
+                        if ui.add(egui::Button::new(tr("Cancel")).corner_radius(theme::capsule(32.0)).min_size(Vec2::new(88.0, 32.0))).clicked() {
                             done = Some(None);
                         }
                     });
@@ -3279,7 +3301,7 @@ impl Host {
                         if primary_button(ui, &tr("Download"), p).clicked() {
                             *status = install_font_pack(ctx);
                         }
-                        if ui.add(egui::Button::new(tr("Remove")).corner_radius(16).min_size(Vec2::new(88.0, 32.0))).clicked() {
+                        if ui.add(egui::Button::new(tr("Remove")).corner_radius(theme::capsule(32.0)).min_size(Vec2::new(88.0, 32.0))).clicked() {
                             *status = match theme::font_pack_dir().map(|d| fonts42::pack::remove(&d)) {
                                 Some(Ok(())) => {
                                     theme::install(ctx);
@@ -3289,7 +3311,7 @@ impl Host {
                                 None => tr("This computer has no folder for the font pack."),
                             };
                         }
-                        if ui.add(egui::Button::new(tr("Close")).corner_radius(16).min_size(Vec2::new(88.0, 32.0))).clicked() {
+                        if ui.add(egui::Button::new(tr("Close")).corner_radius(theme::capsule(32.0)).min_size(Vec2::new(88.0, 32.0))).clicked() {
                             done = Some(None);
                         }
                     });
@@ -3305,7 +3327,7 @@ impl Host {
                         if primary_button(ui, &tr("OK"), p).clicked() {
                             done = Some(Some((*id, DialogResult::Color(*color))));
                         }
-                        if ui.add(egui::Button::new(tr("Cancel")).corner_radius(16).min_size(Vec2::new(88.0, 32.0))).clicked() {
+                        if ui.add(egui::Button::new(tr("Cancel")).corner_radius(theme::capsule(32.0)).min_size(Vec2::new(88.0, 32.0))).clicked() {
                             done = Some(None);
                         }
                     });
@@ -3335,7 +3357,7 @@ impl eframe::App for Host {
 
 fn primary_button(ui: &mut Ui, label: &str, p: &Palette) -> Response {
     let text = if p.dark { Color32::from_rgb(0x06, 0x2e, 0x6f) } else { Color32::WHITE };
-    ui.add(egui::Button::new(RichText::new(label).color(text)).fill(p.select).stroke(Stroke::NONE).corner_radius(16).min_size(Vec2::new(88.0, 32.0)))
+    ui.add(egui::Button::new(RichText::new(label).color(text)).fill(p.select).stroke(Stroke::NONE).corner_radius(theme::capsule(32.0)).min_size(Vec2::new(88.0, 32.0)))
 }
 
 pub(crate) fn display_name(path: &Path) -> String {

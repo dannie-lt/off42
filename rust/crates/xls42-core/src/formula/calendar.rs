@@ -476,7 +476,7 @@ mod tests {
     #[test]
     fn workbook_calendars_fictional_day_weekends_and_errors() {
         let mut b = Workbook::new(40, 5).unwrap();
-        for (i, (f, e)) in [
+        let cases = [
             ("=EDATE(DATE(1900,1,31),1)", "60"),
             ("=EOMONTH(60,0)", "60"),
             ("=WEEKDAY(60,2)", "3"),
@@ -496,25 +496,27 @@ mod tests {
             ("=YEARFRAC(1,2,5)", "#NUM!"),
             ("=TIMEVALUE(\"25:00\")", "#VALUE!"),
             ("=SECOND(1.5)", "0"),
-        ]
-        .iter()
-        .enumerate()
-        {
+        ];
+        for (i, (f, _)) in cases.iter().enumerate() {
             b.set_cell(i, 0, (*f).into()).unwrap();
-            assert_eq!(&b.display_grid()[i][0], e, "{f}");
+        }
+        let grid = b.display_grid();
+        for (i, (f, e)) in cases.iter().enumerate() {
+            assert_eq!(&grid[i][0], e, "{f}");
         }
         let mut state=b.history.current().clone();state.date_1904=true;b.history.apply(state);
-        for (i, (f, e)) in [
+        let cases = [
             ("=EDATE(0,1)", "31"),
             ("=EOMONTH(0,1)", "59"),
             ("=DAYS(DATE(1904,2,1),0)", "31"),
             ("=WORKDAY(0,1)", "3"),
-        ]
-        .iter()
-        .enumerate()
-        {
+        ];
+        for (i, (f, _)) in cases.iter().enumerate() {
             b.set_cell(i, 1, (*f).into()).unwrap();
-            assert_eq!(&b.display_grid()[i][1], e, "{f}");
+        }
+        let grid = b.display_grid();
+        for (i, (f, e)) in cases.iter().enumerate() {
+            assert_eq!(&grid[i][1], e, "{f}");
         }
     }
 }

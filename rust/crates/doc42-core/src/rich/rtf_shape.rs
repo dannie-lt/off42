@@ -355,7 +355,10 @@ fn parse_into(group: &[u8], before: &[u8], next_id: &mut u64, inner: &mut Inner)
         y_from: from(b"\\shpbypage", b"\\shpbymargin"),
         wrap,
     };
-    let (width, height) = ((right - left).clamp(0, 2_000_000) as u32, (bottom - top).clamp(0, 2_000_000) as u32);
+    let (width, height) = (
+        right.saturating_sub(left).clamp(0, 2_000_000) as u32,
+        bottom.saturating_sub(top).clamp(0, 2_000_000) as u32,
+    );
     let shape_type = number("shapeType").unwrap_or(1);
     if let Some(pib) = prop("pib") {
         let start = pib.windows(5).position(|w| w == b"{\\pic").ok_or_else(|| Error::Unsupported("RTF shape picture".into()))?;

@@ -19,12 +19,15 @@ fn package(bytes: &[u8]) -> Result<Parts, Error> {
         let mut file = zip
             .by_index(i)
             .map_err(|_| Error::Invalid("Invalid package entry"))?;
-        total = total.checked_add(file.size()).ok_or(Error::Limit)?;
+        let remaining = (LIMIT as u64).saturating_sub(total);
+        let mut data = Vec::new();
+        (&mut file)
+            .take(remaining.saturating_add(1))
+            .read_to_end(&mut data)?;
+        total = total.checked_add(data.len() as u64).ok_or(Error::Limit)?;
         if total > LIMIT as u64 {
             return Err(Error::Limit);
         }
-        let mut data = Vec::new();
-        file.read_to_end(&mut data)?;
         if parts.insert(file.name().into(), data).is_some() {
             return Err(Error::Invalid("Duplicate package entry"));
         }

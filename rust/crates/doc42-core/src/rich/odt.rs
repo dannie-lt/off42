@@ -738,15 +738,13 @@ fn read_parts(bytes: &[u8]) -> Result<BTreeMap<String, Vec<u8>>, Error> {
         {
             return Err(bad("invalid ODT package path"));
         }
-        total = total.checked_add(f.size()).ok_or(Error::Limit)?;
-        if total > MAX_BYTES as u64 {
-            return Err(Error::Limit);
-        }
+        let remaining = (MAX_BYTES as u64).saturating_sub(total);
         let mut data = Vec::new();
-        f.take((MAX_BYTES + 1) as u64)
+        f.take(remaining.saturating_add(1))
             .read_to_end(&mut data)
             .map_err(bad)?;
-        if data.len() > MAX_BYTES {
+        total = total.checked_add(data.len() as u64).ok_or(Error::Limit)?;
+        if total > MAX_BYTES as u64 {
             return Err(Error::Limit);
         }
         out.insert(name, data);

@@ -806,7 +806,10 @@ impl ScanDocument {
         let scale = (w / (w * cos.abs() + h * sin.abs())).min(h / (h * cos.abs() + w * sin.abs()));
         let map = |x: f64, y: f64| {
             let (x, y) = ((x - cx) * scale, (y - cy) * scale);
-            (cx + x * cos - y * sin, cy + x * sin + y * cos)
+            (
+                (cx + x * cos - y * sin).clamp(0.0, w),
+                (cy + x * sin + y * cos).clamp(0.0, h),
+            )
         };
         let corners = [map(0.0, 0.0), map(w, 0.0), map(w, h), map(0.0, h)];
         self.perspective(index, corners, p.width, p.height)
@@ -1689,5 +1692,13 @@ mod rescan_tests {
         assert_eq!(doc.pages().len(), MAX_PAGES);
         doc.undo();
         assert_eq!(doc.pages(), before);
+    }
+
+    #[test]
+    fn deskew_handles_extreme_angles_without_rounding_failure() {
+        let mut doc = ScanDocument::new();
+        doc.add_rgba(100, 100, vec![200; 100 * 100 * 4]).unwrap();
+        doc.deskew(0, -45.0).unwrap();
+        doc.deskew(0, 45.0).unwrap();
     }
 }

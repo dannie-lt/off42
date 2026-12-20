@@ -7,12 +7,12 @@
 //! sheets, slides, images) is never registered here and keeps its own colours.
 #![cfg_attr(not(windows), allow(dead_code))]
 
-/// Window background for frames, panels, toolbars and status bars.
-pub(crate) const BACKGROUND: [u8; 3] = [0x1f, 0x20, 0x23];
-/// Background for list and edit fields inside dark chrome.
-pub(crate) const FIELD: [u8; 3] = [43, 43, 43];
+/// Window background for frames, panels, toolbars and status bars (the kit's dark chrome, #262628).
+pub(crate) const BACKGROUND: [u8; 3] = [0x26, 0x26, 0x28];
+/// Background for list and edit fields inside dark chrome (the kit's dark surface, #2C2C2E).
+pub(crate) const FIELD: [u8; 3] = [0x2c, 0x2c, 0x2e];
 /// Text drawn on dark chrome.
-pub(crate) const TEXT: [u8; 3] = [240, 240, 240];
+pub(crate) const TEXT: [u8; 3] = [0xec, 0xec, 0xee];
 
 /// Earliest build with the dark-mode uxtheme ordinals and a DWM dark title bar attribute.
 pub(crate) const FIRST_DARK_BUILD: u32 = 17763;

@@ -179,7 +179,8 @@ fn subset_truetype(font: &[u8], glyphs: &[u16]) -> Result<Vec<u8>, String> {
             .map_err(|_| bad())?;
         let offset = u32_at(font, record + 8)? as usize;
         let len = u32_at(font, record + 12)? as usize;
-        let data = font.get(offset..offset + len).ok_or_else(bad)?;
+        let end = offset.checked_add(len).ok_or_else(bad)?;
+        let data = font.get(offset..end).ok_or_else(bad)?;
         if SUBSET_TABLES.contains(&&tag) {
             tables.insert(tag, data.to_vec());
         }

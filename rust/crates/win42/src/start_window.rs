@@ -88,21 +88,14 @@ fn tr(source: &str) -> String {
     crate::localization::text(source)
 }
 
+/// The start window's left column: the kit's chrome colour.
 fn side_colour() -> Rgb {
-    let p = ui::palette();
-    if crate::theme::is_dark() {
-        ui::mix(p.background, p.strip, 0.55)
-    } else {
-        [0xf1, 0xf3, 0xf6]
-    }
+    ui::palette().background
 }
 
+/// The start window's right pane: the kit's content background.
 fn surface_colour() -> Rgb {
-    if crate::theme::is_dark() {
-        ui::palette().background
-    } else {
-        [255; 3]
-    }
+    ui::content_background(crate::theme::is_dark())
 }
 
 /// Shows the start window and waits for a choice.
@@ -979,29 +972,38 @@ unsafe fn draw_control(control: HWND, dc: HDC, rc: RECT, has_focus: bool, presse
         }
         Look::Segment { title, on } => {
             ui::fill(dc, &rc, surface_colour());
-            let (fill, ink) = if on { (ui::accent_fill(accent, dark), ui::accent_ink(accent, dark)) } else { (if pressed { p.pressed } else { p.strip }, p.text) };
-            ui::paint(dc, rc, fill, 255, |s| s.round_rect(0.0, 0.0, w, h, h / 2.0));
+            // Filter chips: radius 8, outlined; the chosen one on the soft tint.
+            let radius = ui::RADIUS_CHIP * one;
+            let (fill, ink) = if on { (Some(ui::accent_fill(accent, dark)), ui::accent_ink(accent, dark)) } else { (pressed.then_some(p.pressed), p.text) };
+            if let Some(fill) = fill {
+                ui::paint(dc, rc, fill, 255, |s| s.round_rect(0.0, 0.0, w, h, radius));
+            }
+            if !on {
+                ui::paint(dc, rc, p.divider, 255, |s| s.round_outline(0.5 * one, 0.5 * one, w - one, h - one, radius, one));
+            }
             ui::text(dc, rc, &title, ink, ui::font(px(13), if on { 600 } else { 400 }), DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
-            focus_ring(h / 2.0 - one, if on { ink } else { accent });
+            focus_ring(radius - one, if on { ink } else { accent });
         }
         Look::Dropdown(text) => {
             ui::fill(dc, &rc, surface_colour());
-            ui::paint(dc, rc, if pressed { p.pressed } else { p.strip }, 255, |s| s.round_rect(0.0, 0.0, w, h, h / 2.0));
+            let radius = ui::RADIUS_CHIP * one;
+            ui::paint(dc, rc, if pressed { p.pressed } else { p.strip }, 255, |s| s.round_rect(0.0, 0.0, w, h, radius));
             ui::text(dc, rc, &text, p.text, ui::font(px(13), 400), DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
-            focus_ring(h / 2.0 - one, accent);
+            focus_ring(radius - one, accent);
         }
         Look::Card { card, blank } => {
             let behind = surface_colour();
             ui::fill(dc, &rc, behind);
             let fill = if dark { p.strip } else { [255; 3] };
-            let border = if focus || pressed { accent } else if dark { p.separator } else { [0xda, 0xdc, 0xe0] };
-            ui::paint(dc, rc, border, 255, |s| s.round_rect(0.0, 0.0, w, h, 8.0 * one));
+            // Cards: radius 12 with a 1 px line; the preview well on the field colour, radius 8.
+            let border = if focus || pressed { accent } else { p.separator };
+            ui::paint(dc, rc, border, 255, |s| s.round_rect(0.0, 0.0, w, h, 12.0 * one));
             let inner = if focus { 2.0 * one } else { one };
-            ui::paint(dc, rc, fill, 255, |s| s.round_rect(inner, inner, w - 2.0 * inner, h - 2.0 * inner, 8.0 * one - inner));
+            ui::paint(dc, rc, fill, 255, |s| s.round_rect(inner, inner, w - 2.0 * inner, h - 2.0 * inner, 12.0 * one - inner));
             let well = RECT { left: rc.left + px(8), top: rc.top + px(8), right: rc.right - px(8), bottom: rc.top + px(128) };
-            let well_colour = if dark { p.background } else { [0xee, 0xf0, 0xf3] };
+            let well_colour = if dark { p.background } else { [0xee, 0xf1, 0xf5] };
             let (ww, wh) = (f64::from(well.right - well.left), f64::from(well.bottom - well.top));
-            ui::paint(dc, well, well_colour, 255, |s| s.round_rect(0.0, 0.0, ww, wh, 6.0 * one));
+            ui::paint(dc, well, well_colour, 255, |s| s.round_rect(0.0, 0.0, ww, wh, ui::RADIUS_CHIP * one));
             if blank {
                 let page = RECT { left: (well.left + well.right) / 2 - px(32), top: (well.top + well.bottom) / 2 - px(42), right: (well.left + well.right) / 2 + px(32), bottom: (well.top + well.bottom) / 2 + px(42) };
                 ui::fill(dc, &page, ui::DESK_EDGE);
@@ -1033,7 +1035,7 @@ unsafe fn draw_control(control: HWND, dc: HDC, rc: RECT, has_focus: bool, presse
         Look::Recent(row) => {
             ui::fill(dc, &rc, surface_colour());
             if focus || pressed {
-                ui::paint(dc, rc, if pressed { p.pressed } else { p.strip }, 255, |s| s.round_rect(0.0, 0.0, w, h, 6.0 * one));
+                ui::paint(dc, rc, if pressed { p.pressed } else { p.strip }, 255, |s| s.round_rect(0.0, 0.0, w, h, ui::RADIUS_CHIP * one));
             }
             let mark = RECT { left: rc.left + px(10), top: rc.top + (rc.bottom - rc.top - px(30)) / 2, right: rc.left + px(10) + px(26), bottom: rc.top + (rc.bottom - rc.top - px(30)) / 2 + px(30) };
             draw_app_mark(dc, mark, if row.exists() { accent } else { p.divider }, app);

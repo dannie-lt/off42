@@ -677,7 +677,7 @@ mod tests {
         for (i, v) in ["-100", "0", "121"].iter().enumerate() {
             b.set_cell(i, 0, (*v).into()).unwrap();
         }
-        for (i, (f, expected)) in [
+        let cases = [
             ("=IRR(A1:A3)", 0.1),
             ("=IRR(A1:A3,-0.8)", 0.1),
             ("=PMT(1e-14,10,100)", -10.00000000000055),
@@ -687,14 +687,15 @@ mod tests {
             ("=FV(0,10,-10,100)", 0.0),
             ("=IPMT(0,2,10,100)", 0.0),
             ("=IPMT(.1,1,10,100,0,1)", 0.0),
-        ]
-        .iter()
-        .enumerate()
-        {
+        ];
+        for (i, (f, _)) in cases.iter().enumerate() {
             b.set_cell(i, 1, (*f).into()).unwrap();
-            close(&b.display_grid()[i][1], *expected);
         }
-        for (i, (f, e)) in [
+        let grid = b.display_grid();
+        for (i, (_, expected)) in cases.iter().enumerate() {
+            close(&grid[i][1], *expected);
+        }
+        let cases = [
             ("=IRR(A2:A3)", "#NUM!"),
             ("=XNPV(.1,A1:A3,A1:A2)", "#NUM!"),
             ("=IPMT(.1,0,10,100)", "#NUM!"),
@@ -704,12 +705,13 @@ mod tests {
             ("=DB(100,10,10,2,13)", "#NUM!"),
             ("=PMT(0,0,100)", "#DIV/0!"),
             ("=PV(.1,10,1,0,2)", "#NUM!"),
-        ]
-        .iter()
-        .enumerate()
-        {
+        ];
+        for (i, (f, _)) in cases.iter().enumerate() {
             b.set_cell(i, 2, (*f).into()).unwrap();
-            assert_eq!(b.display_grid()[i][2], *e, "{f}");
+        }
+        let grid = b.display_grid();
+        for (i, (f, e)) in cases.iter().enumerate() {
+            assert_eq!(grid[i][2], *e, "{f}");
         }
         let args = [Arg::Range(
             vec![Value::Number(-100.0), Value::Number(110.0)],

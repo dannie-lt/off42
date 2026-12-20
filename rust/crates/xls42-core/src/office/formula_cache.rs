@@ -59,8 +59,15 @@ pub(super) fn patch_results(
             if entry.size() > LIMIT as u64 {
                 return Err(Error::Limit);
             }
-            let mut source = String::new();
-            entry.read_to_string(&mut source)?;
+            let mut raw = Vec::new();
+            (&mut entry)
+                .take(LIMIT as u64 + 1)
+                .read_to_end(&mut raw)?;
+            if raw.len() > LIMIT {
+                return Err(Error::Limit);
+            }
+            let source =
+                String::from_utf8(raw).map_err(|_| Error::Invalid("Invalid worksheet UTF-8"))?;
             let output = external::xlsx(&source, values, false)?;
             writer
                 .start_file(

@@ -528,7 +528,7 @@ mod tests {
         let mut b = Workbook::new(30, 8).unwrap();
         b.set_cell(0, 0, "1".into()).unwrap();
         b.set_cell(1, 0, "2".into()).unwrap();
-        for (i, (f, e)) in [
+        let cases = [
             ("=IFS(TRUE,7,1/0,8)", "7"),
             ("=SWITCH(1,1,7,1/0,8)", "7"),
             ("=CHOOSE(2,1/0,7)", "7"),
@@ -552,12 +552,13 @@ mod tests {
             ("=ROWS(A1:B3)", "3"),
             ("=SWITCH(\"ПЛАТА\",\"плата\",7,0)", "7"),
             ("=FORMULATEXT(A1)", "#N/A"),
-        ]
-        .iter()
-        .enumerate()
-        {
+        ];
+        for (i, (f, _)) in cases.iter().enumerate() {
             b.set_cell(i, 2, (*f).into()).unwrap();
-            assert_eq!(&b.display_grid()[i][2], e, "{f}");
+        }
+        let grid = b.display_grid();
+        for (i, (f, e)) in cases.iter().enumerate() {
+            assert_eq!(&grid[i][2], e, "{f}");
         }
         for (f, e) in [
             ("=ROW()*100+COLUMN()", "504"),
@@ -627,18 +628,19 @@ mod external_error_tests {
         let mut b = Workbook::from_office_bytes(&bytes, "xlsx").unwrap();
         assert!(matches!(b.content(0, 0), Some(CellContent::Error(_))));
         assert!(matches!(b.content(1, 0), Some(CellContent::Text(_))));
-        for (i, (f, e)) in [
+        let cases = [
             ("=IFNA(A1,7)", "7"),
             ("=ERROR.TYPE(A1)", "7"),
             ("=TYPE(A1)", "16"),
             ("=ISERROR(A1)", "TRUE"),
             ("=ISERROR(A2)", "FALSE"),
-        ]
-        .iter()
-        .enumerate()
-        {
+        ];
+        for (i, (f, _)) in cases.iter().enumerate() {
             b.set_cell(i, 1, (*f).into()).unwrap();
-            assert_eq!(&b.display_grid()[i][1], e, "{f}");
+        }
+        let grid = b.display_grid();
+        for (i, (f, e)) in cases.iter().enumerate() {
+            assert_eq!(&grid[i][1], e, "{f}");
         }
         assert_eq!(bytes, original);
     }
