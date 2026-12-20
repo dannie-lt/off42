@@ -88,12 +88,32 @@ Review the final binary, including bundled libraries, when answering the questio
 The optional assistant runs in all seven web editors, including LBL42. The website privacy policy describes its consent flow, data sent to OpenRouter and daily usage accounting. The native store builds run locally.
 
 - Privacy Policy URL: `https://off42.cc/en/privacy/` (localized at `/<lang>/privacy/`). Support URL: `https://off42.cc/en/support/`.
-- App Privacy ("nutrition label"): **Data Not Collected**. The only network features are PDF42's timestamps from the
+- App Privacy ("nutrition label") of the Mac editors: **Data Not Collected**. The only network features are PDF42's timestamps from the
   chosen TSA (DigiCert by default), revocation data from the addresses in certificates, and CSC remote signing, which
   sends only a hash to the user's provider; nothing reaches the developer.
 - Mac PDF42 enables trusted timestamps in the initial signing dialog. Its default timestamp server is DigiCert. Timestamp requests send a digest, and revocation requests contact the addresses in the certificate. Remote signing uses the provider chosen by the user. Depending on the provider, the CSC client sends hashes, a signing credential identifier, authentication tokens and a PIN or one-time code. The complete PDF stays on the device during these requests. Before filing the App Privacy answer, establish whether the publisher or its integrated partners retain any data beyond the time required to service the request. [Apple’s App Privacy definitions](https://developer.apple.com/app-store/app-privacy-details/)
 - SCN42 connects to a scanner selected by the user, including a device on their local network. Camera capture, OCR and PDF generation run on-device. The DOC42 font-pack panel refers to the website. This edition lacks the outgoing-network entitlement for that download, and the pack is pending publication.
-- Privacy manifests: no tracking, no collected data; required-reason APIs found in the code —
+- iOS/iPadOS (2026-12-20): the seven editors and NOT42 are built without the mail, calls and calendar code and make
+  no network connections — **Data Not Collected**. EML42 (the user's own IMAP/SMTP servers) and CAL42 (subscriptions
+  the user adds) connect only to servers the user chooses — **Data Not Collected**. COM42 and the combined OFF42 send
+  the Dannie ID, display name, chat messages and files/voice messages sent in chats to the publisher's relay
+  (`com.off42.cc`) and sign in through `login.dannie.cc` — **Data Linked to You, App Functionality, no tracking**.
+  COM42 and OFF42 also declare Email Address and Phone Number (the Dannie ID account contacts from sign-in; owner's
+  decision 2026-12-20, the same answer for Google Play Data safety); the relay itself stores neither (account `sub`,
+  DN number and display name only; messages until all recipients have them, at most 30 days). Per-app answers and categories:
+  [ios/README.md](ios/README.md#app-privacy-nutrition-label); manifests in `ios/PrivacyInfo/`, checked by
+  `ios/scripts/check-app-bundle.sh`.
+- Privacy policy (off42-site `locales/<lang>.json` → `privacy`, effective 2026-12-20, 20 languages) covers the
+  editors, EML42, CAL42, NOT42, contacts, COM42 with Dannie ID and the relay (data, retention, Cloudflare TURN and STUN),
+  processors, GDPR legal bases, data-subject rights through "Account & contacts" on login.dannie.cc, and the COM42 age
+  limit. It goes live with the next off42-site deployment.
+- Age ratings (2026-12-20): editors, NOT42, CAL42 and EML42 **4+** on the App Store; COM42 and the combined OFF42
+  **13+** (override above the calculated 4+). Google Play (IARC): see
+  [mobile store materials](mobile/README.md#content-rating-and-data-safety-for-mail-calls-calendar-and-notes).
+  COM42 has Report… (email to info@dnn.cc), Block on the device, host removal from a call and terms of use before
+  chatting; the reworked relay (2026-12-20, not yet deployed) adds authenticated senders and host removal/ban from a
+  room — details in [ios/README.md](ios/README.md#age-rating).
+- Mac privacy manifests: no tracking, no collected data; required-reason APIs found in the code —
   UserDefaults `CA92.1` (own) and `1C8F.1` (App Group suite), file timestamps `C617.1` (stamp library in the App
   Group), `3B52.1` (documents the user opened), `DDA9.1` (dates shown in IMG42's Info panel and PDF42's lists),
   system boot time `35F9.1` (IMG42: `systemUptime` paces Live Text). No disk-space or keyboard APIs.

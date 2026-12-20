@@ -99,6 +99,18 @@ final class ComAppState: ObservableObject {
     @Published var replyingTo: ComChatMessage?
     @Published var toast: String?
 
+    // Blocking and reporting (ComSafety.swift)
+    @Published var blockedPeople: [ComBlockedPerson] = []
+    @Published var pendingBlock: ComPersonRef?
+    @Published var reportTarget: ComReportTarget?
+    @Published var revealedMessageIds: Set<String> = []
+    private var declinedCallIds: Set<String> = []
+
+    // Terms of use (ComTerms.swift): asked once per version before the first message, file, reaction, room or call.
+    let terms = ComTermsGate(root: ComStore.shared.dataRoot)
+    @Published var showTerms = false
+    @Published var termsAcceptance: ComTermsAcceptance?
+
     let webView = ComCallWebController()
     private var timers: [Timer] = []
     private var outgoingRingTimer: Timer?
@@ -111,6 +123,10 @@ final class ComAppState: ObservableObject {
 
     init() {
         ComDemo.seedIfRequested()
+        // UI tests of other features start with the terms accepted (sample data only; the gate has its own test).
+        if ComEnvironment.isSample && ComEnvironment.env["COM42_TERMS"] == "accepted" && !terms.isAccepted { terms.accept() }
+        termsAcceptance = terms.acceptance
+        terms.onAsk = { [weak self] in self?.presentTerms() }
         // The user id comes only from the Dannie ID sign-in (login.dannie.cc); without it the app works by link.
         if !ComEnvironment.isOffline {
             let account = ComAccount.shared
@@ -118,14 +134,66 @@ final class ComAppState: ObservableObject {
             if store.config.myUserId != uid { store.config.myUserId = uid; store.save() }
             account.syncIdentityToRelay()
         }
+        blockedPeople = ComBlockList.shared.people
+        ComBlockList.shared.onChange = { [weak self] in
+            guard let self else { return }
+            self.blockedPeople = ComBlockList.shared.people
+            self.refreshPresence()
+            self.webView.screenBlocked()
+        }
         syncFromStore()
         ComStore.shared.onChange = { [weak self] in self?.syncFromStore() }
         startBackgroundSync()
     }
 
     func syncFromStore() {
+        // One blocked list per Dannie ID account ("local" when signed out).
+        ComBlockList.shared.use(account: store.config.myUserId)
         rooms = store.rooms
         messages = store.messages
+    }
+
+    // MARK: Blocking and reporting
+
+    /// Account ids this device knows as COM42 people (contacts, direct chats).
+    var knownAccounts: Set<String> {
+        Set(ComContactStore.shared.contacts.compactMap(\.registeredUserId) + store.rooms.compactMap(\.peerUserId))
+    }
+
+    func sender(of msg: ComChatMessage, in room: ComRoom) -> ComPersonRef? {
+        ComPeople.sender(of: msg, in: room, myUserId: store.config.myUserId, myName: displayName, knownAccounts: knownAccounts)
+    }
+
+    func isFromBlocked(_ msg: ComChatMessage, in room: ComRoom) -> Bool {
+        !blockedPeople.isEmpty && ComBlockList.shared.isBlocked(sender(of: msg, in: room))
+    }
+
+    func block(_ ref: ComPersonRef, toast: Bool = true) {
+        ComBlockList.shared.block(ref)
+        if let ring = incomingCall, ComBlockList.shared.isBlocked(id: ring.fromUserId) { declineIncomingCall() }
+        store.refreshPreviews()
+        syncFromStore()
+        if toast { showToast(tr("com_blocked_toast", ref.name)) }
+    }
+
+    func unblock(_ person: ComBlockedPerson) {
+        ComBlockList.shared.unblock(person)
+        store.refreshPreviews()
+        syncFromStore()
+        showToast(tr("com_unblocked_toast", person.name.isEmpty ? person.id : person.name))
+    }
+
+    /// Blocked people cannot be written to, called or added to a room from this device.
+    private func refuseIfBlocked(_ userId: String?, name: String) -> Bool {
+        guard ComBlockList.shared.isBlocked(id: userId) else { return false }
+        showToast(tr("com_blocked_cannot_contact", name))
+        return true
+    }
+
+    /// The host removes someone from the call (the call page's moderation; the relay checks the host role).
+    func removeFromCall(_ peer: ComCallPeer) {
+        webView.moderate(peer.id, action: "kick")
+        showToast(tr("com_removed_toast", peer.name))
     }
 
     var selectedRoom: ComRoom? { rooms.first { $0.id == selectedRoomId } }
@@ -155,18 +223,21 @@ final class ComAppState: ObservableObject {
     func refreshPresence() {
         var ids = store.rooms.compactMap(\.peerUserId)
         ids += ComContactStore.shared.contacts.compactMap(\.registeredUserId)
+        // Blocked people's presence is neither asked for nor shown.
+        ids.removeAll { ComBlockList.shared.isBlocked(id: $0) }
         ComRelayClient.shared.fetchPresence(userIds: ids) { [weak self] map in
-            self?.onlineUserIds = Set(map.filter { $0.value }.keys)
+            self?.onlineUserIds = ComPeople.visiblePresence(map, blocked: ComBlockList.shared)
         }
     }
 
     func isPeerOnline(_ userId: String?) -> Bool {
-        guard let uid = userId, !uid.isEmpty else { return false }
+        guard let uid = userId, !uid.isEmpty, !ComBlockList.shared.isBlocked(id: uid) else { return false }
         return onlineUserIds.contains(uid)
     }
 
     func isPeerOnline(for room: ComRoom) -> Bool {
         if room.kind == .saved { return true }
+        if room.kind == .direct && ComBlockList.shared.isBlocked(id: room.peerUserId) { return false }
         if (activeCounts[room.slug] ?? 0) > 0 { return true }
         if isPeerOnline(room.peerUserId) { return true }
         if let uid = room.peerUserId, let c = ComContactStore.shared.contacts.first(where: { $0.registeredUserId == uid }) {
@@ -181,8 +252,15 @@ final class ComAppState: ObservableObject {
         guard isSignedIn else { return }
         presenceTick += 1
         if presenceTick % 5 == 0 { refreshPresence() }
-        ComRelayClient.shared.pollCallEvents(inCallRoom: callRoom?.slug) { [weak self] events in
+        ComRelayClient.shared.pollCallEvents(inCallRoom: callRoom?.slug) { [weak self] allEvents in
             guard let self else { return }
+            // Blocked people's invites are declined at once, without a ring or banner.
+            let screened = ComCallScreening.split(allEvents, blocked: ComBlockList.shared)
+            for d in screened.decline where !self.declinedCallIds.contains(d.callId) {
+                self.declinedCallIds.insert(d.callId)
+                ComRelayClient.shared.respondToCall(callId: d.callId, toUserId: d.fromUserId, roomSlug: d.roomSlug, action: "decline")
+            }
+            let events = screened.keep
             var ring: ComIncomingCall?
             for ev in events {
                 let type = (ev["type"] as? String) ?? "", cid = (ev["id"] as? String) ?? "", slug = (ev["roomSlug"] as? String) ?? ""
@@ -215,6 +293,8 @@ final class ComAppState: ObservableObject {
     // MARK: Calls
 
     func startCall(in room: ComRoom, audioOnly: Bool) {
+        if room.kind == .direct, refuseIfBlocked(room.peerUserId, name: room.title) { return }
+        guard termsAccepted(orRetry: { [weak self] in self?.startCall(in: room, audioOnly: audioOnly) }) else { return }
         syncFromStore()
         selectedRoomId = room.id
         callAudioOnly = audioOnly
@@ -257,6 +337,10 @@ final class ComAppState: ObservableObject {
 
     func acceptIncomingCall(withVideo: Bool) {
         guard let c = incomingCall else { return }
+        guard termsAccepted(orRetry: { [weak self] in
+            guard let self, self.incomingCall?.id == c.id else { return }
+            self.acceptIncomingCall(withVideo: withVideo)
+        }) else { return }
         incomingCall = nil
         ComRelayClient.shared.respondToCall(callId: c.id, toUserId: c.fromUserId, roomSlug: c.roomSlug, action: "accept")
         let room = store.ensureRoom(slug: c.roomSlug, title: c.fromName, kind: .direct, asHost: false)
@@ -266,6 +350,11 @@ final class ComAppState: ObservableObject {
 
     func declineIncomingCall(quickText: String? = nil) {
         guard let c = incomingCall else { return }
+        // A quick reply is a message: it needs the terms (a plain decline does not).
+        if let qt = quickText, !qt.isEmpty, !termsAccepted(orRetry: { [weak self] in
+            guard let self, self.incomingCall?.id == c.id else { return }
+            self.declineIncomingCall(quickText: qt)
+        }) { return }
         incomingCall = nil
         ComRelayClient.shared.respondToCall(callId: c.id, toUserId: c.fromUserId, roomSlug: c.roomSlug, action: "decline", quickText: quickText)
         if let qt = quickText, !qt.isEmpty {
@@ -328,6 +417,7 @@ final class ComAppState: ObservableObject {
     }
 
     func openChat(with contact: ComContact, startCall start: Bool = false, audioOnly: Bool = false) {
+        if refuseIfBlocked(contact.registeredUserId, name: contact.name) { return }
         let r = store.openDirectChat(with: contact)
         syncFromStore()
         tab = .chats
@@ -350,9 +440,26 @@ final class ComAppState: ObservableObject {
         startCall(in: room, audioOnly: url.absoluteString.contains("audioOnly=1"))
     }
 
+    /// Runs `action` now when the terms are accepted, else after "I Agree" (nothing on Cancel).
+    func withTerms(_ action: @escaping () -> Void) {
+        if termsAccepted(orRetry: action) { action() }
+    }
+
+    /// "New Call by Link" / "Meeting by Link": a new room, its call and the link copied.
+    func startQuickMeeting(audioOnly: Bool = false) {
+        withTerms { [weak self] in
+            guard let self else { return }
+            let r = self.store.createQuickMeeting()
+            self.syncFromStore()
+            self.startCall(in: r, audioOnly: audioOnly)
+            self.copyInvite(for: r)
+        }
+    }
+
     func sendText(_ text: String, in room: ComRoom) {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty else { return }
+        guard room.kind == .saved || termsAccepted(orRetry: { [weak self] in self?.sendText(t, in: room) }) else { return }
         let rep = replyingTo
         replyingTo = nil
         let msg = store.addMessage(roomSlug: room.slug, sender: displayName, body: t, replyToId: rep?.id,
@@ -363,6 +470,7 @@ final class ComAppState: ObservableObject {
     }
 
     func sendMeetingInvite(in room: ComRoom) {
+        guard termsAccepted(orRetry: { [weak self] in self?.sendMeetingInvite(in: room) }) else { return }
         let meet = store.createQuickMeeting()
         let link = store.inviteLink(for: meet)
         UIPasteboard.general.string = link
@@ -380,6 +488,7 @@ final class ComAppState: ObservableObject {
     }
 
     func react(_ emoji: String, to msg: ComChatMessage, in room: ComRoom) {
+        guard room.kind == .saved || termsAccepted(orRetry: { [weak self] in self?.react(emoji, to: msg, in: room) }) else { return }
         // Shown at once; the relay's next poll brings everyone's reactions.
         if let i = store.messages.firstIndex(where: { $0.id == msg.id }) {
             var r = store.messages[i].reactions ?? [:]
@@ -393,7 +502,7 @@ final class ComAppState: ObservableObject {
         ComRelayClient.shared.react(room: room, messageId: msg.id, emoji: emoji)
     }
 
-    enum FileSendResult: Equatable { case sent, tooLarge, needsRelayConsent }
+    enum FileSendResult: Equatable { case sent, tooLarge, needsRelayConsent, waitingForTerms }
 
     /// Sends a picked file or a voice message with the Mac's rules: 8 MB relay limit, and consent before storing a
     /// file on the server for an offline recipient (unless "Always relay" was chosen).
@@ -405,6 +514,9 @@ final class ComAppState: ObservableObject {
                              fileSize: saved?.size, localFilePath: saved?.localPath, deliveryStatus: .read)
             syncFromStore()
             return .sent
+        }
+        guard termsAccepted(orRetry: { [weak self] in _ = self?.sendFile(url, to: room, forceRelay: forceRelay) }) else {
+            return .waitingForTerms
         }
         let scoped = url.startAccessingSecurityScopedResource()
         let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0

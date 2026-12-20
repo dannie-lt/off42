@@ -195,12 +195,11 @@ enum ComInterchangeSelfTest {
         check("schedule call: event has the join link as URL and in notes, 45 min, 10-minute alert",
               ev.url?.absoluteString == d.link && (ev.notes ?? "").contains(d.link)
               && ev.endDate.timeIntervalSince(ev.startDate) == 2700 && ev.alarms?.first?.relativeOffset == -600)
-        let mixed = [
-            OFF42Contact(id: "a", name: "A", email: "", phone: "+37060000001", company: "", com42Slug: "", favorite: false, source: "macos"),
-            OFF42Contact(id: "b", name: "B", email: "", phone: "+37060000002", company: "", com42Slug: "", favorite: false, source: "local"),
-            OFF42Contact(id: "c", name: "C", email: "", phone: "+37060000003", company: "", com42Slug: "", favorite: false, source: "com42"),
-        ]
-        check("privacy: imported address-book contacts are never sent to the relay",
-              ComRelayClient.relayMatchable(mixed).map(\.id) == ["c"])
+        check("privacy: the relay is asked only for an exact Dannie ID — never a phone number, email or name",
+              ComRelayClient.lookupQuery("DN-1234567890") == "DN-1234567890"
+              && ComRelayClient.lookupQuery(" dn 1234567890 ") == "DN-1234567890"
+              && ComRelayClient.lookupQuery("+37060000001") == nil && ComRelayClient.lookupQuery("37060000001") == nil
+              && ComRelayClient.lookupQuery("ona@example.com") == nil && ComRelayClient.lookupQuery("Ona") == nil
+              && ComRelayClient.lookupQuery("DN-12345678901") == nil && ComRelayClient.lookupQuery("0612345678") == nil)
     }
 }

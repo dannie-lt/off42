@@ -42,10 +42,14 @@ final class ComTests: XCTestCase {
         XCTAssertEqual(items["name"], "Anna K")
         XCTAssertEqual(items["audioOnly"], "1")
         XCTAssertEqual(items["callingName"], "Irina")
-        XCTAssertEqual(items["hostToken"], room.hostToken)
-        // A guest's room (joined by link) carries no host secret.
+        // The host key travels only in the fragment (never sent to a server), not in the query.
+        XCTAssertNil(items["hostToken"])
+        XCTAssertEqual(url.fragment, "hk=\(try XCTUnwrap(room.hostToken))")
+        let withToken = try XCTUnwrap(store.embedCallURL(for: room, roomToken: "rt1.abc.def"))
+        XCTAssertEqual(withToken.fragment, "hk=\(try XCTUnwrap(room.hostToken))&rt=rt1.abc.def")
+        // A guest's room (joined by link) carries no host key.
         let guest = store.ensureRoom(slug: "other", asHost: false)
-        XCTAssertNil(store.embedCallURL(for: guest).flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "hostToken" } })
+        XCTAssertNil(try XCTUnwrap(store.embedCallURL(for: guest)).fragment)
         XCTAssertTrue(store.createQuickMeeting().slug.hasPrefix("call-"))
     }
 
@@ -188,6 +192,8 @@ final class ComTests: XCTestCase {
         XCTAssertEqual(ComCallScreen.duration(75), "01:15")
         XCTAssertEqual(ComCallScreen.duration(3725), "1:02:05")
         XCTAssertEqual(ComCallWebController.quoted("a'b\"c</script>"), "\"a'b\\\"c<\\/script>\"")
+        // Signed in, the page receives the account token as a global (never in the URL).
+        XCTAssertEqual(ComCallWebController.bearerScript("h.p.s"), "window.COM42_BEARER=\"h.p.s\";")
         // The page's own controls are hidden, the native ones replace them.
         XCTAssertTrue(ComCallWebController.pageStyle.contains("#hudDock"))
         XCTAssertTrue(ComCallWebController.snapshotScript.contains("latestPeers"))
@@ -204,8 +210,9 @@ final class ComTests: XCTestCase {
         wait(for: [done], timeout: 2)
     }
 
-    /// Dannie ID: the ID token gives sub, dncc_id and the name; the relay is told only userId, dnccId and the name
-    /// (never email or phone). Address books are never sent to the relay (there is no lookup or matching call).
+    /// Dannie ID: the ID token gives sub, dncc_id and the name; the relay reads sub, dncc_id and the name from the
+    /// verified access token and is offered only a display name (never email or phone). Address books are never sent
+    /// to the relay (there is no matching call).
     func testDannieIDGivesOnlyTheIdentityToTheRelay() {
         func part(_ obj: [String: Any]) -> String {
             ComAccount.base64URL(try! JSONSerialization.data(withJSONObject: obj))
@@ -217,7 +224,13 @@ final class ComTests: XCTestCase {
         XCTAssertEqual(read?["sub"] as? String, "4f1c-uuid")
         XCTAssertEqual(read?["dncc_id"] as? String, "DN-1234567890")
         let identity = ComAccount.relayIdentity(.init(userId: "4f1c-uuid", dnccId: "DN-1234567890", displayName: "Ona Petraitė"))
-        XCTAssertEqual(Set(identity.keys), ["userId", "dnccId", "displayName"])
+        XCTAssertEqual(identity, ["displayName": "Ona Petraitė"])
+        // Tokens are renewed a minute before `exp`.
+        let soon = part(["alg": "none"]) + "." + part(["sub": "x", "exp": Date().timeIntervalSince1970 + 30]) + ".sig"
+        let later = part(["alg": "none"]) + "." + part(["sub": "x", "exp": Date().timeIntervalSince1970 + 240]) + ".sig"
+        XCTAssertLessThan(ComAccount.secondsLeft(soon), 60)
+        XCTAssertGreaterThan(ComAccount.secondsLeft(later), 200)
+        XCTAssertEqual(ComAccount.secondsLeft("garbage"), 0)
         XCTAssertFalse(ComAccount.shared.isSignedIn, "unit tests never sign in")
     }
 

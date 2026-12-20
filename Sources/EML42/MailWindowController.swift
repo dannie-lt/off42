@@ -300,6 +300,32 @@ final class MailAppState: ObservableObject {
 
 // MARK: - Safe HTML Reader (no reload flicker; links open in the browser)
 
+/// Remote content in HTML mail (the iPhone and iPad EmlHTML rules): blocked by a Content-Security-Policy unless the
+/// user loads it for that message, so tracking pixels and remote style sheets make no request when a message opens.
+enum MailHTML {
+    /// Whether a message's HTML asks for anything from the network (images, styles, frames, fonts).
+    static func hasRemoteContent(_ html: String) -> Bool {
+        // Links (<a href>) are not loads; sources, backgrounds, style sheets and CSS url() are.
+        html.range(of: "(src|background|srcset)\\s*=\\s*[\"']?\\s*(https?:)?//|<link[^>]*href\\s*=\\s*[\"']?\\s*(https?:)?//|url\\(\\s*[\"']?\\s*(https?:)?//",
+                   options: [.regularExpression, .caseInsensitive]) != nil
+    }
+
+    /// The page's Content-Security-Policy: without `allowRemote` every network load is refused (data: images still show).
+    static func policy(allowRemote: Bool) -> String {
+        let csp = allowRemote
+            ? "default-src 'none'; img-src * data: cid:; style-src 'unsafe-inline' *; font-src * data:; media-src *"
+            : "default-src 'none'; img-src data: cid:; style-src 'unsafe-inline'; font-src data:"
+        return "<meta http-equiv='Content-Security-Policy' content=\"\(csp)\">"
+    }
+
+    /// Removes scripts, inline event handlers and the message's own meta refresh/CSP (scripts are also disabled).
+    static func stripActive(_ html: String) -> String {
+        html.replacingOccurrences(of: "<script[\\s\\S]*?</script\\s*>", with: "", options: [.regularExpression, .caseInsensitive])
+            .replacingOccurrences(of: "\\son[a-z]+\\s*=\\s*(\"[^\"]*\"|'[^']*'|[^\\s>]+)", with: "", options: [.regularExpression, .caseInsensitive])
+            .replacingOccurrences(of: "<meta[^>]*http-equiv[^>]*>", with: "", options: [.regularExpression, .caseInsensitive])
+    }
+}
+
 /// The web view is as tall as the message, so attachments follow the text directly. Wheel events go to the
 /// surrounding scroll view (the whole message scrolls as one sheet).
 private final class MailWebView: WKWebView {
@@ -523,6 +549,8 @@ struct MailReadingPane: View {
     @ObservedObject var state = MailAppState.shared
     @Environment(\.colorScheme) private var scheme
     @State private var htmlHeight: CGFloat = 40
+    /// Remote images, style sheets and fonts load only when asked, per message (as on iPhone and iPad).
+    @State private var allowRemote = false
     private let accent = mailAccent
 
     var body: some View {
@@ -634,9 +662,28 @@ struct MailReadingPane: View {
     @ViewBuilder
     private var messageBody: some View {
         if let h = msg.htmlBody, !h.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            MailHTMLView(html: wrappedHTML(h), height: $htmlHeight)
-                .frame(height: htmlHeight)
-                .frame(maxWidth: .infinity)
+            VStack(alignment: .leading, spacing: 12) {
+                if !allowRemote && MailHTML.hasRemoteContent(h) {
+                    HStack(spacing: 8) {
+                        MailIcon(name: "eyeOff", side: 14).foregroundStyle(.secondary)
+                        Text(L("Remote content is hidden to protect your privacy."))
+                            .font(.system(size: 12))
+                            .foregroundStyle(.secondary)
+                        Spacer(minLength: 8)
+                        Button(L("Load Remote Content")) { allowRemote = true }
+                            .controlSize(.small)
+                            .accessibilityIdentifier("eml-load-remote")
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 7)
+                    .background(Color.secondary.opacity(0.10), in: RoundedRectangle(cornerRadius: Stage42.buttonRadius, style: .continuous))
+                    .accessibilityElement(children: .contain)
+                    .accessibilityIdentifier("eml-remote-banner")
+                }
+                MailHTMLView(html: wrappedHTML(h), height: $htmlHeight)
+                    .frame(height: htmlHeight)
+                    .frame(maxWidth: .infinity)
+            }
         } else {
             Text(msg.textBody)
                 .font(.system(size: 14))
@@ -697,7 +744,7 @@ struct MailReadingPane: View {
     }
 
     private func wrappedHTML(_ body: String) -> String {
-        "<!doctype html><html><head><meta charset='utf-8'><style>:root{color-scheme:light dark;}html,body{margin:0;padding:0;}body{font-family:-apple-system,BlinkMacSystemFont,sans-serif;font-size:14px;line-height:1.6;color:#1d1d1f;background:transparent;overflow:hidden;}#eml42-body{display:flow-root;}img{max-width:100%;height:auto;border-radius:6px;}blockquote{border-left:3px solid #cbd5e1;margin:8px 0;padding-left:12px;color:#64748b;}@media(prefers-color-scheme:dark){body{color:#f5f5f7;}a{color:#60a5fa;}blockquote{border-left-color:#475569;color:#94a3b8;}}</style></head><body><div id='eml42-body'>\(body)</div></body></html>"
+        "<!doctype html><html><head><meta charset='utf-8'>\(MailHTML.policy(allowRemote: allowRemote))<style>:root{color-scheme:light dark;}html,body{margin:0;padding:0;}body{font-family:-apple-system,BlinkMacSystemFont,sans-serif;font-size:14px;line-height:1.6;color:#1d1d1f;background:transparent;overflow:hidden;}#eml42-body{display:flow-root;}img{max-width:100%;height:auto;border-radius:6px;}blockquote{border-left:3px solid #cbd5e1;margin:8px 0;padding-left:12px;color:#64748b;}@media(prefers-color-scheme:dark){body{color:#f5f5f7;}a{color:#60a5fa;}blockquote{border-left-color:#475569;color:#94a3b8;}}</style></head><body><div id='eml42-body'>\(MailHTML.stripActive(body))</div></body></html>"
     }
 
     private func openAttachment(_ att: MailAttachment) {

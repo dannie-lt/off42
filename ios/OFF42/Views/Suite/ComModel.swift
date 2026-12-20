@@ -195,19 +195,14 @@ final class ComStore {
         return room
     }
 
-    /// Registers the room and its host secret on the relay (POST /api/room/<slug>/create), as the Mac does.
+    /// Registers the room on the relay (POST /api/room/<slug>/create), as the Mac does. The first caller becomes its
+    /// organizer; `hostToken` is the room's host key (only its SHA-256 is kept by the relay), which gives the
+    /// organizer's identity back to this device and to the call page.
     func registerRoomOnRelay(slug: String, hostToken: String, waitingRoom: Bool = true) {
         guard !ComEnvironment.isOffline else { return }
-        let base = config.publicBaseURL.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-        guard let url = URL(string: "\(base)/api/room/\(slug)/create") else { return }
-        var req = URLRequest(url: url)
-        req.httpMethod = "POST"
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.setValue("COM42/1.0", forHTTPHeaderField: "User-Agent")
-        req.httpBody = try? JSONSerialization.data(withJSONObject: [
-            "hostToken": hostToken, "hostName": config.displayName, "waitingRoom": waitingRoom,
-        ] as [String: Any])
-        URLSession.shared.dataTask(with: req).resume()
+        var room = rooms.first { $0.slug == slug } ?? ComRoom(id: "room-\(slug)", slug: slug, title: slug, kind: .meeting, participants: [])
+        room.hostToken = hostToken
+        ComRelayClient.shared.createRoom(room, waitingRoom: waitingRoom)
     }
 
     var filesDirURL: URL {
@@ -278,7 +273,7 @@ final class ComStore {
                 didChange = true
             }
         }
-        if let last = messages.last(where: { $0.roomId == roomId }),
+        if let last = messages.last(where: { $0.roomId == roomId && !isFromBlocked($0) }),
            let rIdx = rooms.firstIndex(where: { $0.id == roomId }) {
             let prev = last.body.isEmpty ? (last.attachmentName ?? "") : last.body
             if rooms[rIdx].lastMessagePreview != prev {
@@ -291,6 +286,27 @@ final class ComStore {
             save()
             changed()
         }
+    }
+
+    /// A message from someone the user blocked (ComSafety.swift).
+    func isFromBlocked(_ m: ComChatMessage, blocked: ComBlockList = .shared) -> Bool {
+        guard !blocked.people.isEmpty, let room = rooms.first(where: { $0.id == m.roomId }) else { return false }
+        let known = Set(ComContactStore.shared.contacts.compactMap(\.registeredUserId) + rooms.compactMap(\.peerUserId))
+        return blocked.isBlocked(ComPeople.sender(of: m, in: room, myUserId: config.myUserId,
+                                                  myName: config.displayName, knownAccounts: known))
+    }
+
+    /// Chat-list previews after blocking or unblocking: the last message not from a blocked person.
+    func refreshPreviews(blocked: ComBlockList = .shared) {
+        for i in rooms.indices {
+            let room = rooms[i]
+            guard messages.contains(where: { $0.roomId == room.id }) else { continue }
+            let last = ComPeople.previewMessage(messages, room: room, isBlocked: { self.isFromBlocked($0, blocked: blocked) })
+            rooms[i].lastMessagePreview = last.map { $0.body.isEmpty ? ($0.attachmentName ?? "") : $0.body }
+            rooms[i].lastMessageTime = last?.timestampISO
+        }
+        save()
+        changed()
     }
 
     func setLocalFilePath(_ path: String, for messageId: String) {
@@ -329,14 +345,19 @@ final class ComStore {
         return "\(base)/join/\(room.slug)"
     }
 
-    /// The relay's call page for this room, joined at once under the user's name (the Mac's CallWebView URL).
-    func embedCallURL(for room: ComRoom, audioOnly: Bool = false, callingName: String? = nil) -> URL? {
+    /// The relay's call page for this room, joined at once under the user's name (the Mac's CallWebView URL). The
+    /// organizer's host key and a room token, when there are any, go in the fragment (`#hk=…&rt=…`), which the browser
+    /// never sends to a server; the page keeps them in its tab and clears the address.
+    func embedCallURL(for room: ComRoom, audioOnly: Bool = false, callingName: String? = nil, roomToken: String? = nil) -> URL? {
         var comps = URLComponents(string: inviteLink(for: room))
         var items = [URLQueryItem(name: "autojoin", value: "1"), URLQueryItem(name: "name", value: config.displayName)]
         if audioOnly { items.append(URLQueryItem(name: "audioOnly", value: "1")) }
         if let cn = callingName, !cn.isEmpty { items.append(URLQueryItem(name: "callingName", value: cn)) }
-        if let token = room.hostToken, !token.isEmpty { items.append(URLQueryItem(name: "hostToken", value: token)) }
         comps?.queryItems = items
+        var fragment: [String] = []
+        if let key = room.hostToken, !key.isEmpty { fragment.append("hk=\(key)") }
+        if let rt = roomToken, !rt.isEmpty { fragment.append("rt=\(rt)") }
+        if !fragment.isEmpty { comps?.percentEncodedFragment = fragment.joined(separator: "&") }
         return comps?.url
     }
 

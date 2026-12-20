@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  EML42 for iPad and iPhone collects no data and does not track. It connects only to the mail servers (IMAP/SMTP)
+  of the accounts the user adds; messages, passwords (Keychain) and contacts stay on the device and on those servers.
+  The publisher operates no server for EML42 and receives nothing. Remote content in messages is blocked.
+
+  Local UI preferences (appearance, view mode, sort order, code editor text size and line wrap) use UserDefaults
+  inside the app's own container (CA92.1).
+
+  File timestamp category: the linked off42 engine (Rust, rust/crates/off42-mobile) calls stat/fstat/fstatat inside
+  the app container (C617.1), and the file browser displays modification dates of files and folders granted by the
+  user (3B52.1). No boot time, disk space or active keyboard API is referenced.
+-->
+<plist version="1.0">
+<dict>
+	<key>NSPrivacyTracking</key>
+	<false/>
+	<key>NSPrivacyTrackingDomains</key>
+	<array/>
+	<key>NSPrivacyCollectedDataTypes</key>
+	<array/>
+	<key>NSPrivacyAccessedAPITypes</key>
+	<array>
+		<dict>
+			<key>NSPrivacyAccessedAPIType</key>
+			<string>NSPrivacyAccessedAPICategoryUserDefaults</string>
+			<key>NSPrivacyAccessedAPITypeReasons</key>
+			<array>
+				<string>CA92.1</string>
+			</array>
+		</dict>
+		<dict>
+			<key>NSPrivacyAccessedAPIType</key>
+			<string>NSPrivacyAccessedAPICategoryFileTimestamp</string>
+			<key>NSPrivacyAccessedAPITypeReasons</key>
+			<array>
+				<string>C617.1</string>
+				<string>3B52.1</string>
+			</array>
+		</dict>
+	</array>
+</dict>
+</plist>

@@ -1,6 +1,7 @@
 import SwiftUI
 import UniformTypeIdentifiers
 import PhotosUI
+import QuickLook
 
 /// NOT42 — infinite note walls and the Markdown list, as the Mac app (Sources/NOT42), on iPhone and iPad in the Apple
 /// design system. iPad (regular width): a sidebar of walls, filters and tags beside the wall or the list (Wall/List in

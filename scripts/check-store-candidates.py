@@ -121,7 +121,9 @@ def check_ios(directory, app, build):
     for key in ("CFBundleIdentifier", "CFBundleVersion", "CFBundleShortVersionString"):
         require(info[key] == props[key], f"Archive disagrees on {key}")
     command("sh", ROOT / "ios/scripts/check-app-bundle.sh", bundle)
-    require(plist(bundle / "PrivacyInfo.xcprivacy") == plist(ROOT / "ios/OFF42/PrivacyInfo.xcprivacy"),
+    # Each app's own privacy manifest (ios/project.yml); the editors and NOT42 share the offline one.
+    manifest = app if app in ("OFF42", "EML42", "COM42", "CAL42") else "Editors"
+    require(plist(bundle / "PrivacyInfo.xcprivacy") == plist(ROOT / "ios/PrivacyInfo" / manifest / "PrivacyInfo.xcprivacy"),
             "Privacy manifest differs from source")
     catalog = json.loads((ROOT / "ios/OFF42/Localizable.xcstrings").read_text())
     languages = {lang for entry in catalog["strings"].values() for lang in entry.get("localizations", {})}

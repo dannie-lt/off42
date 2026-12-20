@@ -13,6 +13,8 @@ final class ComUITests: XCTestCase {
         app = ProcessInfo.processInfo.environment["COM_APP"].map { XCUIApplication(bundleIdentifier: $0) } ?? XCUIApplication()
         app.launchEnvironment["OFF42_UITEST_START"] = "com"
         app.launchEnvironment["K42_SAMPLE"] = "1"
+        // The other tests start with the terms of use accepted; testTerms… run without (the sample data starts fresh).
+        app.launchEnvironment["COM42_TERMS"] = "accepted"
         let language = ProcessInfo.processInfo.environment["COM_LANG"] ?? "en"
         app.launchArguments += ["-AppleLanguages", "(\(language))", "-AppleLocale", language == "en" ? "en_US" : language]
         app.launch()
@@ -132,6 +134,60 @@ final class ComUITests: XCTestCase {
         XCTAssertTrue(element("com-composer").waitForExistence(timeout: 5), "Message opens the chat")
     }
 
+    /// Blocking and reporting: block Irina from a message (her messages become one hidden line, Show reveals one),
+    /// the report sheet with its reasons and Mail step (cancelled: nothing is sent), unblock from Settings.
+    func testBlockUnblockAndReport() {
+        openSampleChat()
+        let text = app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'contract edits'")).firstMatch
+        XCTAssertTrue(text.waitForExistence(timeout: 5))
+        text.press(forDuration: 1.2)
+        let block = app.buttons["Block"].firstMatch
+        XCTAssertTrue(block.waitForExistence(timeout: 5), "Block in the message's menu")
+        XCTAssertTrue(app.buttons["Report"].firstMatch.exists, "Report in the message's menu")
+        block.tap()
+        let confirm = app.alerts.buttons["Block"].firstMatch
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5), "blocking asks first")
+        XCTAssertTrue(app.alerts.staticTexts["Block Irina Sokolova?"].exists)
+        confirm.tap()
+        XCTAssertTrue(element("com-blocked-message").waitForExistence(timeout: 5), "her messages are hidden")
+        XCTAssertFalse(text.exists, "the message text is gone")
+        XCTAssertEqual(app.descendants(matching: .any).matching(identifier: "com-blocked-message").count, 3,
+                       "all three of her messages are hidden, the user's own is not")
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS '20 January'")).firstMatch.exists)
+        shot("blocked")
+        app.buttons.matching(identifier: "com-blocked-show").firstMatch.tap()
+        XCTAssertTrue(text.waitForExistence(timeout: 5), "Show reveals that message")
+
+        // Report from the chat's More menu: reasons, details, Continue in Mail; cancelled here.
+        element("com-chat-more").tap()
+        XCTAssertTrue(app.buttons["Unblock"].firstMatch.waitForExistence(timeout: 5), "a blocked person's menu offers Unblock")
+        app.buttons["Report"].firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["Report Irina Sokolova"].waitForExistence(timeout: 5), "report sheet")
+        for reason in ["Spam", "Harassment or hate", "Sexual content", "Violence or threats", "Illegal content", "Something else"] {
+            XCTAssertTrue(app.buttons[reason].exists, reason)
+        }
+        app.buttons["Violence or threats"].tap()
+        XCTAssertTrue(app.buttons["Continue in Mail"].exists)
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'info@dnn.cc'")).firstMatch.exists)
+        XCTAssertFalse(element("com-report-block").exists, "no second block for a blocked person")
+        shot("report")
+        element("com-report-cancel").tap()
+
+        // Settings list the blocked person; Unblock brings her messages back.
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        let settings = element("com-settings")
+        XCTAssertTrue(settings.waitForExistence(timeout: 5))
+        settings.tap()
+        let unblock = element("com-unblock-u-irina")
+        XCTAssertTrue(unblock.waitForExistence(timeout: 5), "Blocked People lists Irina")
+        unblock.tap()
+        XCTAssertTrue(element("com-blocked-none").waitForExistence(timeout: 5), "the list is empty again")
+        element("com-sheet-close").tap()
+        openSampleChat()
+        XCTAssertTrue(text.waitForExistence(timeout: 5), "her messages are shown again")
+        XCTAssertFalse(element("com-blocked-message").exists)
+    }
+
     /// Other apps: the chat exports as text through the share sheet, contacts import and export as vCard, a call is
     /// scheduled in the system calendar editor with the room's link.
     func testChatsContactsAndCallsGoToOtherApps() {
@@ -156,8 +212,15 @@ final class ComUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Import vCard File…"].exists, "Import vCard File")
         XCTAssertTrue(app.buttons["Export All as vCard"].exists, "Export All as vCard")
         app.buttons["Export All as vCard"].tap()
-        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Save to Files'")).firstMatch
-            .waitForExistence(timeout: 10), "the contacts go to the share sheet as a vCard")
+        // The share sheet's own actions are titled by the system in the simulator's language, not the app's
+        // (-AppleLanguages reaches only the app): "Save to Files" on an English simulator, "Сохранить в Файлах" on a
+        // Russian one. The file's caption is the app's name for it (Contacts.vcf / Контакты.vcf).
+        let sharedFile = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "identifier == 'LP.CaptionBar.TopCaption' AND label IN %@", ["Contacts", "Контакты"])).firstMatch
+        XCTAssertTrue(sharedFile.waitForExistence(timeout: 10), "the contacts go to the share sheet as a vCard")
+        // The system joins the Russian title with a no-break space ("в\u{00A0}Файлах"), hence the \\s+ pattern.
+        let saveToFiles = NSPredicate(format: "label MATCHES %@", "Save\\s+to\\s+Files|Сохранить\\s+в\\s+Файлах")
+        XCTAssertTrue(app.cells.matching(saveToFiles).firstMatch.waitForExistence(timeout: 10), "the share sheet offers Save to Files")
         shot("contacts-exchange")
         app.terminate()
         app.launch()
@@ -166,9 +229,102 @@ final class ComUITests: XCTestCase {
         element("com-calls-schedule").tap()
         sleep(3)
         shot("schedule-call")
-        let editor = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'New Event' OR label == 'Add'")).firstMatch
+        // The editor is titled in the simulator's language ("New Event" / "Новое событие"); its controls carry
+        // fixed identifiers, and the event's title is the app's.
+        let editor = app.descendants(matching: .any).matching(identifier: "add-button").firstMatch
         XCTAssertTrue(editor.waitForExistence(timeout: 10), "the system event editor opens")
+        XCTAssertEqual(app.descendants(matching: .any).matching(identifier: "title-field").firstMatch.value as? String, "COM42",
+                       "the event is named after the app")
         shot("schedule-call")
+    }
+
+    /// Relaunches the sample without accepted terms of use (as a new user or a guest).
+    private func relaunchWithoutTerms() {
+        app.terminate()
+        app.launchEnvironment["COM42_TERMS"] = nil
+        app.launch()
+    }
+
+    private func label(_ text: String) -> XCUIElement {
+        app.staticTexts.matching(NSPredicate(format: "label == %@", text)).firstMatch
+    }
+
+    /// The terms of use come before the first message and call: Cancel sends nothing and keeps the draft, a call is not
+    /// started, I Agree sends the waiting message once; later messages and calls are not interrupted; Settings show the
+    /// accepted version and the link to the site.
+    func testTermsAreAcceptedBeforeTheFirstMessageAndCall() {
+        relaunchWithoutTerms()
+        openSampleChat()
+        let field = element("com-composer")
+        field.tap()
+        field.typeText("Terms check one")
+        element("com-send").tap()
+        let agree = element("com-terms-agree")
+        XCTAssertTrue(agree.waitForExistence(timeout: 5), "the terms come before the first message")
+        XCTAssertTrue(app.navigationBars["COM42 Terms of Use"].exists, "the sheet's title")
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'info@dnn.cc'")).firstMatch.exists,
+                      "the summary names the report address")
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS '13 and over'")).firstMatch.exists, "the minimum age")
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS '24 hours'")).firstMatch.exists, "the response target")
+        XCTAssertTrue(element("com-terms-link").exists, "the link to the full terms")
+        shot("terms")
+        element("com-terms-cancel").tap()
+        XCTAssertTrue(agree.waitForNonExistence(timeout: 5), "Cancel closes the terms")
+        XCTAssertFalse(label("Terms check one").exists, "Cancel sends nothing")
+        XCTAssertEqual(field.value as? String, "Terms check one", "Cancel keeps the draft")
+
+        element("com-chat-video").tap()
+        XCTAssertTrue(agree.waitForExistence(timeout: 5), "a call asks for the terms too")
+        element("com-terms-cancel").tap()
+        XCTAssertTrue(agree.waitForNonExistence(timeout: 5))
+        XCTAssertFalse(element("com-call-mic").exists, "Cancel starts no call")
+
+        element("com-send").tap()
+        XCTAssertTrue(agree.waitForExistence(timeout: 5))
+        agree.tap()
+        XCTAssertTrue(label("Terms check one").waitForExistence(timeout: 5), "I Agree sends the waiting message")
+        XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "label == 'Terms check one'")).count, 1, "sent once")
+        let left = field.value as? String ?? ""
+        XCTAssertTrue(left.isEmpty || left == "Message Irina Sokolova", "the composer is empty again")
+
+        field.tap()
+        field.typeText("Terms check two")
+        element("com-send").tap()
+        XCTAssertTrue(label("Terms check two").waitForExistence(timeout: 5), "the next message is sent at once")
+        XCTAssertFalse(agree.exists, "accepted terms are not asked again")
+        element("com-chat-video").tap()
+        XCTAssertTrue(element("com-call-mic").waitForExistence(timeout: 5), "a call starts without asking again")
+        XCTAssertFalse(agree.exists)
+        element("com-call-end").tap()
+
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        let settings = element("com-settings")
+        XCTAssertTrue(settings.waitForExistence(timeout: 5))
+        settings.tap()
+        let status = element("com-terms-status")
+        XCTAssertTrue(status.waitForExistence(timeout: 5), "Settings show the terms")
+        XCTAssertTrue(status.label.contains("December 20, 2026") && status.label.contains("accepted on"), status.label)
+        XCTAssertTrue(element("com-terms-settings-link").exists, "the link in Settings")
+        shot("terms-settings")
+    }
+
+    /// Joining by link (a sheet closes, then the terms open), as a guest: the room's call starts after I Agree.
+    func testTermsBeforeJoiningByLink() {
+        relaunchWithoutTerms()
+        tab("Calls")
+        element("com-calls-join").tap()
+        let field = element("com-join-field")
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap()
+        field.typeText("https://com.off42.cc/join/terms-room")
+        element("com-join-go").tap()
+        let agree = element("com-terms-agree")
+        XCTAssertTrue(agree.waitForExistence(timeout: 8), "the terms open after the join sheet closes")
+        XCTAssertFalse(element("com-call-end").exists, "the call waits for the terms")
+        agree.tap()
+        XCTAssertTrue(element("com-call-end").waitForExistence(timeout: 8), "I Agree joins the call")
+        XCTAssertTrue(app.staticTexts["Terms Room"].firstMatch.waitForExistence(timeout: 3), "the room is named after the link")
+        element("com-call-end").tap()
     }
 
     /// A screenshot walk through the screens in any language (COM_LANG) and appearance; identifiers only.
@@ -212,6 +368,8 @@ final class ComUITests: XCTestCase {
         }
         tab("Calls")
         element("com-calls-new-voice").tap()
+        // The real app asks for the terms of use the first time.
+        if element("com-terms-agree").waitForExistence(timeout: 5) { element("com-terms-agree").tap() }
         XCTAssertTrue(element("com-call-end").waitForExistence(timeout: 10))
         com.tap()
         let status = element("com-call-status")

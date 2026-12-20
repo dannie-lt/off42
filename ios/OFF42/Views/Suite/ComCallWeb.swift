@@ -36,6 +36,21 @@ final class ComCallWebController: NSObject, WKUIDelegate, WKScriptMessageHandler
     waitingList:latestWaiting.map(function(p){return {id:p.peerId,name:p.name};})});}catch(e){return JSON.stringify({error:String(e)});}})()
     """
 
+    /// The page style, and the account token as `window.COM42_BEARER` (read by the page before its first request).
+    static func installScripts(in ucc: WKUserContentController, bearer: String?) {
+        ucc.removeAllUserScripts()
+        ucc.addUserScript(WKUserScript(source: pageStyle, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
+        if let bearer, !bearer.isEmpty {
+            ucc.addUserScript(WKUserScript(source: bearerScript(bearer), injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        }
+    }
+
+    static func installScripts(in wv: WKWebView, bearer: String?) {
+        installScripts(in: wv.configuration.userContentController, bearer: bearer)
+    }
+
+    static func bearerScript(_ token: String) -> String { "window.COM42_BEARER=\(quoted(token));" }
+
     func makeWebView() -> WKWebView {
         if let webView { return webView }
         let cfg = WKWebViewConfiguration()
@@ -44,7 +59,7 @@ final class ComCallWebController: NSObject, WKUIDelegate, WKScriptMessageHandler
         cfg.mediaTypesRequiringUserActionForPlayback = []
         cfg.preferences.isElementFullscreenEnabled = true
         cfg.userContentController.add(WeakHandler(self), name: "com42")
-        cfg.userContentController.addUserScript(WKUserScript(source: Self.pageStyle, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
+        Self.installScripts(in: cfg.userContentController, bearer: nil)
         let wv = WKWebView(frame: .zero, configuration: cfg)
         wv.uiDelegate = self
         wv.navigationDelegate = self
@@ -84,9 +99,16 @@ final class ComCallWebController: NSObject, WKUIDelegate, WKScriptMessageHandler
             startSampleCall(audioOnly: audioOnly)
             return
         }
-        guard let url = ComStore.shared.embedCallURL(for: room, audioOnly: audioOnly, callingName: callingName) else { return }
+        guard let url = ComStore.shared.embedCallURL(for: room, audioOnly: audioOnly, callingName: callingName,
+                                                     roomToken: ComRelayClient.shared.cachedRoomToken(for: room.slug)) else { return }
         loadedURL = url
-        wv.load(URLRequest(url: url))
+        // Signed in, the page exchanges the account's access token for its room token (so a direct-message room, open
+        // only to its two accounts, admits the call); otherwise it uses the host key or joins as a guest.
+        ComAccount.shared.withFreshToken { [weak self] token in
+            guard let self, self.webView === wv, self.loadedURL == url else { return }
+            Self.installScripts(in: wv, bearer: token)
+            wv.load(URLRequest(url: url))
+        }
         pollTimer?.invalidate()
         pollTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in self?.pollState() }
     }
@@ -152,6 +174,13 @@ final class ComCallWebController: NSObject, WKUIDelegate, WKScriptMessageHandler
     func admitAll() { js("admitAllWaiting()") }
     func moderate(_ peerId: String, action: String) { js("moderatePeer(\(Self.quoted(peerId)),\(Self.quoted(action)))") }
 
+    /// Blocked participants: their tiles hidden and their tracks silenced on this device (ComSafety.swift).
+    func screenBlocked() {
+        guard let wv = webView, loadedURL != nil else { return }
+        let ids = ComBlockList.shared.people.map(\.id).filter { !$0.hasPrefix("name:") }
+        wv.evaluateJavaScript(ComCallScreening.pageScript(blockedIds: ids)) { _, _ in }
+    }
+
     /// Picture in picture for the main remote video (WebKit allows it for inline video on iPhone and iPad).
     func togglePictureInPicture() {
         js("""
@@ -176,6 +205,7 @@ final class ComCallWebController: NSObject, WKUIDelegate, WKScriptMessageHandler
             if state.call != snap { state.call = snap }
             if snap.others.count > 0 { state.activeOutgoingCallId = nil }
         }
+        if !ComBlockList.shared.people.isEmpty { screenBlocked() }
     }
 
     func userContentController(_ ucc: WKUserContentController, didReceive message: WKScriptMessage) {

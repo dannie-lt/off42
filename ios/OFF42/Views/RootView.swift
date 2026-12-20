@@ -107,15 +107,26 @@ struct RootView: View {
         }
     }
 
-    /// The four communication and productivity apps, in their own accents.
+    /// The four communication and productivity apps, in their own accents. Each is compiled only into the apps that
+    /// show it (project.yml: SUITE_MAIL, SUITE_COM, SUITE_CAL, SUITE_NOTES); the seven editors contain none of them,
+    /// so they carry no mail, call, calendar-subscription or sign-in networking code.
     @ViewBuilder
     private func suiteRoot(_ section: AppSection) -> some View {
         KitScope(app: KitApp.of(product: model.productName, section: section)) {
             switch section {
+            #if SUITE_MAIL
             case .mail: EmlRoot()
+            #endif
+            #if SUITE_COM
             case .com: ComRoot()
+            #endif
+            #if SUITE_CAL
             case .calendar: CalRoot()
-            default: NotRoot()
+            #endif
+            #if SUITE_NOTES
+            case .notes: NotRoot()
+            #endif
+            default: EmptyView()
             }
         }
     }

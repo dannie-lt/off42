@@ -144,10 +144,42 @@ final class ComAccount: NSObject, ObservableObject, ASWebAuthenticationPresentat
             URLQueryItem(name: "redirect_uri", value: redirectURI),
             URLQueryItem(name: "code_verifier", value: verifier),
         ]
-        tokenRequest(form) { [weak self] ok in self?.finish(ok, message: ok ? nil : tr("com_sign_in_failed")) }
+        tokenRequest(form, syncToRelay: true) { [weak self] ok in self?.finish(ok, message: ok ? nil : tr("com_sign_in_failed")) }
     }
 
-    private func tokenRequest(_ form: URLComponents, completion: @escaping (Bool) -> Void) {
+    private var refreshWaiters: [(String?) -> Void] = []
+
+    /// The access token for relay requests. login.dannie.cc access tokens live five minutes: a minute before expiry
+    /// it is renewed with the refresh token (one request for all waiting callers). `nil` when not signed in or the
+    /// renewal failed. Calls back on the main queue.
+    func withFreshToken(_ completion: @escaping (String?) -> Void) {
+        guard Thread.isMainThread else { DispatchQueue.main.async { self.withFreshToken(completion) }; return }
+        guard isSignedIn, !ComEnvironment.isOffline else { completion(nil); return }
+        if Self.secondsLeft(accessToken) > 60 { completion(accessToken); return }
+        guard !refreshToken.isEmpty else { completion(nil); return }
+        refreshWaiters.append(completion)
+        guard refreshWaiters.count == 1 else { return }
+        var form = URLComponents()
+        form.queryItems = [
+            URLQueryItem(name: "grant_type", value: "refresh_token"),
+            URLQueryItem(name: "client_id", value: Self.clientId),
+            URLQueryItem(name: "refresh_token", value: refreshToken),
+        ]
+        tokenRequest(form, syncToRelay: false) { [weak self] ok in
+            guard let self else { return }
+            let waiters = self.refreshWaiters
+            self.refreshWaiters = []
+            waiters.forEach { $0(ok ? self.accessToken : nil) }
+        }
+    }
+
+    /// Seconds until the token's `exp` (0 when unreadable).
+    static func secondsLeft(_ jwt: String, now: Date = Date()) -> TimeInterval {
+        guard let exp = (claims(jwt)?["exp"] as? NSNumber)?.doubleValue else { return 0 }
+        return exp - now.timeIntervalSince1970
+    }
+
+    private func tokenRequest(_ form: URLComponents, syncToRelay: Bool, completion: @escaping (Bool) -> Void) {
         var req = URLRequest(url: URL(string: "\(Self.issuer)/protocol/openid-connect/token")!)
         req.httpMethod = "POST"
         req.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
@@ -158,14 +190,14 @@ final class ComAccount: NSObject, ObservableObject, ASWebAuthenticationPresentat
                       let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                       let access = obj["access_token"] as? String else { completion(false); return }
                 self.apply(access: access, refresh: obj["refresh_token"] as? String ?? self.refreshToken,
-                           idToken: obj["id_token"] as? String)
+                           idToken: obj["id_token"] as? String, syncToRelay: syncToRelay)
                 completion(true)
             }
         }.resume()
     }
 
     /// Reads the profile from the ID token. Email and phone stay with login.dannie.cc and are not stored here.
-    func apply(access: String, refresh: String, idToken: String?) {
+    func apply(access: String, refresh: String, idToken: String?, syncToRelay: Bool = true) {
         let claims = Self.claims(idToken ?? access) ?? Self.claims(access) ?? [:]
         var p = profile
         p.userId = claims["sub"] as? String ?? p.userId
@@ -184,7 +216,7 @@ final class ComAccount: NSObject, ObservableObject, ASWebAuthenticationPresentat
             store.config.displayName = p.displayName
         }
         store.save()
-        syncIdentityToRelay()
+        if syncToRelay { syncIdentityToRelay() }
     }
 
     private func finish(_ ok: Bool, message: String?) {
@@ -203,9 +235,35 @@ final class ComAccount: NSObject, ObservableObject, ASWebAuthenticationPresentat
 
     func openAccountAndContacts() { start(action: "dncc-passport") }
 
-    /// Account deletion is confirmed on login.dannie.cc; afterwards this device signs out.
+    /// Account deletion is confirmed on login.dannie.cc; afterwards this device removes its COM42 directory entry
+    /// (`/api/users/unlink-dnn`, as the Mac's `deleteAccountLocallyAndRelay`) and signs out. The relay identifies the
+    /// entry by the access token alone.
     func deleteAccount() {
-        start(action: "zp-delete-account") { [weak self] _ in self?.signOut() }
+        start(action: "zp-delete-account") { [weak self] _ in
+            self?.unlinkFromRelay()
+            self?.signOut()
+        }
+    }
+
+    /// Removes this account's entry (its `sub`, Dannie ID and name) from the COM42 relay directory.
+    func unlinkFromRelay() {
+        guard !ComEnvironment.isOffline else { return }
+        let current = accessToken
+        withFreshToken { token in
+            guard let req = Self.unlinkRequest(base: ComStore.shared.config.publicBaseURL, token: token ?? current) else { return }
+            URLSession.shared.dataTask(with: req).resume()
+        }
+    }
+
+    static func unlinkRequest(base: String, token: String) -> URLRequest? {
+        guard !token.isEmpty,
+              let url = URL(string: base.trimmingCharacters(in: CharacterSet(charactersIn: "/")) + "/api/users/unlink-dnn") else { return nil }
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        req.httpBody = Data("{}".utf8)
+        return req
     }
 
     func signOut() {
@@ -227,21 +285,26 @@ final class ComAccount: NSObject, ObservableObject, ASWebAuthenticationPresentat
         URLSession.shared.dataTask(with: req).resume()
     }
 
-    /// Tells the COM42 directory who this is: only `userId`, `dnccId` and the display name, with the access token.
+    /// Tells the COM42 directory who this is. The relay reads `sub`, `dncc_id` and the name from the verified access
+    /// token; the body only offers a display name for tokens without one. Email and phone are never sent.
     func syncIdentityToRelay() {
         guard isSignedIn, !ComEnvironment.isOffline,
               let url = URL(string: ComStore.shared.config.publicBaseURL.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
                             + "/api/users/sync-dnn") else { return }
-        var req = URLRequest(url: url)
-        req.httpMethod = "POST"
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization")
-        req.httpBody = try? JSONSerialization.data(withJSONObject: Self.relayIdentity(profile))
-        URLSession.shared.dataTask(with: req).resume()
+        let body = Self.relayIdentity(profile)
+        withFreshToken { token in
+            guard let token else { return }
+            var req = URLRequest(url: url)
+            req.httpMethod = "POST"
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+            req.httpBody = try? JSONSerialization.data(withJSONObject: body)
+            URLSession.shared.dataTask(with: req).resume()
+        }
     }
 
     static func relayIdentity(_ p: Profile) -> [String: String] {
-        ["userId": p.userId, "dnccId": p.dnccId, "displayName": p.displayName]
+        ["displayName": p.displayName]
     }
 
     private func persist() {

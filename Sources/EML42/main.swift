@@ -129,6 +129,19 @@ enum EMLSelfTest {
         check(doc.contains(sample.subject) && doc.contains(sample.textBody) && doc.contains("doc.txt"),
               "Message PDF has the subject, headers, body and attachment names")
 
+        // Remote content in HTML mail is blocked until the user loads it for that message.
+        let tracked = "<p>Hi</p><img src=\"https://t.example.com/p.gif\"><a href=\"https://example.com\">link</a>"
+        check(MailHTML.hasRemoteContent(tracked) && MailHTML.hasRemoteContent("<div style=\"background:url('//x.example/b.png')\">")
+              && MailHTML.hasRemoteContent("<link rel=stylesheet href=\"https://x.example/s.css\">")
+              && !MailHTML.hasRemoteContent("<a href=\"https://example.com\">link</a><img src=\"data:image/png;base64,AAAA\">"),
+              "Remote images, style sheets and CSS urls are detected; links and data: images are not")
+        let blocked = MailHTML.policy(allowRemote: false), allowed = MailHTML.policy(allowRemote: true)
+        check(blocked.contains("default-src 'none'") && blocked.contains("img-src data: cid:;") && !blocked.contains("img-src *")
+              && allowed.contains("img-src * data:"), "The reader's policy refuses network loads until Load Remote Content")
+        check(!MailHTML.stripActive("<p onclick=\"x()\">a</p><script>x()</script><meta http-equiv=\"refresh\" content=\"0;url=https://e.x\">")
+                .contains("script") && !MailHTML.stripActive("<p onclick=\"x()\">a</p>").contains("onclick")
+              && !MailHTML.stripActive("<meta http-equiv=\"Content-Security-Policy\" content=\"default-src *\">").contains("http-equiv"),
+              "Scripts, event handlers and the message's own meta policy are removed")
         print("EML42 self-test: \(passed)/\(passed + failed) passed")
         return failed == 0 ? 0 : 1
     }

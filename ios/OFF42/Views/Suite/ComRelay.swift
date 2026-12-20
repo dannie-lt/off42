@@ -1,22 +1,27 @@
 import Foundation
 
 /// The relay client (the Mac's ComRelayClient): room chat, files, reactions, the user directory and call signalling on
-/// com.off42.cc. Same endpoints and payloads as the Mac, so iPhone, iPad, Mac and browser guests share one room.
+/// com.off42.cc (server/com42-relay, API.md). Same endpoints and payloads as the Mac, so iPhone, iPad, Mac and browser
+/// guests share one room.
+///
+/// Who is calling is proved on every request: signed in, by the login.dannie.cc access token (refreshed a minute before
+/// it expires); not signed in, by a room token the relay issues for one room (guest, or the room's organizer when the
+/// room's host key is presented). Directory, presence and call endpoints need the account.
 final class ComRelayClient {
     static let shared = ComRelayClient()
 
     private var store: ComStore { ComStore.shared }
     private var baseURL: String { store.config.publicBaseURL.trimmingCharacters(in: CharacterSet(charactersIn: "/")) }
 
-    private func makeRequest(_ path: String, method: String = "GET", body: [String: Any]? = nil) -> URLRequest? {
-        guard !ComEnvironment.isOffline, let url = URL(string: "\(baseURL)\(path)") else { return nil }
+    /// Room tokens of this run, per room slug (memory only).
+    private var roomTokens: [String: (token: String, expiresAt: Date)] = [:]
+
+    private static func request(_ url: URL, method: String, body: [String: Any]?, bearer: String?) -> URLRequest {
         var req = URLRequest(url: url)
         req.httpMethod = method
         req.timeoutInterval = 20
         req.setValue("COM42/1.0", forHTTPHeaderField: "User-Agent")
-        // Signed in: the relay identifies the caller by the login.dannie.cc access token (never by email or phone).
-        let account = ComAccount.shared
-        if account.isSignedIn { req.setValue("Bearer \(account.accessToken)", forHTTPHeaderField: "Authorization") }
+        if let bearer, !bearer.isEmpty { req.setValue("Bearer \(bearer)", forHTTPHeaderField: "Authorization") }
         if let body {
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
             req.httpBody = try? JSONSerialization.data(withJSONObject: body)
@@ -28,12 +33,98 @@ final class ComRelayClient {
         data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
     }
 
+    typealias Reply = (Data?, HTTPURLResponse?, Error?) -> Void
+
+    /// A directory/presence/call request: only with the account; without it the request is not sent (`nil` reply).
+    private func userCall(_ path: String, method: String = "POST", body: [String: Any]? = nil, completion: Reply? = nil) {
+        guard !ComEnvironment.isOffline, let url = URL(string: "\(baseURL)\(path)") else { completion?(nil, nil, nil); return }
+        ComAccount.shared.withFreshToken { token in
+            guard let token else { completion?(nil, nil, nil); return }
+            URLSession.shared.dataTask(with: Self.request(url, method: method, body: method == "GET" ? nil : (body ?? [:]),
+                                                          bearer: token)) { d, r, e in
+                completion?(d, r as? HTTPURLResponse, e)
+            }.resume()
+        }
+    }
+
+    /// A request inside one room, with the account token or this room's token; retried once with a new room token.
+    private func roomCall(_ room: ComRoom, _ action: String, method: String = "POST", body: [String: Any]? = nil,
+                          completion: Reply? = nil) {
+        guard !ComEnvironment.isOffline, let url = URL(string: "\(baseURL)/api/room/\(room.slug)/\(action)") else {
+            DispatchQueue.main.async { completion?(nil, nil, nil) }
+            return
+        }
+        authorize(room) { bearer in
+            guard let bearer else { completion?(nil, nil, nil); return }
+            URLSession.shared.dataTask(with: Self.request(url, method: method, body: body, bearer: bearer)) { d, r, e in
+                let http = r as? HTTPURLResponse
+                guard http?.statusCode == 401, bearer.hasPrefix("rt1.") else { completion?(d, http, e); return }
+                DispatchQueue.main.async {
+                    self.roomTokens[room.slug] = nil
+                    self.authorize(room) { again in
+                        guard let again else { completion?(d, http, e); return }
+                        URLSession.shared.dataTask(with: Self.request(url, method: method, body: body, bearer: again)) { d2, r2, e2 in
+                            completion?(d2, r2 as? HTTPURLResponse, e2)
+                        }.resume()
+                    }
+                }
+            }.resume()
+        }
+    }
+
+    /// The credential for a room: the fresh account token when signed in, else a room token (renewed an hour early).
+    func authorize(_ room: ComRoom, completion: @escaping (String?) -> Void) {
+        ComAccount.shared.withFreshToken { token in
+            if let token { completion(token); return }
+            if let cached = self.roomTokens[room.slug], cached.expiresAt.timeIntervalSinceNow > 3600 {
+                completion(cached.token)
+                return
+            }
+            self.fetchRoomToken(room, completion: completion)
+        }
+    }
+
+    private func fetchRoomToken(_ room: ComRoom, completion: @escaping (String?) -> Void) {
+        guard let url = URL(string: "\(baseURL)/api/room/\(room.slug)/token") else { completion(nil); return }
+        var body: [String: Any] = ["name": store.config.displayName]
+        if let key = room.hostToken, !key.isEmpty { body["hostKey"] = key }
+        if let old = roomTokens[room.slug]?.token { body["roomToken"] = old }
+        URLSession.shared.dataTask(with: Self.request(url, method: "POST", body: body, bearer: nil)) { data, _, _ in
+            let obj = Self.json(data)
+            DispatchQueue.main.async {
+                guard let token = obj?["token"] as? String else { completion(nil); return }
+                let exp = (obj?["expiresAt"] as? Double).map { Date(timeIntervalSince1970: $0 / 1000) } ?? Date().addingTimeInterval(3600)
+                self.roomTokens[room.slug] = (token, exp)
+                completion(token)
+            }
+        }.resume()
+    }
+
+    /// The room token to hand to the call page (fragment `rt=`), if one is cached for this room.
+    func cachedRoomToken(for slug: String) -> String? {
+        guard let t = roomTokens[slug], t.expiresAt.timeIntervalSinceNow > 600 else { return nil }
+        return t.token
+    }
+
+    /// Registers the room on the relay; the first caller becomes its organizer, identified later by the host key.
+    func createRoom(_ room: ComRoom, waitingRoom: Bool) {
+        guard !ComEnvironment.isOffline, let url = URL(string: "\(baseURL)/api/room/\(room.slug)/create") else { return }
+        var body: [String: Any] = ["hostName": store.config.displayName, "waitingRoom": waitingRoom]
+        if let key = room.hostToken, !key.isEmpty { body["hostKey"] = key }
+        ComAccount.shared.withFreshToken { token in
+            URLSession.shared.dataTask(with: Self.request(url, method: "POST", body: body, bearer: token)) { data, _, _ in
+                guard let obj = Self.json(data), let rt = obj["roomToken"] as? String else { return }
+                let exp = (obj["expiresAt"] as? Double).map { Date(timeIntervalSince1970: $0 / 1000) } ?? Date().addingTimeInterval(3600)
+                DispatchQueue.main.async { self.roomTokens[room.slug] = (rt, exp) }
+            }.resume()
+        }
+    }
+
     // Contact matching and lookups stay on the device: no address book, email or phone number goes to the relay.
 
     func sendHeartbeat() {
-        let uid = store.config.myUserId
-        guard !uid.isEmpty, let req = makeRequest("/api/users/heartbeat", method: "POST", body: ["userId": uid]) else { return }
-        URLSession.shared.dataTask(with: req).resume()
+        guard !store.config.myUserId.isEmpty else { return }
+        userCall("/api/users/heartbeat")
     }
 
     static func parseMessages(_ raw: [[String: Any]], roomId: String) -> [ComChatMessage] {
@@ -49,18 +140,23 @@ final class ComRelayClient {
         }
     }
 
-    /// Pulls the room's relayed messages, downloads incoming files and acknowledges them (the relay then purges them).
+    /// Pulls the room's relayed messages, downloads incoming files and acknowledges them (the relay deletes each
+    /// message once every intended recipient has acknowledged it).
     func syncChat(room: ComRoom, completion: @escaping (Int) -> Void) {
-        guard let req = makeRequest("/api/room/\(room.slug)/poll?chatOnly=1") else { return }
-        URLSession.shared.dataTask(with: req) { data, _, _ in
-            guard let obj = Self.json(data) else { return }
+        roomCall(room, "poll?chatOnly=1", method: "GET") { data, _, _ in
+            guard let obj = Self.json(data), obj["ok"] as? Bool != false else { return }
             let activePeers = (obj["activeCallPeers"] as? Int) ?? 0
             let receipts = (obj["receipts"] as? [String: String]) ?? [:]
             let parsed = Self.parseMessages((obj["messages"] as? [[String: Any]]) ?? [], roomId: room.id)
             DispatchQueue.main.async {
                 let myUid = self.store.config.myUserId, myName = self.store.config.displayName
                 self.store.mergeRemote(for: room.id, incoming: parsed, receipts: receipts)
-                let fromPeer = parsed.filter { !$0.isSystem && $0.sender != myName && (myUid.isEmpty || $0.senderId != myUid) }
+                let allFromPeer = parsed.filter { !$0.isSystem && $0.sender != myName && (myUid.isEmpty || $0.senderId != myUid) }
+                // Blocked people get no read receipts and their files are not downloaded; the relay is told they
+                // arrived so it can delete them.
+                let blockedIds = allFromPeer.filter { self.store.isFromBlocked($0) }.map(\.id)
+                if !blockedIds.isEmpty { self.ackMessages(room: room, messageIds: blockedIds, status: "delivered") }
+                let fromPeer = allFromPeer.filter { !blockedIds.contains($0.id) }
                 let textIds = fromPeer.filter { ($0.fileId ?? "").isEmpty }.map(\.id)
                 if !textIds.isEmpty { self.ackMessages(room: room, messageIds: textIds, status: "read") }
                 for fm in fromPeer where !(fm.fileId ?? "").isEmpty {
@@ -77,17 +173,13 @@ final class ComRelayClient {
                 }
                 completion(activePeers)
             }
-        }.resume()
+        }
     }
 
     func sendMessage(room: ComRoom, messageId: String, body: String, replyTo: ComChatMessage? = nil, attachmentName: String? = nil,
                      fileId: String? = nil, fileSize: Int? = nil, completion: ((Bool) -> Void)? = nil) {
-        var payload: [String: Any] = [
-            "id": messageId,
-            "userId": store.config.myUserId.isEmpty ? "local" : store.config.myUserId,
-            "sender": store.config.displayName,
-            "body": body,
-        ]
+        // The relay takes the sender from the token; the name is only used when the account token carries none.
+        var payload: [String: Any] = ["id": messageId, "sender": store.config.displayName, "body": body]
         if let r = replyTo {
             payload["replyToId"] = r.id
             payload["replyPreview"] = "\(r.sender): \(r.body.prefix(80))"
@@ -95,17 +187,13 @@ final class ComRelayClient {
         if let att = attachmentName { payload["attachmentName"] = att }
         if let fid = fileId { payload["fileId"] = fid }
         if let fsz = fileSize { payload["fileSize"] = fsz }
-        guard let req = makeRequest("/api/room/\(room.slug)/send", method: "POST", body: payload) else {
-            DispatchQueue.main.async { completion?(false) }
-            return
-        }
-        URLSession.shared.dataTask(with: req) { _, resp, err in
-            let ok = err == nil && ((resp as? HTTPURLResponse)?.statusCode ?? 500) < 300
+        roomCall(room, "send", body: payload) { _, resp, err in
+            let ok = err == nil && (resp?.statusCode ?? 500) < 300
             DispatchQueue.main.async {
                 if ok { self.store.setDeliveryStatus(.sent, for: messageId) }
                 completion?(ok)
             }
-        }.resume()
+        }
     }
 
     static let relayFileLimit = 8 * 1024 * 1024
@@ -119,28 +207,27 @@ final class ComRelayClient {
             completion(.failure(NSError(domain: "COM42", code: 413, userInfo: [NSLocalizedDescriptionKey: tr("com_file_over_limit")])))
             return
         }
-        let name = localURL.lastPathComponent.replacingOccurrences(of: "^[0-9a-f]{32}-", with: "", options: .regularExpression)
-        guard let req = makeRequest("/api/room/\(room.slug)/file", method: "POST", body: [
-            "fileId": fileId, "fileName": name, "mimeType": "application/octet-stream", "dataBase64": data.base64EncodedString(),
-        ]) else {
+        guard !ComEnvironment.isOffline else {
             completion(.failure(NSError(domain: "COM42", code: 3, userInfo: [NSLocalizedDescriptionKey: tr("com_offline")])))
             return
         }
-        URLSession.shared.dataTask(with: req) { dataResp, resp, err in
+        let name = localURL.lastPathComponent.replacingOccurrences(of: "^[0-9a-f]{32}-", with: "", options: .regularExpression)
+        roomCall(room, "file", body: [
+            "fileId": fileId, "fileName": name, "mimeType": "application/octet-stream", "dataBase64": data.base64EncodedString(),
+        ]) { dataResp, resp, err in
             if let err { DispatchQueue.main.async { completion(.failure(err)) }; return }
-            let code = (resp as? HTTPURLResponse)?.statusCode ?? 500
+            let code = resp?.statusCode ?? 500
             if code >= 300 {
-                let msg = (Self.json(dataResp)?["error"] as? String) ?? tr("com_upload_failed", code)
+                let msg = code == 413 ? tr("com_file_over_limit") : tr("com_upload_failed", code)
                 DispatchQueue.main.async { completion(.failure(NSError(domain: "COM42", code: code, userInfo: [NSLocalizedDescriptionKey: msg]))) }
                 return
             }
             DispatchQueue.main.async { completion(.success(data.count)) }
-        }.resume()
+        }
     }
 
     func downloadFile(room: ComRoom, fileId: String, fileName: String, completion: @escaping (String?) -> Void) {
-        guard let req = makeRequest("/api/room/\(room.slug)/file/\(fileId)") else { completion(nil); return }
-        URLSession.shared.dataTask(with: req) { data, _, _ in
+        roomCall(room, "file/\(fileId)", method: "GET") { data, _, _ in
             guard let obj = Self.json(data), (obj["ok"] as? Bool) == true, let b64 = obj["dataBase64"] as? String,
                   let bytes = Data(base64Encoded: b64),
                   let path = self.store.saveDownloadedFile(data: bytes, fileId: fileId, fileName: fileName) else {
@@ -148,61 +235,50 @@ final class ComRelayClient {
                 return
             }
             DispatchQueue.main.async { completion(path) }
-        }.resume()
+        }
     }
 
     func ackMessages(room: ComRoom, messageIds: [String], status: String) {
-        guard !messageIds.isEmpty, let req = makeRequest("/api/room/\(room.slug)/ack", method: "POST", body: [
-            "actorId": store.config.myUserId.isEmpty ? "local" : store.config.myUserId,
-            "messageIds": messageIds, "status": status, "purge": true,
-        ]) else { return }
-        URLSession.shared.dataTask(with: req).resume()
+        guard !messageIds.isEmpty else { return }
+        roomCall(room, "ack", body: ["messageIds": messageIds, "status": status])
     }
 
     func react(room: ComRoom, messageId: String, emoji: String) {
-        guard let req = makeRequest("/api/room/\(room.slug)/react", method: "POST", body: [
-            "messageId": messageId, "emoji": emoji, "actor": store.config.displayName,
-        ]) else { return }
-        URLSession.shared.dataTask(with: req).resume()
+        roomCall(room, "react", body: ["messageId": messageId, "emoji": emoji, "actor": store.config.displayName])
     }
 
+    /// Deletes the user's own message on the relay (the room's organizer may delete anyone's).
     func deleteMessage(room: ComRoom, messageId: String) {
-        guard let req = makeRequest("/api/room/\(room.slug)/delete-msg", method: "POST", body: ["messageId": messageId]) else { return }
-        URLSession.shared.dataTask(with: req).resume()
+        roomCall(room, "delete-msg", body: ["messageId": messageId])
     }
 
-    // MARK: Presence and direct-call signalling (needs an OFF42 user id)
+    // MARK: Presence and direct-call signalling (needs the Dannie ID account)
 
     func fetchPresence(userIds: [String], completion: @escaping ([String: Bool]) -> Void) {
         let clean = Array(Set(userIds.filter { !$0.isEmpty }))
-        guard !clean.isEmpty, let req = makeRequest("/api/users/presence", method: "POST", body: ["userIds": clean]) else {
-            DispatchQueue.main.async { completion([:]) }
-            return
-        }
-        URLSession.shared.dataTask(with: req) { data, _, _ in
+        guard !clean.isEmpty else { DispatchQueue.main.async { completion([:]) }; return }
+        userCall("/api/users/presence", body: ["userIds": clean]) { data, _, _ in
             var map: [String: Bool] = [:]
             if let pres = Self.json(data)?["presence"] as? [String: [String: Any]] {
                 for (uid, info) in pres { map[uid] = (info["online"] as? Bool) == true }
             }
             DispatchQueue.main.async { completion(map) }
-        }.resume()
+        }
     }
 
     func setInCall(roomSlug: String?) {
-        let uid = store.config.myUserId
-        guard !uid.isEmpty, let req = makeRequest("/api/users/in-call", method: "POST", body: ["userId": uid, "roomSlug": roomSlug ?? ""]) else { return }
-        URLSession.shared.dataTask(with: req).resume()
+        guard !store.config.myUserId.isEmpty else { return }
+        userCall("/api/users/in-call", body: ["roomSlug": roomSlug ?? ""])
     }
 
     func sendCallInvite(toUserId: String, roomSlug: String, audioOnly: Bool, completion: @escaping (String?, Bool, Bool) -> Void) {
-        let myUid = store.config.myUserId
-        guard !myUid.isEmpty, !toUserId.isEmpty, let req = makeRequest("/api/users/call-invite", method: "POST", body: [
-            "fromUserId": myUid, "fromName": store.config.displayName, "toUserId": toUserId, "roomSlug": roomSlug, "audioOnly": audioOnly,
-        ]) else {
+        guard !store.config.myUserId.isEmpty, !toUserId.isEmpty else {
             DispatchQueue.main.async { completion(nil, false, false) }
             return
         }
-        URLSession.shared.dataTask(with: req) { data, _, _ in
+        userCall("/api/users/call-invite", body: [
+            "fromName": store.config.displayName, "toUserId": toUserId, "roomSlug": roomSlug, "audioOnly": audioOnly,
+        ]) { data, _, _ in
             guard let obj = Self.json(data), (obj["ok"] as? Bool) == true else {
                 DispatchQueue.main.async { completion(nil, false, false) }
                 return
@@ -210,27 +286,23 @@ final class ComRelayClient {
             DispatchQueue.main.async {
                 completion(obj["callId"] as? String, (obj["targetOnline"] as? Bool) == true, (obj["targetBusy"] as? Bool) == true)
             }
-        }.resume()
+        }
     }
 
+    /// accept / decline / busy (the callee) or cancel (the caller); the relay sends the answer to the other person.
     func respondToCall(callId: String, toUserId: String, roomSlug: String, action: String, quickText: String? = nil) {
-        let myUid = store.config.myUserId
-        guard !myUid.isEmpty, !callId.isEmpty else { return }
-        var body: [String: Any] = ["callId": callId, "fromUserId": myUid, "toUserId": toUserId, "roomSlug": roomSlug, "action": action]
+        guard !store.config.myUserId.isEmpty, !callId.isEmpty else { return }
+        var body: [String: Any] = ["callId": callId, "action": action]
         if let q = quickText, !q.isEmpty { body["quickText"] = q }
-        guard let req = makeRequest("/api/users/call-respond", method: "POST", body: body) else { return }
-        URLSession.shared.dataTask(with: req).resume()
+        userCall("/api/users/call-respond", body: body)
     }
 
     func pollCallEvents(inCallRoom: String?, completion: @escaping ([[String: Any]]) -> Void) {
-        let uid = store.config.myUserId
-        guard !uid.isEmpty else { return }
-        let encUid = uid.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? uid
+        guard !store.config.myUserId.isEmpty else { return }
         let encRoom = (inCallRoom ?? "").addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""
-        guard let req = makeRequest("/api/users/events?userId=\(encUid)&inCall=\(encRoom)") else { return }
-        URLSession.shared.dataTask(with: req) { data, _, _ in
+        userCall("/api/users/events?inCall=\(encRoom)", method: "GET") { data, _, _ in
             guard let evs = Self.json(data)?["events"] as? [[String: Any]] else { return }
             DispatchQueue.main.async { completion(evs) }
-        }.resume()
+        }
     }
 }

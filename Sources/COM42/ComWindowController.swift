@@ -74,6 +74,18 @@ final class ComAppState: ObservableObject {
     @Published var isRegistered: Bool = false
     @Published var myPhone: String = ""
     @Published var myDisplayName: String = ""
+    // Blocking and reporting (ComSafety.swift)
+    @Published var blockedPeople: [ComBlockedPerson] = []
+    @Published var pendingBlock: ComPersonRef? = nil
+    @Published var reportTarget: ComReportTarget? = nil
+    @Published var revealedMessageIds: Set<String> = []
+    @Published var callPeers: [ComCallPeerInfo] = []
+    @Published var callIsHost = false
+    // Terms of use (ComTerms.swift): asked once per version before the first message, file, reaction, room or call.
+    let terms = ComTermsGate(root: ComStore.dataRoot)
+    @Published var showTerms = false
+    @Published var termsAcceptance: ComTermsAcceptance?
+    private var callPageTimer: Timer?
 
     private var chatSyncTimer: Timer?
     private var directoryTimer: Timer?
@@ -84,6 +96,15 @@ final class ComAppState: ObservableObject {
     weak var activeCallWebView: WKWebView? = nil
 
     init() {
+        termsAcceptance = terms.acceptance
+        terms.onAsk = { [weak self] in self?.presentTerms() }
+        blockedPeople = ComBlockList.shared.people
+        ComBlockList.shared.onChange = { [weak self] in
+            guard let self else { return }
+            self.blockedPeople = ComBlockList.shared.people
+            self.refreshOnlinePresence()
+            self.screenCallPage()
+        }
         syncFromStore()
         ComStore.shared.onChange = { [weak self] in
             DispatchQueue.main.async { self?.syncFromStore() }
@@ -108,24 +129,31 @@ final class ComAppState: ObservableObject {
         directoryTimer = Timer.scheduledTimer(withTimeInterval: 30.0, repeats: true) { [weak self] _ in
             guard self != nil else { return }
             ComRelayClient.shared.sendHeartbeat()
-            ComRelayClient.shared.matchContacts()
         }
         presenceTimer = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: true) { [weak self] _ in
             self?.pollPresenceAndCalls()
         }
         ComRelayClient.shared.sendHeartbeat()
-        ComRelayClient.shared.matchContacts()
         refreshOnlinePresence()
         ComNotifications.requestPermission()
     }
 
     private var presenceTick = 0
+    private var declinedCallIds: Set<String> = []
     private func pollPresenceAndCalls() {
         guard !ComStore.shared.config.myUserId.isEmpty else { return }
         presenceTick += 1
         if presenceTick % 5 == 0 { refreshOnlinePresence() }
-        ComRelayClient.shared.pollCallEvents(inCallRoom: inCallRoomSlug) { [weak self] events in
+        ComRelayClient.shared.pollCallEvents(inCallRoom: inCallRoomSlug) { [weak self] allEvents in
             guard let self else { return }
+            // Blocked people's invites are declined at once, without a ring, banner or notification.
+            let screened = ComCallScreening.split(allEvents, blocked: ComBlockList.shared)
+            for d in screened.decline where !self.declinedCallIds.contains(d.callId) {
+                self.declinedCallIds.insert(d.callId)
+                ComRelayClient.shared.respondToCall(callId: d.callId, toUserId: d.fromUserId, roomSlug: d.roomSlug, action: "decline")
+            }
+            if let current = self.incomingCall, ComBlockList.shared.isBlocked(id: current.fromUserId) { self.incomingCall = nil }
+            let events = screened.keep
             var foundRing: ComIncomingCall? = nil
             for ev in events {
                 let type = (ev["type"] as? String) ?? ""
@@ -175,18 +203,133 @@ final class ComAppState: ObservableObject {
     func refreshOnlinePresence() {
         var ids = ComStore.shared.rooms.compactMap(\.peerUserId)
         ids.append(contentsOf: OFF42ContactStore.shared.contacts.compactMap(\.registeredUserId))
+        // Blocked people's presence is neither asked for nor shown.
+        ids.removeAll { ComBlockList.shared.isBlocked(id: $0) }
         ComRelayClient.shared.fetchPresence(userIds: ids) { [weak self] map in
             guard let self else { return }
-            self.onlineUserIds = Set(map.filter { $0.value }.keys)
+            self.onlineUserIds = ComPeople.visiblePresence(map, blocked: ComBlockList.shared)
         }
     }
 
     func isPeerOnline(_ userId: String?) -> Bool {
-        guard let uid = userId, !uid.isEmpty else { return false }
+        guard let uid = userId, !uid.isEmpty, !ComBlockList.shared.isBlocked(id: uid) else { return false }
         return onlineUserIds.contains(uid)
     }
 
+    // MARK: Terms of use
+
+    /// True when the current terms are accepted; otherwise asks for them and runs `retry` after "I Agree".
+    func termsAccepted(orRetry retry: @escaping () -> Void) -> Bool {
+        if terms.isAccepted { return true }
+        terms.require(retry)
+        return false
+    }
+
+    /// Shows the terms once no other sheet is on the window (a sheet that started the action may still be closing).
+    private func presentTerms(attempt: Int = 0) {
+        let sheetOpen = NSApp.windows.contains { $0.attachedSheet?.isVisible == true }
+        if sheetOpen && attempt < 12 {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in self?.presentTerms(attempt: attempt + 1) }
+        } else {
+            showTerms = true
+        }
+    }
+
+    func agreeToTerms() {
+        showTerms = false
+        // The waiting action runs after the sheet has closed (it may open the call or another sheet).
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
+            guard let self else { return }
+            self.terms.agree()
+            self.termsAcceptance = self.terms.acceptance
+        }
+    }
+
+    func cancelTerms() {
+        showTerms = false
+        terms.cancel()
+    }
+
+    /// "New Call by Link" / "Meeting by Link": a new room, its call and the link copied.
+    func startQuickMeeting() {
+        guard termsAccepted(orRetry: { [weak self] in self?.startQuickMeeting() }) else { return }
+        let r = ComStore.shared.createQuickMeeting()
+        startCall(in: r, audioOnly: false)
+        copyInvite(for: r)
+    }
+
+    func react(_ emoji: String, to msg: ComChatMessage, in room: ComRoom) {
+        guard termsAccepted(orRetry: { [weak self] in self?.react(emoji, to: msg, in: room) }) else { return }
+        ComRelayClient.shared.react(room: room, messageId: msg.id, emoji: emoji)
+    }
+
+    // MARK: Blocking and reporting
+
+    /// Account ids this device knows as COM42 people (contacts, direct chats).
+    var knownAccounts: Set<String> {
+        Set(OFF42ContactStore.shared.contacts.compactMap(\.registeredUserId) + ComStore.shared.rooms.compactMap(\.peerUserId))
+    }
+
+    func sender(of msg: ComChatMessage, in room: ComRoom) -> ComPersonRef? {
+        ComPeople.sender(of: msg, in: room, myUserId: ComStore.shared.config.myUserId,
+                         myName: ComStore.shared.config.displayName, knownAccounts: knownAccounts)
+    }
+
+    func isFromBlocked(_ msg: ComChatMessage, in room: ComRoom) -> Bool {
+        !blockedPeople.isEmpty && ComBlockList.shared.isBlocked(sender(of: msg, in: room))
+    }
+
+    func block(_ ref: ComPersonRef, toast: Bool = true) {
+        ComBlockList.shared.block(ref)
+        if incomingCall.map({ ComBlockList.shared.isBlocked(id: $0.fromUserId) }) == true { declineIncomingCall() }
+        ComStore.shared.refreshPreviews()
+        if toast { showToast(L("%@ is blocked", ref.name)) }
+    }
+
+    func unblock(_ person: ComBlockedPerson) {
+        ComBlockList.shared.unblock(person)
+        ComStore.shared.refreshPreviews()
+        showToast(L("%@ is unblocked", person.name.isEmpty ? person.id : person.name))
+    }
+
+    /// Blocked people cannot be written to, called or added to a room from this device.
+    private func refuseIfBlocked(_ userId: String?, name: String) -> Bool {
+        guard ComBlockList.shared.isBlocked(id: userId) else { return false }
+        showToast(L("You blocked %@. Unblock them in Settings to write or call.", name))
+        return true
+    }
+
+    func removeFromCall(_ peer: ComCallPeerInfo) {
+        activeCallWebView?.evaluateJavaScript(ComCallPage.kickScript(peer.id))
+        showToast(L("%@ was removed from the call", peer.name))
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in self?.pollCallPage() }
+    }
+
+    /// Reads the call page's participants and hides blocked ones in it (every 1.5 s while a call is open).
+    private func startCallPagePolling() {
+        callPageTimer?.invalidate()
+        callPageTimer = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: true) { [weak self] _ in self?.pollCallPage() }
+    }
+
+    private func pollCallPage() {
+        guard let wv = activeCallWebView, inCallRoomSlug != nil else { return }
+        wv.evaluateJavaScript(ComCallPage.snapshotScript) { [weak self] result, _ in
+            guard let self, let json = result as? String, let snap = ComCallPage.parse(json) else { return }
+            if self.callPeers != snap.peers { self.callPeers = snap.peers }
+            if self.callIsHost != snap.isHost { self.callIsHost = snap.isHost }
+        }
+        screenCallPage()
+    }
+
+    func screenCallPage() {
+        guard let wv = activeCallWebView, inCallRoomSlug != nil else { return }
+        let ids = ComBlockList.shared.people.map(\.id).filter { !$0.hasPrefix("name:") }
+        wv.evaluateJavaScript(ComCallPage.screeningScript(blockedIds: ids))
+    }
+
     func startCall(in room: ComRoom, audioOnly: Bool) {
+        if room.kind == .direct, refuseIfBlocked(room.peerUserId, name: room.title) { return }
+        guard termsAccepted(orRetry: { [weak self] in self?.startCall(in: room, audioOnly: audioOnly) }) else { return }
         syncFromStore()
         selectedRoomId = room.id
         activeCallRoom = room
@@ -197,6 +340,7 @@ final class ComAppState: ObservableObject {
         callMicMuted = false
         inCallRoomSlug = room.slug
         ComRelayClient.shared.setInCall(roomSlug: room.slug)
+        startCallPagePolling()
 
         if room.kind == .direct {
             let token = room.hostToken ?? UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
@@ -232,6 +376,10 @@ final class ComAppState: ObservableObject {
 
     func acceptIncomingCall(withVideo: Bool) {
         guard let call = incomingCall else { return }
+        guard termsAccepted(orRetry: { [weak self] in
+            guard let self, self.incomingCall?.id == call.id else { return }
+            self.acceptIncomingCall(withVideo: withVideo)
+        }) else { return }
         incomingCall = nil
         ComRelayClient.shared.respondToCall(callId: call.id, toUserId: call.fromUserId, roomSlug: call.roomSlug, action: "accept")
         let room = ComStore.shared.ensureRoom(slug: call.roomSlug, title: call.fromName, kind: .direct, asHost: false)
@@ -245,10 +393,16 @@ final class ComAppState: ObservableObject {
         callMicMuted = false
         inCallRoomSlug = room.slug
         ComRelayClient.shared.setInCall(roomSlug: room.slug)
+        startCallPagePolling()
     }
 
     func declineIncomingCall(quickText: String? = nil) {
         guard let call = incomingCall else { return }
+        // A quick reply is a message: it needs the terms (a plain decline does not).
+        if let qt = quickText, !qt.isEmpty, !termsAccepted(orRetry: { [weak self] in
+            guard let self, self.incomingCall?.id == call.id else { return }
+            self.declineIncomingCall(quickText: qt)
+        }) { return }
         incomingCall = nil
         ComRelayClient.shared.respondToCall(callId: call.id, toUserId: call.fromUserId, roomSlug: call.roomSlug, action: "decline", quickText: quickText)
         if let qt = quickText, !qt.isEmpty {
@@ -276,6 +430,10 @@ final class ComAppState: ObservableObject {
         inCallCallingName = nil
         isCallCollapsed = false
         activeCallWebView = nil
+        callPageTimer?.invalidate()
+        callPageTimer = nil
+        callPeers = []
+        callIsHost = false
         ComRelayClient.shared.setInCall(roomSlug: nil)
     }
 
@@ -298,6 +456,7 @@ final class ComAppState: ObservableObject {
             ComStore.shared.config.myUsername = acc.username
             if !acc.phone.isEmpty { ComStore.shared.config.myPhone = acc.phone }
         }
+        ComBlockList.shared.use(account: acc.isSignedIn ? acc.userId : ComStore.shared.config.myUserId)
         rooms = ComStore.shared.rooms
         messages = ComStore.shared.messages
         isRegistered = acc.isSignedIn || ComStore.shared.config.isRegistered
@@ -344,6 +503,7 @@ final class ComAppState: ObservableObject {
     }
 
     func openChat(with contact: OFF42Contact, startCall: Bool = false, audioOnly: Bool = false) {
+        if refuseIfBlocked(contact.registeredUserId, name: contact.name) { return }
         let r = ComStore.shared.openDirectChat(with: contact)
         sidebarTab = .chats
         selectedRoomId = r.id
@@ -363,15 +523,12 @@ final class ComAppState: ObservableObject {
 
     func syncAddressBookAndMatch() {
         contactSyncMessage = L("Syncing contacts…")
+        // Mac Contacts stay on this Mac: they are never sent to the relay (people are found only by Dannie ID).
         OFF42ContactStore.shared.importFromMacOSContacts()
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
-            ComRelayClient.shared.matchContacts { found in
-                self.contactSyncMessage = found > 0
-                    ? L("Found on COM42: %d", found)
-                    : L("Contacts updated")
-                DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) {
-                    self.contactSyncMessage = nil
-                }
+            self.contactSyncMessage = L("Contacts updated")
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) {
+                self.contactSyncMessage = nil
             }
         }
     }
@@ -419,11 +576,28 @@ struct CallWebView: NSViewRepresentable {
         return c
     }
 
+    /// Signed in, the page receives the account's access token as `window.COM42_BEARER` (never in the URL) and
+    /// exchanges it for a room token, so direct-message rooms — open only to their two accounts — admit the call.
+    static func bearerScript(_ token: String) -> String? {
+        guard !token.isEmpty, let data = try? JSONSerialization.data(withJSONObject: [token]),
+              let list = String(data: data, encoding: .utf8) else { return nil }
+        return "window.COM42_BEARER=\(list.dropFirst().dropLast());"
+    }
+
+    static func installBearer(in ucc: WKUserContentController) {
+        ucc.removeAllUserScripts()
+        let acc = OFF42AccountStore.shared.account
+        guard acc.isSignedIn, OFF42AccountStore.secondsLeft(acc.sessionToken) > 20,
+              let js = bearerScript(acc.sessionToken) else { return }
+        ucc.addUserScript(WKUserScript(source: js, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+    }
+
     func makeNSView(context: Context) -> WKWebView {
         let cfg = WKWebViewConfiguration()
         cfg.mediaTypesRequiringUserActionForPlayback = []
         cfg.preferences.isElementFullscreenEnabled = true
         cfg.userContentController.add(context.coordinator, name: "com42")
+        Self.installBearer(in: cfg.userContentController)
         let wv = WKWebView(frame: .zero, configuration: cfg)
         wv.uiDelegate = context.coordinator
         context.coordinator.loadedURL = url
@@ -439,6 +613,7 @@ struct CallWebView: NSViewRepresentable {
         ComAppState.shared.activeCallWebView = nsView
         if context.coordinator.loadedURL != url {
             context.coordinator.loadedURL = url
+            Self.installBearer(in: nsView.configuration.userContentController)
             nsView.load(URLRequest(url: url))
         }
     }
@@ -715,7 +890,6 @@ struct ComRootView: View {
                         OFF42SignInCard(onSignedIn: {
                             state.guestMode = false
                             state.syncFromStore()
-                            ComRelayClient.shared.matchContacts()
                         })
 
                         Divider()
@@ -785,6 +959,12 @@ struct ComRootView: View {
                         .opacity(state.isCallCollapsed ? 0.001 : 1)
                         .allowsHitTesting(!state.isCallCollapsed)
 
+                        if !state.isCallCollapsed {
+                            ComCallPeopleButton(room: room)
+                                .padding(.top, 10)
+                                .zIndex(15)
+                        }
+
                         if state.isCallCollapsed {
                             floatingCallCapsule(room: room)
                                 .padding(.top, 12)
@@ -809,11 +989,29 @@ struct ComRootView: View {
         .sheet(isPresented: $state.showProfileSheet) {
             OFF42AccountSheet(onChanged: {
                 state.syncFromStore()
-                ComRelayClient.shared.matchContacts()
             })
         }
         .sheet(isPresented: $state.showAddContactSheet) { AddContactSheet() }
         .sheet(isPresented: $state.showSettingsSheet) { ServerSettingsSheet() }
+        .sheet(item: $state.reportTarget) { target in ComReportSheet(target: target) }
+        .sheet(isPresented: $state.showTerms) {
+            ComTermsSheet(changed: state.terms.acceptedOlderVersion, agree: { state.agreeToTerms() }, cancel: { state.cancelTerms() })
+        }
+        .alert(L("Block %@?", state.pendingBlock?.name ?? ""), isPresented: Binding(
+            get: { state.pendingBlock != nil }, set: { if !$0 { state.pendingBlock = nil } })) {
+            Button(L("Block"), role: .destructive) {
+                if let ref = state.pendingBlock { state.block(ref) }
+                state.pendingBlock = nil
+            }
+            Button(L("Cancel"), role: .cancel) { state.pendingBlock = nil }
+        } message: {
+            if let ref = state.pendingBlock, !ref.isAccount, let slug = ref.roomSlug {
+                Text(L("You won’t see their messages or when they’re online, and their calls are declined without ringing. They aren’t told. This applies to COM42 on this device.")
+                     + "\n\n" + L("This guest joined without an account, so they are blocked only in “%@”.", state.rooms.first { $0.slug == slug }?.title ?? slug))
+            } else {
+                Text(L("You won’t see their messages or when they’re online, and their calls are declined without ringing. They aren’t told. This applies to COM42 on this device."))
+            }
+        }
         .alert(L("The file is too large to relay through the server"), isPresented: $state.showFileTooLargeAlert) {
             Button(L("OK"), role: .cancel) {}
         } message: {
@@ -849,9 +1047,7 @@ struct ComRootView: View {
         Menu {
             Button(L("New Chat…")) { state.showAddContactSheet = true }
             Button(L("New Call by Link")) {
-                let r = ComStore.shared.createQuickMeeting()
-                state.startCall(in: r, audioOnly: false)
-                state.copyInvite(for: r)
+                state.startQuickMeeting()
             }
             .disabled(!accountStore.account.callsAllowed)
             Button(L("New Meeting…")) { state.showNewRoomSheet = true }
@@ -941,7 +1137,7 @@ struct ComRootView: View {
                     HStack(spacing: 8) {
                         AppleIconView("person", side: 16)
                             .foregroundStyle(.secondary)
-                        Text(L("Add by Phone or @Name…"))
+                        Text(L("Add by Dannie ID…"))
                             .font(.system(size: 12.5))
                     }
                 }
@@ -963,7 +1159,7 @@ struct ComRootView: View {
                     }
                 }
             } else if registeredContacts.isEmpty {
-                Text(L("Choose “Sync Mac Contacts” to find people you know who already use COM42."))
+                Text(L("Add people by their Dannie ID to call and message them in COM42."))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .padding(.vertical, 8)
@@ -976,9 +1172,7 @@ struct ComRootView: View {
         List(selection: $state.selectedRoomId) {
             Section {
                 Button {
-                    let r = ComStore.shared.createQuickMeeting()
-                    state.startCall(in: r, audioOnly: false)
-                    state.copyInvite(for: r)
+                    state.startQuickMeeting()
                 } label: {
                     Label { Text(L("New Call by Link")) } icon: { ComIcon(glyph: .video, size: 16) }
                         .font(.system(size: 13, weight: .semibold))
@@ -1013,7 +1207,8 @@ struct ComRootView: View {
                     .fill(registered ? accent.opacity(0.18) : Color.secondary.opacity(0.14))
                     .frame(width: 30, height: 30)
                     .overlay(Text(c.displayInitials).font(.system(size: 11, weight: .semibold)).foregroundStyle(registered ? accent : .secondary))
-                if registered && (c.isOnline == true || state.isPeerOnline(c.registeredUserId)) {
+                if registered && !ComBlockList.shared.isBlocked(id: c.registeredUserId)
+                    && (c.isOnline == true || state.isPeerOnline(c.registeredUserId)) {
                     Circle().fill(Color.green).frame(width: 8, height: 8)
                         .overlay(Circle().stroke(Color(nsColor: .windowBackgroundColor), lineWidth: 1.5))
                 }
@@ -1046,6 +1241,20 @@ struct ComRootView: View {
         .contentShape(Rectangle())
         .onTapGesture {
             if registered { state.openChat(with: c, startCall: false) }
+        }
+        .contextMenu {
+            if let ref = ComPeople.contact(c) { personMenuItems(ref, roomSlug: nil) }
+        }
+    }
+
+    /// Report and Block/Unblock for a person (contact, direct chat, message sender).
+    @ViewBuilder
+    private func personMenuItems(_ ref: ComPersonRef, roomSlug: String?, message: ComChatMessage? = nil) -> some View {
+        Button(L("Report…")) { state.reportTarget = ComReportTarget(person: ref, roomSlug: roomSlug, message: message) }
+        if let entry = ComBlockList.shared.entry(for: ref) {
+            Button(L("Unblock")) { state.unblock(entry) }
+        } else {
+            Button(L("Block…")) { state.pendingBlock = ref }
         }
     }
 
@@ -1274,16 +1483,14 @@ struct ComRootView: View {
                     .foregroundStyle(accent)
                 Text("COM42")
                     .font(.system(size: 22, weight: .bold))
-                Text(L("Messages and calls in one window. Sign in to find people from your contacts, or start a meeting by link that guests join without an account."))
+                Text(L("Messages and calls in one window. Sign in to call and message people by their Dannie ID, or start a meeting by link that guests join without an account."))
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: 380)
                 HStack(spacing: 10) {
                     Button {
-                        let r = ComStore.shared.createQuickMeeting()
-                        state.startCall(in: r, audioOnly: false)
-                        state.copyInvite(for: r)
+                        state.startQuickMeeting()
                     } label: {
                         Label { Text(L("Meeting by Link")) } icon: { AppleIconView("video.fill", side: 15, solid: true) }
                             .fontWeight(.semibold)
@@ -1433,6 +1640,19 @@ struct ComRootView: View {
                         state.startCall(in: room, audioOnly: false)
                     }
                     .disabled(!accountStore.account.callsAllowed)
+                    if let peer = ComPeople.directPeer(of: room) {
+                        Menu {
+                            personMenuItems(peer, roomSlug: room.slug)
+                        } label: {
+                            AppleIconView("more", side: 16)
+                        }
+                        .menuStyle(.borderlessButton)
+                        .menuIndicator(.hidden)
+                        .fixedSize()
+                        .help(L("More"))
+                        .accessibilityLabel(L("More"))
+                        .accessibilityIdentifier("com-chat-more")
+                    }
                 }
             }
         }
@@ -1560,6 +1780,22 @@ struct ComRootView: View {
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 2)
+        } else if !isMine && !state.revealedMessageIds.contains(msg.id) && state.isFromBlocked(msg, in: room) {
+            // A blocked person's message: one quiet line, shown on request.
+            HStack(spacing: 8) {
+                AppleIconView("eyeOff", side: 14).foregroundStyle(.secondary)
+                Text(L("Message from a blocked person"))
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+                Button(L("Show")) { state.revealedMessageIds.insert(msg.id) }
+                    .buttonStyle(.link)
+                    .font(.system(size: 12))
+                    .accessibilityIdentifier("com-blocked-show")
+                Spacer()
+            }
+            .padding(.vertical, 2)
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("com-blocked-message")
         } else {
             HStack(alignment: .bottom, spacing: 8) {
                 if isMine { Spacer(minLength: 80) }
@@ -1585,6 +1821,19 @@ struct ComRootView: View {
                     if hoveredMsgId == msg.id { hoverActions(msg, isMine: isMine, in: room) }
                 }
                 .onHover { inside in hoveredMsgId = inside ? msg.id : nil }
+                .contextMenu {
+                    Button(L("Reply")) { state.replyingTo = msg }
+                    if !msg.body.isEmpty {
+                        Button(L("Copy")) {
+                            NSPasteboard.general.clearContents()
+                            NSPasteboard.general.setString(msg.body, forType: .string)
+                        }
+                    }
+                    if !isMine, let ref = state.sender(of: msg, in: room) {
+                        Divider()
+                        personMenuItems(ref, roomSlug: room.slug, message: msg)
+                    }
+                }
                 if !isMine { Spacer(minLength: 80) }
             }
         }
@@ -1780,7 +2029,7 @@ struct ComRootView: View {
                     let cnt = reacts[emoji]?.count ?? 0
                     if cnt > 0 {
                         Button {
-                            ComRelayClient.shared.react(room: room, messageId: msg.id, emoji: emoji)
+                            state.react(emoji, to: msg, in: room)
                         } label: {
                             Text("\(emoji) \(cnt)")
                                 .font(.system(size: 11))
@@ -1798,7 +2047,7 @@ struct ComRootView: View {
     private func hoverActions(_ msg: ComChatMessage, isMine: Bool, in room: ComRoom) -> some View {
         HStack(spacing: 4) {
             ForEach(["👍", "❤️", "🔥"], id: \.self) { em in
-                Button(em) { ComRelayClient.shared.react(room: room, messageId: msg.id, emoji: em) }
+                Button(em) { state.react(em, to: msg, in: room) }
                     .buttonStyle(.plain).font(.system(size: 11))
             }
             Button { state.replyingTo = msg } label: {
@@ -1843,6 +2092,7 @@ struct ComRootView: View {
     }
 
     private func sendQuickMeetingInvite(in room: ComRoom) {
+        guard state.termsAccepted(orRetry: { sendQuickMeetingInvite(in: room) }) else { return }
         let meet = ComStore.shared.createQuickMeeting()
         let link = ComStore.shared.inviteLink(for: meet)
         NSPasteboard.general.clearContents()
@@ -1861,6 +2111,8 @@ struct ComRootView: View {
     private func sendDraft(in room: ComRoom) {
         let t = draftText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty else { return }
+        // The draft stays in the field until the terms are accepted (Cancel keeps it).
+        guard room.kind == .saved || state.termsAccepted(orRetry: { sendDraft(in: room) }) else { return }
         let rep = state.replyingTo
         draftText = ""
         state.replyingTo = nil
@@ -1888,6 +2140,7 @@ struct ComRootView: View {
     }
 
     private func attachFile(to room: ComRoom) {
+        guard room.kind == .saved || state.termsAccepted(orRetry: { attachFile(to: room) }) else { return }
         let panel = NSOpenPanel()
         panel.canChooseFiles = true
         panel.allowsMultipleSelection = false
@@ -1912,6 +2165,7 @@ struct ComRootView: View {
             )
             return
         }
+        guard state.termsAccepted(orRetry: { sendFile(url, to: room) }) else { return }
 
         // Enforce 8 MB ephemeral server relay limit up front
         let fileSize = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
@@ -1965,101 +2219,58 @@ struct ComRootView: View {
 
 // MARK: - Sheets (Phone Registration, Add Contact, New Room, Join Link, Settings)
 
-private struct ProfileRegisterSheet: View {
-    @Environment(\.dismiss) var dismiss
-    @State private var name = ComStore.shared.config.displayName
-    @State private var phone = ComStore.shared.config.myPhone
-    @State private var username = ComStore.shared.config.myUsername
-    @State private var errorMsg: String? = nil
-    @State private var busy = false
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text(L("COM42 Profile")).font(.title3.bold())
-            Text(L("Add your phone number so people who have it in their contacts can find you on COM42. Only a SHA-256 hash of the number is sent.")).font(.caption).foregroundStyle(.secondary)
-            Form {
-                TextField(L("Your name"), text: $name)
-                TextField(L("Phone (for example +370 612 34567)"), text: $phone)
-                TextField(L("@username (optional)"), text: $username)
-            }
-            .formStyle(.grouped)
-            if let errorMsg {
-                Text(errorMsg).font(.caption).foregroundStyle(.red)
-            }
-            HStack {
-                Spacer()
-                Button(L("Cancel")) { dismiss() }
-                Button(busy ? L("Saving…") : L("Save and Sign In")) {
-                    busy = true; errorMsg = nil
-                    ComRelayClient.shared.register(phone: phone, displayName: name, username: username) { res in
-                        busy = false
-                        switch res {
-                        case .success:
-                            ComAppState.shared.syncFromStore()
-                            ComRelayClient.shared.matchContacts()
-                            dismiss()
-                        case .failure(let err):
-                            errorMsg = err.localizedDescription
-                        }
-                    }
-                }
-                .buttonStyle(.borderedProminent)
-                .disabled(busy || phone.filter(\.isNumber).count < 7)
-            }
-        }
-        .padding(22)
-        .frame(width: 430)
-    }
-}
-
 private struct AddContactSheet: View {
     @Environment(\.dismiss) var dismiss
     @State private var name = ""
-    @State private var phoneOrUser = ""
+    @State private var dnccId = ""
     @State private var foundMatches: [[String: Any]] = []
     @State private var searched = false
 
+    /// People are found only by their exact Dannie ID; the relay answers the account, the Dannie ID and the name —
+    /// never an email or phone number.
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text(L("Add Contact")).font(.title3.bold())
-            Text(L("Find a person by their DNN ID, phone number or primary email.")).font(.caption).foregroundStyle(.secondary)
+            Text(L("Find a person by their Dannie ID (DN- and ten digits).")).font(.caption).foregroundStyle(.secondary)
             TextField(L("Contact name (optional)"), text: $name).textFieldStyle(.roundedBorder)
             HStack {
-                TextField(L("DN-1234567890, phone or email"), text: $phoneOrUser).textFieldStyle(.roundedBorder)
+                TextField("DN-1234567890", text: $dnccId).textFieldStyle(.roundedBorder)
                 Button(L("Find")) {
-                    ComRelayClient.shared.lookupUser(phoneOrUser) { arr in
+                    ComRelayClient.shared.lookupUser(dnccId) { arr in
                         foundMatches = arr
                         searched = true
                     }
                 }
                 .buttonStyle(.borderedProminent)
-                .disabled(phoneOrUser.trimmingCharacters(in: .whitespaces).isEmpty)
+                .disabled(ComRelayClient.lookupQuery(dnccId) == nil)
             }
             if !foundMatches.isEmpty {
                 ForEach(0..<foundMatches.count, id: \.self) { i in
                     let m = foundMatches[i]
                     let dn = (m["displayName"] as? String) ?? L("User")
-                    let pe = (m["primaryEmail"] as? String) ?? ""
+                    let dnId = (m["dnccId"] as? String) ?? ""
                     let uid = (m["userId"] as? String) ?? ""
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(dn).fontWeight(.semibold)
-                            Text(pe.isEmpty ? uid : "\(pe) · \(uid)")
-                                .font(.caption).foregroundStyle(.secondary)
+                            Text(dn.isEmpty ? dnId : dn).fontWeight(.semibold)
+                            Text(dnId).font(.caption.monospaced()).foregroundStyle(.secondary)
                         }
                         Spacer()
+                        if ComBlockList.shared.isBlocked(id: uid) {
+                            Text(L("Blocked")).font(.caption).foregroundStyle(.red)
+                        }
                         Button(L("Add")) {
                             let c = OFF42Contact(
                                 id: "u-\(uid)",
-                                name: name.isEmpty ? dn : name,
-                                email: pe,
-                                phone: OFF42Contact.normalizePhone(phoneOrUser),
+                                name: name.isEmpty ? (dn.isEmpty ? dnId : dn) : name,
+                                email: "",
+                                phone: "",
                                 company: "",
                                 com42Slug: "",
                                 favorite: false,
                                 source: "com42",
                                 registeredUserId: uid,
-                                username: m["username"] as? String,
+                                username: nil,
                                 isOnline: m["online"] as? Bool
                             )
                             OFF42ContactStore.shared.upsert(c)
@@ -2067,37 +2278,19 @@ private struct AddContactSheet: View {
                             dismiss()
                         }
                         .buttonStyle(.borderedProminent)
+                        .disabled(ComBlockList.shared.isBlocked(id: uid))
                     }
                     .padding(8)
                     .background(Color.green.opacity(0.10))
                     .clipShape(RoundedRectangle(cornerRadius: 8))
                 }
             } else if searched {
-                Text(L("Not on COM42 yet. Save the contact and it appears here once they sign up with this phone number."))
+                Text(L("No one with this Dannie ID uses COM42 yet."))
                     .font(.caption).foregroundStyle(.secondary)
             }
             HStack {
                 Spacer()
                 Button(L("Cancel")) { dismiss() }
-                Button(L("Save Contact")) {
-                    let norm = OFF42Contact.normalizePhone(phoneOrUser)
-                    let c = OFF42Contact(
-                        id: UUID().uuidString,
-                        name: name.isEmpty ? phoneOrUser : name,
-                        email: "",
-                        phone: norm.isEmpty ? phoneOrUser : norm,
-                        company: "",
-                        com42Slug: "",
-                        favorite: false,
-                        source: "com42"
-                    )
-                    OFF42ContactStore.shared.upsert(c)
-                    ComRelayClient.shared.matchContacts()
-                    ComAppState.shared.sidebarTab = .contacts
-                    dismiss()
-                }
-                .buttonStyle(.borderedProminent)
-                .disabled(phoneOrUser.trimmingCharacters(in: .whitespaces).isEmpty)
             }
         }
         .padding(22)
@@ -2170,6 +2363,8 @@ private struct ServerSettingsSheet: View {
                 TextField(L("Server address"), text: $baseURL)
                 TextField("WebSocket / SFU", text: $sfuURL)
                 OFF42ContactsSyncSection()
+                ComBlockedPeopleSection()
+                ComTermsSection()
             }
             .formStyle(.grouped)
             HStack {
@@ -2187,7 +2382,7 @@ private struct ServerSettingsSheet: View {
             }
         }
         .padding(22)
-        .frame(width: 430)
+        .frame(width: 430, height: 560)
     }
 }
 

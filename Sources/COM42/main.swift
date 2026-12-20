@@ -38,7 +38,19 @@ enum ComSelfTest {
         let onSel = ComRoomAvatar.colors(tint: .blue, onSelection: true)
         check(onSel.ink == .white && ComRoomAvatar.colors(tint: .blue, onSelection: false).ink != .white,
               "Avatar initials turn white on a selected chat row")
+        // The organizer's host key goes to the call page only in the URL fragment (never sent to a server), and the
+        // account token only as a page global.
+        let hosted = ComRoom(id: "room-hk", slug: "hk-room", title: fixtureTitle, kind: .meeting, participants: [], hostToken: "abc123")
+        let callURL = ComStore.shared.embedCallURL(for: hosted)
+        check(callURL?.fragment == "hk=abc123" && callURL?.query?.contains("abc123") == false,
+              "Call page gets the host key in the fragment, not the query")
+        check(CallWebView.bearerScript("h.p.s") == "window.COM42_BEARER=\"h.p.s\";" && CallWebView.bearerScript("") == nil,
+              "Call page receives the account token as a script global")
+        check(OFF42AccountStore.secondsLeft("e30.eyJleHAiOjB9.x") < 0 && OFF42AccountStore.secondsLeft("garbage") == 0,
+              "Access token expiry is read from the token")
         ComInterchangeSelfTest.run { name, ok in check(ok, name) }
+        ComSafetySelfTest.run { ok, name in check(ok, name) }
+        ComTermsSelfTest.run { ok, name in check(ok, name) }
         OFF42ContactsSelfTest.run { ok, name in check(ok, name) }
         print("COM42 self-test: \(passed)/\(passed + failed) passed")
         return failed == 0 ? 0 : 1
@@ -179,7 +191,7 @@ enum ComDemo {
         guard !store.rooms.contains(where: { $0.slug == "dm-demo" }) else { return }
         let peer = "Irina Sokolova"
         store.rooms.insert(ComRoom(id: "room-dm-demo", slug: "dm-demo", title: peer, kind: .direct,
-                                   participants: [store.config.displayName, peer]), at: 0)
+                                   participants: [store.config.displayName, peer], peerUserId: "u-irina"), at: 0)
         let sampleTeam = "Expo 2027"  // K42_SAMPLE demo content (a room name), not interface text
         store.rooms.insert(ComRoom(id: "room-team", slug: "expo-team", title: sampleTeam, kind: .meeting,
                                    participants: [], lastMessagePreview: "Stand approved", lastMessageTime: "11:20"), at: 1)

@@ -45,6 +45,33 @@ calls and voice messages, Contacts for EML42 address suggestions and COM42 conta
 CAL42's system calendars (contact pickers and the system event editor need none). Photos are only picked through the
 system picker, so no Photos text is declared.
 
+COM42 safety (2026-12-20): Block (message, direct chat, contact or call participant; per Dannie account, on the
+device: hidden messages with Show, call invitations declined without ringing, presence hidden, no adding or calling),
+Report… (a prefilled email to info@dnn.cc in Mail that the user sends; reason, details, reporter Dannie ID, reported
+person, room, message ID, time and text; optional Also block) and, for the host, Remove from Call. Settings ›
+Blocked People lists and unblocks. Deleting the account also removes the COM42 directory entry
+(`/api/users/unlink-dnn`), as on the Mac. Relay requests carry the login.dannie.cc access token (refreshed a minute
+before it expires) or, for guests, a room token from the relay; the organizer's host key and room token reach the call
+page only in the URL fragment (`server/com42-relay/API.md`; relay rework of 2026-12-20, not yet deployed).
+
+Network and privacy per edition (2026-12-20). The screens of the four suite apps live in `OFF42/Views/Suite`;
+[`project.yml`](project.yml) adds them only to the apps that show them (OFF42: all four; EML42 `Eml*`, COM42 `Com*`,
+CAL42 `Cal*`, NOT42 `Not*`), with the compilation conditions `SUITE_MAIL`, `SUITE_COM`, `SUITE_CAL` and `SUITE_NOTES`
+guarding `RootView.suiteRoot`. The seven editors therefore contain no mail, call or calendar-subscription code:
+
+| Edition | Network | Data the publisher receives | Privacy manifest |
+| --- | --- | --- | --- |
+| DOC42, XLS42, PPT42, PDF42, IMG42, SCN42, LBL42, NOT42 | none | none | [`PrivacyInfo/Editors`](PrivacyInfo/Editors/PrivacyInfo.xcprivacy) |
+| EML42 | IMAP/SMTP (Network.framework) to the user's own mail servers; remote content in messages is blocked | none | [`PrivacyInfo/EML42`](PrivacyInfo/EML42/PrivacyInfo.xcprivacy) |
+| CAL42 | `URLSession` fetches of the webcal/https subscriptions the user adds | none | [`PrivacyInfo/CAL42`](PrivacyInfo/CAL42/PrivacyInfo.xcprivacy) |
+| COM42 | relay `https://com.off42.cc` (rooms, chat, files, presence, call page in `WKWebView`, media through TURN); Dannie ID sign-in at `login.dannie.cc` (PKCE, loopback redirect) | Dannie ID and display name, chat messages, files and voice messages sent in chats; call media is relayed, not stored; address books are never uploaded | [`PrivacyInfo/COM42`](PrivacyInfo/COM42/PrivacyInfo.xcprivacy) |
+| OFF42 (combined) | all of the above | as COM42 | [`PrivacyInfo/OFF42`](PrivacyInfo/OFF42/PrivacyInfo.xcprivacy) |
+
+[`scripts/check-app-bundle.sh`](scripts/check-app-bundle.sh) checks this table on a built `.app`: which suite screens
+are compiled in, the networking APIs (none allowed for the editors and NOT42), the publisher's addresses (COM42 and
+OFF42 only), the declared collected data types and the URL schemes. The App Store answers are in
+[appstore/ios/README.md](../appstore/ios/README.md#app-privacy-nutrition-label).
+
 Style: the Apple design system shared with the Mac apps (see [DESIGN.md](../DESIGN.md#phone-and-tablet-editors)): system colours, OFF42's Apple interface icons, rounded rectangles instead of capsules, editor tools in a floating dock with labels, "+" and Places in the files screen's top row, the large title and a full-width search field; native iOS idioms (inset grouped lists, toolbar menus, sheets, searchable lists), the accent colours of the
 approved redesign per section (documents `#2f6fde`, spreadsheets `#1e8e4f`, presentations `#e0891b`, PDF `#d23f31`,
 labels `#0b8a8a`), light and dark mode from the system, Dynamic Type for all UI text (slides are
@@ -138,7 +165,7 @@ installed iOS Simulator runtime. Use an iPhone or iPad listed by `xcrun simctl l
    Swift bindings, XCFramework), type-check of the bindings.
 2. **build**: XcodeGen, separate Release archives for the seven editions and the combined development target, [`scripts/check-app-bundle.sh`](scripts/check-app-bundle.sh)
    (privacy manifest, document types, every required-reason C API the binary references declared in the manifest, no
-   networking API), the IPA as
+   networking API in the editors, the network use and collected data of the suite apps as in the table above), the IPA as
    artifacts `<APP>-ios-ipa` for the editions and `off42-ios-ipa` for the combined target. See the job summary for sizes and signing status.
 3. **test** (iPhone and iPad): a fresh simulator of the newest 6.9-inch iPhone ("Pro Max") and 13-inch iPad Pro with
    the newest iOS runtime ([`scripts/create-simulator.py`](scripts/create-simulator.py)), status bar at 9:41, unit

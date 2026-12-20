@@ -313,6 +313,7 @@ struct ComRoundButton: View {
 struct ComCallPeopleSheet: View {
     @ObservedObject var state: ComAppState
     @Environment(\.dismiss) private var dismiss
+    @State private var confirmRemove: ComCallPeer?
 
     var body: some View {
         NavigationStack {
@@ -346,8 +347,21 @@ struct ComCallPeopleSheet: View {
                         .accessibilityElement(children: .combine)
                         .swipeActions {
                             if state.call.isHost && !p.me {
-                                Button(tr("com_remove"), role: .destructive) { state.webView.moderate(p.id, action: "kick") }
+                                Button(tr("com_remove"), role: .destructive) { confirmRemove = p }
                                 Button(tr("com_mute")) { state.webView.moderate(p.id, action: "force_mute") }.tint(.orange)
+                            }
+                        }
+                        .contextMenu {
+                            if !p.me, let room = state.callRoom {
+                                if state.call.isHost {
+                                    Button(role: .destructive) { confirmRemove = p } label: {
+                                        Label(tr("com_remove_from_call"), suite: "close")
+                                    }
+                                    .accessibilityIdentifier("com-call-remove")
+                                    Divider()
+                                }
+                                ComPersonMenuItems(state: state, person: ComPeople.callPeer(id: p.id, name: p.name, roomSlug: room.slug),
+                                                   roomSlug: room.slug, leaving: { dismiss() })
                             }
                         }
                     }
@@ -364,6 +378,16 @@ struct ComCallPeopleSheet: View {
             .navigationTitle(tr("com_participants"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button(tr("done")) { dismiss() } } }
+            .alert(tr("com_remove_title", confirmRemove?.name ?? ""),
+                   isPresented: Binding(get: { confirmRemove != nil }, set: { if !$0 { confirmRemove = nil } })) {
+                Button(tr("com_remove_from_call"), role: .destructive) {
+                    if let p = confirmRemove { state.removeFromCall(p) }
+                    confirmRemove = nil
+                }
+                Button(tr("cancel"), role: .cancel) { confirmRemove = nil }
+            } message: {
+                Text(tr("com_remove_detail"))
+            }
         }
         .presentationDetents([.medium, .large])
     }

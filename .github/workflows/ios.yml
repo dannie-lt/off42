@@ -39,7 +39,7 @@ on:
         description: Store edition to upload when upload is enabled
         type: choice
         default: all
-        options: [all, DOC42, XLS42, PPT42, PDF42, IMG42, SCN42, LBL42]
+        options: [all, DOC42, XLS42, PPT42, PDF42, IMG42, SCN42, LBL42, EML42, COM42, CAL42, NOT42]
 
 permissions:
   contents: read
@@ -105,7 +105,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        app: [OFF42, DOC42, XLS42, PPT42, PDF42, IMG42, SCN42, LBL42]
+        app: [OFF42, DOC42, XLS42, PPT42, PDF42, IMG42, SCN42, LBL42, EML42, COM42, CAL42, NOT42]
     env:
       APP: ${{ matrix.app }}
     steps:

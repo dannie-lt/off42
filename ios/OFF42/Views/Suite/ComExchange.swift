@@ -449,6 +449,7 @@ extension ComAppState {
 
     /// "Schedule Call" with no room yet: a new call room by link, put in the calendar.
     func scheduleNewCall() {
+        guard termsAccepted(orRetry: { [weak self] in self?.scheduleNewCall() }) else { return }
         let room = store.createQuickMeeting()
         syncFromStore()
         // The room's own title names the time it was made; the event is named after the app instead.

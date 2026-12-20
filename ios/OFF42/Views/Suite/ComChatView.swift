@@ -70,6 +70,10 @@ struct ComChatView: View {
                         .accessibilityIdentifier("com-chat-export-text")
                     Button { state.exportChat(room, pdf: true) } label: { Label(tr("com_export_pdf"), systemImage: "doc.richtext") }
                         .accessibilityIdentifier("com-chat-export-pdf")
+                    if let peer = ComPeople.directPeer(of: room) {
+                        Divider()
+                        ComPersonMenuItems(state: state, person: peer, roomSlug: room.slug)
+                    }
                 } label: { KitIcon(name: "more", side: 22) }
                 .accessibilityLabel(tr("com_more"))
                 .accessibilityIdentifier("com-chat-more")
@@ -212,14 +216,17 @@ struct ComChatView: View {
     }
 
     private func sendDraft() {
+        // The draft stays in the field until the terms are accepted (Cancel keeps it).
+        guard room.kind == .saved || state.termsAccepted(orRetry: { sendDraft() }) else { return }
         let text = draft
         draft = ""
         state.sendText(text, in: room)
     }
 
     private func send(_ url: URL) {
+        guard room.kind == .saved || state.termsAccepted(orRetry: { send(url) }) else { return }
         switch state.sendFile(url, to: room) {
-        case .sent: break
+        case .sent, .waitingForTerms: break
         case .tooLarge: tooLargeName = url.lastPathComponent
         case .needsRelayConsent: pendingRelay = url
         }
@@ -247,6 +254,19 @@ struct ComMessageRow: View {
         } else if msg.isSystem {
             Text(ComSystemText.display(msg.body)).font(.footnote).foregroundStyle(Theme.sub)
                 .frame(maxWidth: .infinity).multilineTextAlignment(.center).padding(.vertical, 2)
+        } else if !isMine && !state.revealedMessageIds.contains(msg.id) && state.isFromBlocked(msg, in: room) {
+            // A blocked person's message: one quiet line, shown on request.
+            HStack(spacing: 8) {
+                Image(suite: "eyeOff", side: 18).foregroundStyle(Theme.sub)
+                Text(tr("com_blocked_message")).font(.footnote).foregroundStyle(Theme.sub)
+                Button(tr("com_show")) { state.revealedMessageIds.insert(msg.id) }
+                    .font(.footnote.weight(.medium))
+                    .accessibilityIdentifier("com-blocked-show")
+                Spacer(minLength: 0)
+            }
+            .padding(.vertical, 4)
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("com-blocked-message")
         } else {
             HStack(alignment: .bottom, spacing: 0) {
                 if isMine { Spacer(minLength: 48) }
@@ -360,6 +380,9 @@ struct ComMessageRow: View {
         }
         if isMine {
             Button(role: .destructive) { state.deleteMessage(msg, in: room) } label: { Label(tr("com_delete_message"), suite: "trash") }
+        } else if let person = state.sender(of: msg, in: room) {
+            Divider()
+            ComPersonMenuItems(state: state, person: person, roomSlug: room.slug, message: msg)
         }
     }
 

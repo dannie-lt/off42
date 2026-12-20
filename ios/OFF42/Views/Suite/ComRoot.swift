@@ -61,6 +61,8 @@ struct ComRoot: View {
         .sheet(isPresented: $state.showJoinLink) { ComJoinLinkSheet(state: state) }
         .sheet(isPresented: $state.showAddContact) { ComAddContactSheet(state: state) }
         .sheet(isPresented: $state.showSettings) { ComSettingsSheet(state: state) }
+        .modifier(ComSafetyPresenter(state: state))
+        .sheet(isPresented: $state.showTerms) { ComTermsSheet(state: state) }
         .background { ComShortcuts(state: state) }
     }
 }
@@ -176,10 +178,7 @@ struct ComSidebar: View {
     }
 
     private func startQuickMeeting(audioOnly: Bool) {
-        let r = ComStore.shared.createQuickMeeting()
-        state.syncFromStore()
-        state.startCall(in: r, audioOnly: audioOnly)
-        state.copyInvite(for: r)
+        state.startQuickMeeting(audioOnly: audioOnly)
     }
 
     private var query: String { search.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
@@ -346,7 +345,8 @@ struct ComContactRow: View {
         HStack(spacing: 12) {
             ZStack(alignment: .bottomTrailing) {
                 ComAvatar(kind: .direct, title: contact.name, size: 40, tint: registered ? Theme.accent : Theme.sub)
-                if registered && (contact.isOnline == true || state.isPeerOnline(contact.registeredUserId)) {
+                if registered && !ComBlockList.shared.isBlocked(id: contact.registeredUserId)
+                    && (contact.isOnline == true || state.isPeerOnline(contact.registeredUserId)) {
                     Circle().fill(Color.green).frame(width: 10, height: 10).overlay(Circle().stroke(Theme.background, lineWidth: 2))
                 }
             }
@@ -374,10 +374,14 @@ struct ComContactRow: View {
             if let file = ComVCard.file(for: [contact]) {
                 ShareLink(item: file) { Label(tr("com_share_contact"), systemImage: "square.and.arrow.up") }
             }
-            if registered {
+            if registered && !ComBlockList.shared.isBlocked(id: contact.registeredUserId) {
                 Button { state.scheduleCall(in: state.store.openDirectChat(with: contact)) } label: {
                     Label(tr("com_schedule_call"), systemImage: "calendar.badge.plus")
                 }
+            }
+            if let person = ComPeople.contact(contact) {
+                Divider()
+                ComPersonMenuItems(state: state, person: person)
             }
         }
         .accessibilityElement(children: .contain)
@@ -446,12 +450,7 @@ struct ComWelcome: View {
         VStack(spacing: 18) {
             ComEmptyState(symbol: "comment", title: "COM42", detail: tr("com_welcome_detail"))
             HStack(spacing: 10) {
-                Button {
-                    let r = ComStore.shared.createQuickMeeting()
-                    state.syncFromStore()
-                    state.startCall(in: r, audioOnly: false)
-                    state.copyInvite(for: r)
-                } label: { Label(tr("com_meeting_by_link"), suite: "video.fill") }
+                Button { state.startQuickMeeting() } label: { Label(tr("com_meeting_by_link"), suite: "video.fill") }
                     .buttonStyle(ComCardButtonStyle(primary: true))
                     .accessibilityIdentifier("com-welcome-meeting")
                 Button { state.showJoinLink = true } label: { Label(tr("com_join_by_link_ellipsis"), suite: "link") }

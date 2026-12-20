@@ -1,13 +1,16 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!--
-  OFF42 for iPad and iPhone collects no data and does not track. It makes no network connections.
+  DOC42, XLS42, PPT42, PDF42, IMG42, SCN42, LBL42 and NOT42 for iPad and iPhone collect no data and do not track.
+  They make no network connections: the mail, call and calendar code is not compiled into them (project.yml,
+  checked by ios/scripts/check-app-bundle.sh). Nothing leaves the device except files the user shares.
+
   Local UI preferences (appearance, view mode, sort order, code editor text size and line wrap) use UserDefaults
   inside the app's own container (CA92.1).
 
   File timestamp category: the linked off42 engine (Rust, rust/crates/off42-mobile) calls stat/fstat/fstatat inside
   the app container (C617.1), and the file browser displays modification dates of files and folders granted by the
-  user (3B52.1). Nothing leaves the device. No boot time, disk space or active keyboard API is referenced.
+  user (3B52.1). No boot time, disk space or active keyboard API is referenced.
 -->
 <plist version="1.0">
 <dict>

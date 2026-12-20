@@ -204,4 +204,7 @@ let eml42Strings: [[String]] = [
     ["Import and export contacts", "Импорт и экспорт контактов", "Kişileri içe ve dışa aktar"],
     ["Note", "Заметка", "Not"],
     ["To: %@", "Кому: %@", "Kime: %@"],
+    // Remote content in HTML mail (2026-12-20)
+    ["Remote content is hidden to protect your privacy.", "Внешнее содержимое скрыто для защиты приватности.", "Gizliliğinizi korumak için uzak içerik gizlendi."],
+    ["Load Remote Content", "Загрузить внешнее содержимое", "Uzak içeriği yükle"],
 ]

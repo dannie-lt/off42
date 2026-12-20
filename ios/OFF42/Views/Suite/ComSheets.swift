@@ -22,12 +22,16 @@ struct ComNewMeetingSheet: View {
 
     private func create() {
         let clean = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        let slug = ComStore.shared.sanitizeSlug(clean.isEmpty ? "meet-\(Int.random(in: 100...999))" : clean)
-        let r = ComStore.shared.ensureRoom(slug: slug, title: clean.isEmpty ? slug : clean, kind: .meeting, asHost: true)
-        state.syncFromStore()
+        let audioOnly = !video
         dismiss()
-        state.startCall(in: r, audioOnly: !video)
-        state.copyInvite(for: r)
+        // The room is made only once the terms are accepted (Cancel creates nothing).
+        state.withTerms { [state] in
+            let slug = ComStore.shared.sanitizeSlug(clean.isEmpty ? "meet-\(Int.random(in: 100...999))" : clean)
+            let r = ComStore.shared.ensureRoom(slug: slug, title: clean.isEmpty ? slug : clean, kind: .meeting, asHost: true)
+            state.syncFromStore()
+            state.startCall(in: r, audioOnly: audioOnly)
+            state.copyInvite(for: r)
+        }
     }
 }
 
@@ -60,10 +64,13 @@ struct ComJoinLinkSheet: View {
 
     private func join() {
         guard let slug else { return }
-        let r = ComStore.shared.ensureRoom(slug: slug, asHost: false)
-        state.syncFromStore()
+        let audioOnly = !video || link.contains("audioOnly=1")
         dismiss()
-        state.startCall(in: r, audioOnly: !video || link.contains("audioOnly=1"))
+        state.withTerms { [state] in
+            let r = ComStore.shared.ensureRoom(slug: slug, asHost: false)
+            state.syncFromStore()
+            state.startCall(in: r, audioOnly: audioOnly)
+        }
     }
 }
 
@@ -127,6 +134,8 @@ struct ComSettingsSheet: View {
             Toggle(tr("com_always_relay_setting"), isOn: $alwaysRelay).tint(Theme.accent)
             ComContactsSyncToggle(state: state)
             ComAccountSection(account: account)
+            ComBlockedPeopleSection(state: state)
+            ComTermsSection(state: state)
         }
         .kitSheet([.large])
     }

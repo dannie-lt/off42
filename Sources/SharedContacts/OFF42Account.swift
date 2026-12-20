@@ -382,23 +382,76 @@ package final class OFF42AccountStore: ObservableObject {
         return fallback
     }
 
+    private var refreshWaiters: [(String?) -> Void] = []
+
+    /// Seconds until the token's `exp` (0 when unreadable).
+    package static func secondsLeft(_ jwt: String, now: Date = Date()) -> TimeInterval {
+        guard let exp = (decodeJWTPayload(jwt)?["exp"] as? NSNumber)?.doubleValue else { return 0 }
+        return exp - now.timeIntervalSince1970
+    }
+
+    /// The access token for the COM42 relay. login.dannie.cc access tokens live five minutes: a minute before expiry
+    /// it is renewed with the refresh token (one request for all waiting callers; a new refresh token replaces the
+    /// old one in the keychain). `nil` when not signed in or the renewal failed. Calls back on the main queue.
+    package func withFreshToken(_ completion: @escaping (String?) -> Void) {
+        guard Thread.isMainThread else { DispatchQueue.main.async { self.withFreshToken(completion) }; return }
+        guard account.isSignedIn else { completion(nil); return }
+        if Self.secondsLeft(account.sessionToken) > 60 { completion(account.sessionToken); return }
+        guard !account.refreshToken.isEmpty, let url = URL(string: "\(oidcIssuer)/protocol/openid-connect/token") else {
+            completion(nil)
+            return
+        }
+        refreshWaiters.append(completion)
+        guard refreshWaiters.count == 1 else { return }
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+        var form = URLComponents()
+        form.queryItems = [
+            URLQueryItem(name: "grant_type", value: "refresh_token"),
+            URLQueryItem(name: "client_id", value: oidcClientId),
+            URLQueryItem(name: "refresh_token", value: account.refreshToken),
+        ]
+        req.httpBody = form.percentEncodedQuery?.data(using: .utf8)
+        URLSession.shared.dataTask(with: req) { [weak self] data, resp, _ in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                var token: String?
+                if let data, ((resp as? HTTPURLResponse)?.statusCode ?? 500) < 300,
+                   let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                   let access = obj["access_token"] as? String {
+                    self.account.sessionToken = access
+                    if let refresh = obj["refresh_token"] as? String, !refresh.isEmpty { self.account.refreshToken = refresh }
+                    let claims = Self.decodeJWTPayload(access) ?? [:]
+                    if let calls = claims["calls_allowed"] as? Bool { self.account.callsAllowed = calls }
+                    self.save()
+                    token = access
+                }
+                let waiters = self.refreshWaiters
+                self.refreshWaiters = []
+                waiters.forEach { $0(token) }
+            }
+        }.resume()
+    }
+
+    /// Creates or refreshes this account's COM42 directory entry. The relay takes `sub`, `dncc_id` and the name from
+    /// the verified access token; the body only offers a display name for tokens without one. Email and phone stay
+    /// with login.dannie.cc.
     package func syncIdentityToRelay() {
         guard account.isSignedIn else { return }
         let base = relayBaseURL.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
         guard let url = URL(string: "\(base)/api/users/sync-dnn") else { return }
-        var req = URLRequest(url: url)
-        req.httpMethod = "POST"
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.setValue("OFF42/1.0", forHTTPHeaderField: "User-Agent")
-        // The relay identifies the caller by its login.dannie.cc access token; email and phone stay with login.dannie.cc.
-        req.setValue("Bearer \(account.sessionToken)", forHTTPHeaderField: "Authorization")
-        let payload: [String: Any] = [
-            "userId": account.userId,
-            "dnccId": account.dnccId,
-            "displayName": account.displayName,
-        ]
-        req.httpBody = try? JSONSerialization.data(withJSONObject: payload)
-        URLSession.shared.dataTask(with: req).resume()
+        let payload: [String: Any] = ["displayName": account.displayName]
+        withFreshToken { token in
+            guard let token else { return }
+            var req = URLRequest(url: url)
+            req.httpMethod = "POST"
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            req.setValue("OFF42/1.0", forHTTPHeaderField: "User-Agent")
+            req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+            req.httpBody = try? JSONSerialization.data(withJSONObject: payload)
+            URLSession.shared.dataTask(with: req).resume()
+        }
     }
 
     /// The profile comes from the login.dannie.cc tokens; there is nothing to fetch between sign-ins.
@@ -409,19 +462,25 @@ package final class OFF42AccountStore: ObservableObject {
         startOIDCLogin(action: "zp-delete-account") { [weak self] _ in self?.deleteAccountLocallyAndRelay { _ in } }
     }
 
+    /// Removes this account's COM42 directory entry (the relay identifies it by the access token alone), then signs out.
     package func deleteAccountLocallyAndRelay(completion: @escaping (Bool) -> Void) {
-        let uid = account.userId
         let base = relayBaseURL.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-        if !uid.isEmpty, let url = URL(string: "\(base)/api/users/unlink-dnn") {
+        guard account.isSignedIn, let url = URL(string: "\(base)/api/users/unlink-dnn") else {
+            signOutLocally()
+            completion(true)
+            return
+        }
+        let current = account.sessionToken
+        withFreshToken { [weak self] token in
             var req = URLRequest(url: url)
             req.httpMethod = "POST"
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            if !account.sessionToken.isEmpty { req.setValue("Bearer \(account.sessionToken)", forHTTPHeaderField: "Authorization") }
-            req.httpBody = try? JSONSerialization.data(withJSONObject: ["userId": uid])
+            req.setValue("Bearer \(token ?? current)", forHTTPHeaderField: "Authorization")
+            req.httpBody = Data("{}".utf8)
             URLSession.shared.dataTask(with: req).resume()
+            self?.signOutLocally()
+            completion(true)
         }
-        signOutLocally()
-        completion(true)
     }
 }
 
