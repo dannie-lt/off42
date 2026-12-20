@@ -1,0 +1,8 @@
+# Copy to .dev.vars for `npm run dev` (wrangler dev --local). Never commit .dev.vars.
+ROOM_TOKEN_SECRET=local-dev-only-room-token-secret-change-me-0123456789
+# Extra browser origins allowed during local development. `wrangler dev` rewrites an Origin naming the dev server to
+# the route's host (http://com.off42.cc), so the call page served locally needs that entry.
+ALLOWED_ORIGINS=http://localhost:8787,http://127.0.0.1:8787,http://com.off42.cc
+# Optional TURN (Cloudflare Realtime) credentials; without them /api/ice returns STUN only.
+# CF_TURN_KEY_ID=
+# CF_TURN_API_TOKEN=

@@ -1,0 +1,41 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "com42-relay",
+  "main": "src/index.js",
+  "compatibility_date": "2026-04-01",
+  "routes": [
+    {
+      "pattern": "com.off42.cc",
+      "custom_domain": true
+    }
+  ],
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "CALL_ROOM",
+        "class_name": "CallRoom"
+      },
+      {
+        "name": "USER_DIRECTORY",
+        "class_name": "UserDirectory"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["CallRoom"]
+    },
+    {
+      "tag": "v2",
+      "new_sqlite_classes": ["UserDirectory"]
+    }
+  ],
+  "rules": [
+    {
+      "type": "Text",
+      "globs": ["**/*.html"],
+      "fallthrough": true
+    }
+  ]
+}
