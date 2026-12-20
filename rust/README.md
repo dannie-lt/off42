@@ -46,12 +46,44 @@ Windows runtime behavior. The Windows CI workflow also builds with MSVC.
 | `crates/edit42` | The editing command layer: serializable (JSON) document and workbook commands and edit sessions with one Undo step per request (blank/open, apply, undo/redo, snapshot, save). Used by the CLI, browser and native mobile editing adapters (ARCHITECTURE.md, D13) |
 | `crates/win42` | Win32 host: windows, menus, dialogs, drawing, clipboard, printing, PDFium loading, OCR engine, spelling, dark mode. Re-exports the `suite42-app` contract |
 | `crates/egui42` | Experimental egui host used instead of `win42::run` on Linux and macOS (see [Linux preview](#linux-preview)) |
+| `crates/pane42`, `crates/contacts42-ui` | The pane app contract of the communication apps and the shared contacts screens (see [Mail, calls, calendar and notes](#mail-calls-calendar-and-notes-on-windows-and-linux-development-branch-2026-12-20)) |
 | `crates/suite42-pdf-raster` | WinRT PDF rendering (Windows only) |
 | `apps/*` | One executable per app: the document model implementing `App`, plus Windows-only engines (PDFium editing, CryptoAPI signing, WIA, Windows OCR). Each `main` picks `win42::run` on Windows and `egui42::run` elsewhere |
 | `apps/off42-cli` | The `off42` command line over the cores and `suite42-app` services |
 
 `cargo test -p suite42-app` runs on any host, and `cargo check -p suite42-app --target wasm32-unknown-unknown`
 checks the WebAssembly build. Stored preference, history and recovery formats are pinned by its tests.
+
+## Mail, calls, calendar and notes on Windows and Linux (development branch, 2026-12-20)
+
+EML42, COM42, CAL42 and NOT42 are four more apps (`apps/eml42`, `apps/com42`, `apps/cal42`, `apps/not42`, binaries
+`EML42`, `COM42`, `CAL42`, `NOT42`) over shared cores that Android (UniFFI, `crates/off42-mobile`) and the web
+(`crates/off42-wasm`) use too: `eml42-core` (IMAP/SMTP, MIME, mbox), `com42-core` (relay, chats, calls, Dannie ID
+sign-in, blocking, reports, terms of use), `cal42-core` (iCalendar, recurrence, subscriptions), `not42-core`
+(Markdown notes, walls, folder sync) and `contacts42-core` (the shared address book, vCard/CSV). Each app is a
+`pane42::PaneApp` — a screen description (top bar, menus, sidebar/list/detail columns of blocks, one dialog) plus
+events and effects — drawn by `egui42::pane::run` on Linux and macOS and `win42::pane::run` on Windows; the shared
+contacts screens come from `crates/contacts42-ui`. Data lives in `<local data>/EML42`, `COM42`, `CAL42`, `NOT42` and
+`Contacts` (`$OFF42_DATA_DIR` overrides the base folder). `OFF42_LANGUAGE=<code>` overrides the interface language
+(after `--language`, before the saved setting); the catalogs are `crates/suite42-app/resources/apps/*.json`,
+regenerated and checked with `python3 scripts/comm-translations.py [--check]` (19 languages); the running app's own
+catalog wins over the suite catalog for strings both translate (`localization::prefer_app_catalogs`).
+
+| App | What it does | Limits |
+| --- | --- | --- |
+| EML42 | Accounts over IMAP (SSL/TLS or STARTTLS) and SMTP with provider autodetect and a connection test; mailboxes, Important, message list, reading pane with links, quotes and attachments (open/save), reply/reply all/forward, compose with contact suggestions and attachments, drafts, outbox, archive/delete/junk/flag, `.eml`/`.mbox` import and export, background check every 5 minutes with a notification | Passwords sit in a file only the user account can read (no OS keychain yet); no OAuth sign-in (Gmail/Outlook need app passwords); HTML mail is shown as text with links; not exercised against real providers |
+| COM42 | Chats with rooms and people on com.off42.cc (text, files ≤ 8 MB, replies, reactions, delete, receipts), New Meeting (creates the room, copies the invite link), Join by link, calls to people with a Dannie ID (ring, incoming call dialog), calls history, the shared contacts with Call/Message, chat export (text, HTML, JSON) and import; Dannie ID sign-in in the browser (OIDC PKCE on login.dannie.cc with a loopback redirect), Account & contacts and account deletion on login.dannie.cc; block (messages hidden, rings declined without ringing, presence hidden; kept per account on this device), Report… as a prefilled email to info@dnn.cc that the user sends, and the terms of use (version 2026-12-20) asked before the first message, file or call | The call itself opens the relay's call page in the default browser (no native audio/video); the page gets the host key and a room token in the URL fragment, never the account token. Room Details lists the participants; the host can remove, ban and unban people there (each asks first); removing someone from the running call only is done on the call page. Saved Messages are not sent to the relay |
+| CAL42 | Day, week and month views with the now line and all-day banners, mini month, calendars with colours and visibility, events with repeat, alerts (desktop notifications), time zone, location, URL and a COM42 call link; repeating-event scope (this/all), quick add, search, `.ics` import/export, subscriptions refreshed hourly, undo/redo | Alerts fire only while CAL42 runs; no CalDAV account sync |
+| NOT42 | Markdown notes on walls of cards (drag, groups, connections, tints, pins), list and trash, editor with preview and task boxes, note links and backlinks, attachments, import (Markdown, text, ENEX, zip, folders), export (Markdown, text, HTML, zip) and folder sync | Folder sync is file-based (conflicts kept as copies), no cloud account |
+
+Signed-in relay requests carry the Dannie ID access token as `Authorization: Bearer`, refreshed before it expires;
+without an account, room requests carry a per-room token (`rt1.…`, 12 h) from `POST /api/room/<slug>/token` (the
+organiser presents the room's host key, which stays on the device). Directory search is by exact Dannie ID only;
+email addresses, phone numbers and contact hashes are never sent. All relay paths are in
+`crates/com42-core/src/relay.rs` (server API: `server/com42-relay/API.md`). Clicking a chat bubble with an id sends `Event::Click(id)` (COM42: the message's actions). Tests: `cargo test -p
+eml42 -p com42 -p cal42 -p not42` (fake IMAP/SMTP with TLS, a fake relay and a fake Dannie ID provider on
+127.0.0.1); with `--features shots` and `OFF42_SHOTS_DIR=../build/desktop-suite-check/<app>` the UI tests save
+light/dark screenshots in the `OFF42_LANGUAGE` language.
 
 ## off42 command line and the Linux preview
 

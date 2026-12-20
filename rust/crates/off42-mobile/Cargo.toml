@@ -42,14 +42,29 @@ encoding_rs = "0.8"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 uniffi = "=0.33.0"
+# Mail, calendar, notes, contacts and calls (src/mail.rs, calendar.rs, notes.rs, contacts.rs, calls.rs). Network
+# features (IMAP/SMTP, subscription fetching, relay and token clients) are added below for every target but iOS.
+eml42-core = { path = "../eml42-core", default-features = false }
+cal42-core = { path = "../cal42-core", default-features = false }
+com42-core = { path = "../com42-core", default-features = false }
+not42-core = { path = "../not42-core" }
+contacts42-core = { path = "../contacts42-core" }
 
 # C2PA signature verification (src/provenance.rs) everywhere except the iOS store engine, which stays free of
 # cryptography (see rust/scripts/prepare-apple-store-engine.py); there signatures are reported as not verified.
 [target.'cfg(not(target_os = "ios"))'.dependencies]
 img42-core = { path = "../img42-core", features = ["c2pa-verify"] }
+# IMAP/SMTP, calendar subscriptions and the COM42 relay/token clients (rustls with ring) are not built into the iOS
+# store engine either: the iOS apps have their own Swift networking, so there these engines work on local data only.
+eml42-core = { path = "../eml42-core", default-features = false, features = ["net"] }
+cal42-core = { path = "../cal42-core", default-features = false, features = ["net"] }
+com42-core = { path = "../com42-core", default-features = false, features = ["net"] }
 
 [dev-dependencies]
 lopdf = "0.47"
 zip = { version = "6", default-features = false, features = ["deflate"] }
 # Writes EXIF test fixtures (camera, date, GPS) for src/pdf_image_tests.rs.
 kamadak-exif = "0.6"
+tempfile = "3"
+# com42-core's fake relay (src/calls_tests.rs) builds its tokens with it.
+base64 = "0.22"

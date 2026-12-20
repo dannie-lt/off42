@@ -26,6 +26,9 @@ mod text_views;
 mod theme;
 mod ui;
 pub use ui::Host;
+/// The window of the communication apps (EML42, COM42, CAL42, NOT42): a `pane42::PaneApp` drawn with this crate's
+/// theme.
+pub mod pane;
 
 #[cfg(any(test, feature = "kittest"))]
 pub mod testing;
@@ -33,6 +36,8 @@ pub mod testing;
 mod start_tests;
 #[cfg(test)]
 mod badge_tests;
+#[cfg(test)]
+mod pane_tests;
 
 pub(crate) const UNDO: u16 = 4;
 pub(crate) const REDO: u16 = 5;
@@ -314,11 +319,22 @@ pub fn app_icon_png(app: &str) -> Option<&'static [u8]> {
         "IMG42" => png!("img42"),
         "SCN42" => png!("scn42"),
         "LBL42" => png!("lbl42"),
+        "EML42" => png!("eml42"),
+        "COM42" => png!("com42"),
+        "CAL42" => png!("cal42"),
+        "NOT42" => png!("not42"),
         _ => return None,
     })
 }
 
-fn window_icon(app: &str) -> eframe::egui::IconData {
+/// Start another OFF42 app: the sibling executable next to this one (`DOC42`, `EML42`, …), or the name on `PATH`.
+pub fn launch_app(exe: &str) -> Result<(), String> {
+    let sibling = std::env::current_exe().ok().and_then(|me| me.parent().map(|dir| dir.join(exe))).filter(|p| p.exists());
+    let program = sibling.unwrap_or_else(|| PathBuf::from(exe));
+    std::process::Command::new(&program).spawn().map(|_| ()).map_err(|e| format!("{}: {e}", program.display()))
+}
+
+pub(crate) fn window_icon(app: &str) -> eframe::egui::IconData {
     app_icon_png(app)
         .and_then(|png| image::load_from_memory_with_format(png, image::ImageFormat::Png).ok())
         .map(|image| {
@@ -372,7 +388,7 @@ mod icon_tests {
 
     #[test]
     fn every_app_has_its_window_icon() {
-        for app in ["PDF42", "DOC42", "XLS42", "PPT42", "IMG42", "SCN42", "LBL42"] {
+        for app in ["PDF42", "DOC42", "XLS42", "PPT42", "IMG42", "SCN42", "LBL42", "EML42", "COM42", "CAL42", "NOT42"] {
             let icon = super::window_icon(app);
             assert_eq!((icon.width, icon.height), (128, 128), "{app}");
             // Corners are transparent (the squircle), the centre is opaque.

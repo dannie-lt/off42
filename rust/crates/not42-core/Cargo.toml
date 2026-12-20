@@ -1,0 +1,20 @@
+[package]
+name = "not42-core"
+version = "0.1.0"
+edition = "2021"
+description = "Portable NOT42 notes engine: Markdown notes folder, walls, import/export (Windows, Linux, Android, web)"
+
+[features]
+# The folder store on disk (`DiskFs`, `NotesStore::open`). Off for the browser, where the store runs on `MemFs`;
+# it is also ignored on wasm32 targets.
+default = ["fs"]
+fs = []
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+regex = "1"
+zip = { version = "6", default-features = false, features = ["deflate"] }
+
+[dev-dependencies]
+tempfile = "3"

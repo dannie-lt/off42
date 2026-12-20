@@ -1,0 +1,9 @@
+[package]
+name = "pane42"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Portable pane contract for the OFF42 communication apps (EML42, COM42, CAL42, NOT42): a plain-data screen description that the egui (Linux) and Win32 hosts draw, and the events they send back"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }

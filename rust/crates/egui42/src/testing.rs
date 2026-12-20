@@ -425,3 +425,44 @@ pub fn check_start_window(h: &mut Harness<'static, Host>, sample: Option<&Path>,
         expect_text(h, &tr(start::words::EMPTY_TITLE), "empty recent list");
     }
 }
+
+/// The harness type of pane apps (EML42, COM42, CAL42, NOT42).
+pub type PaneHarness = Harness<'static, crate::pane::PaneHost>;
+
+/// A pane app's window (1280 × 800) in a headless harness. Nothing is opened or started outside the window: links
+/// and files the model opens are recorded (`PaneHost::opened`) and file choosers are the in-window dialog, answered
+/// with `PaneHost::answer_pick`. Rendering is enabled only when screenshots are requested.
+pub fn pane_harness(app: Box<dyn pane42::PaneApp>, dark: bool) -> PaneHarness {
+    let host = crate::pane::PaneHost::new(app, false);
+    let theme = if dark { eframe::egui::Theme::Dark } else { eframe::egui::Theme::Light };
+    #[allow(unused_mut)]
+    let mut builder = Harness::builder()
+        .with_size(SIZE)
+        // Steps of a 60 Hz frame, so two clicks in a row are a double click.
+        .with_step_dt(1.0 / 60.0)
+        .with_theme(theme)
+        .allow_missing_glyphs()
+        .with_max_steps(8)
+        .with_context_setup(crate::theme::install);
+    #[cfg(feature = "shots")]
+    if shots_dir().is_some() {
+        builder = builder.wgpu();
+    }
+    let mut harness = builder.build_eframe(move |_| host);
+    harness.run_steps(4);
+    harness
+}
+
+/// Save a pane window as `<OFF42_SHOTS_DIR>/<name>.png` when screenshots are requested (feature `shots`).
+pub fn pane_shot(harness: &mut PaneHarness, name: &str) {
+    harness.run_steps(3);
+    #[cfg(feature = "shots")]
+    if let Some(dir) = shots_dir() {
+        std::fs::create_dir_all(&dir).unwrap();
+        harness.set_render_cursor(false);
+        let image = harness.render().expect("render the pane window");
+        image.save(dir.join(format!("{name}.png"))).expect("write the screenshot");
+    }
+    #[cfg(not(feature = "shots"))]
+    let _ = name;
+}

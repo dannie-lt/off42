@@ -1,0 +1,44 @@
+[package]
+authors.workspace = true
+name = "eml42"
+version = "0.1.0"
+edition = "2021"
+build = "../../scripts/windows-icon-build.rs"
+description = "EML42, the OFF42 mail app for Windows and Linux"
+
+[lib]
+name = "eml42"
+path = "src/lib.rs"
+
+[[bin]]
+name = "EML42"
+path = "src/main.rs"
+
+[features]
+# Window screenshots of the egui host (light/dark × language) into OFF42_SHOTS_DIR.
+shots = ["egui42/shots"]
+
+[dependencies]
+pane42 = { path = "../../crates/pane42" }
+suite42-app = { path = "../../crates/suite42-app" }
+eml42-core = { path = "../../crates/eml42-core" }
+contacts42-ui = { path = "../../crates/contacts42-ui" }
+# Localized weekday and month names of the message list (`unstable-locales` is chrono's CLDR data).
+chrono = { version = "0.4", features = ["unstable-locales"] }
+
+[target.'cfg(windows)'.dependencies]
+win42 = { path = "../../crates/win42" }
+
+[target.'cfg(not(windows))'.dependencies]
+egui42 = { path = "../../crates/egui42" }
+
+[dev-dependencies]
+tempfile = "3"
+# The local fake IMAP/SMTP servers of eml42-core's tests (tests/common), reused by the app tests.
+base64 = "0.22"
+rcgen = { version = "0.13", default-features = false, features = ["ring", "pem", "crypto"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
+
+[target.'cfg(not(windows))'.dev-dependencies]
+egui42 = { path = "../../crates/egui42", features = ["kittest"] }
+egui_kittest = { version = "0.37", features = ["eframe"] }

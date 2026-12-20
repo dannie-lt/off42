@@ -1,0 +1,26 @@
+[package]
+name = "contacts42-core"
+version = "0.1.0"
+edition = "2021"
+description = "OFF42 shared address book: contacts.json store, vCard/CSV interchange, merge and system address-book sync."
+
+[features]
+default = ["fs"]
+# ContactsStore (contacts.json + contacts-sync.json on disk). Not compiled for wasm32 even when enabled.
+fs = []
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+base64 = "0.22"
+getrandom = "0.4"
+unicode-normalization = "0.1"
+encoding_rs = "0.8"
+
+# Browser builds (wasm32-unknown-unknown) take randomness from Web Crypto.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+getrandom = { version = "0.4", features = ["wasm_js"] }
+
+[dev-dependencies]
+tempfile = "3"

@@ -24,6 +24,23 @@ mod office;
 pub use office::*;
 mod provenance;
 pub use provenance::*;
+mod video;
+pub use video::*;
+// Mail, calendar, notes, contacts and calls (EML42, CAL42, NOT42, shared contacts, COM42) and their error.
+mod comm;
+pub use comm::*;
+mod mail;
+pub use mail::*;
+mod calendar;
+pub use calendar::*;
+mod notes;
+pub use notes::*;
+mod contacts;
+pub use contacts::*;
+mod calls;
+pub use calls::*;
+mod calls_safety;
+pub use calls_safety::*;
 
 // MARK: - Errors
 

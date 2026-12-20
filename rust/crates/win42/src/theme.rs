@@ -113,6 +113,8 @@ mod sys {
         loaded: bool,
         api: Option<Api>,
         dark: bool,
+        /// View ▸ Appearance of the pane apps: `Some(true)` dark, `Some(false)` light, `None` follows the system.
+        preference: Option<bool>,
         /// Set once any window has been switched to dark, so a light start never touches control themes.
         touched: bool,
         background: usize,
@@ -195,7 +197,8 @@ mod sys {
                     (api.set_app_mode)(1);
                     (api.flush_menus)();
                 }
-                let dark = unsafe { system_prefers_dark(&api) };
+                let preference = THEME.with(|theme| theme.borrow().preference);
+                let dark = preference.unwrap_or_else(|| unsafe { system_prefers_dark(&api) });
                 let background = unsafe { CreateSolidBrush(colour(BACKGROUND)) } as usize;
                 let field = unsafe { CreateSolidBrush(colour(FIELD)) } as usize;
                 THEME.with(|theme| {
@@ -297,9 +300,21 @@ mod sys {
         chrome(&children);
     }
 
+    /// Forces light (`Some(false)`) or dark (`Some(true)`) chrome, or follows the system again (`None`), and
+    /// repaints the registered windows. Dark still needs the system's dark-mode support (build 17763+, no high
+    /// contrast); without it the chrome stays light.
+    pub(crate) unsafe fn set_preference(preference: Option<bool>) {
+        THEME.with(|theme| theme.borrow_mut().preference = preference);
+        with(|_| ());
+        refresh();
+    }
+
     unsafe fn refresh() {
-        let Some(api) = with(|t| t.api) else { return };
-        let dark = system_prefers_dark(&api);
+        let Some((api, preference)) = with(|t| t.api.map(|api| (api, t.preference))) else { return };
+        let dark = match preference {
+            Some(dark) => dark && !high_contrast(),
+            None => system_prefers_dark(&api),
+        };
         let work = with(|t| {
             t.frames.retain(|&h| IsWindow(h as HWND) != 0);
             t.dialogs.retain(|&h| IsWindow(h as HWND) != 0);
@@ -310,6 +325,13 @@ mod sys {
             changed.then(|| (t.frames.clone(), t.chrome.clone()))
         });
         let Some((frames, chrome)) = work else { return };
+        // PreferredAppMode: AllowDark (1) follows the system; ForceDark (2) and ForceLight (3) keep popup menus in
+        // step with View ▸ Appearance.
+        (api.set_app_mode)(match preference {
+            None => 1,
+            Some(true) => 2,
+            Some(false) => 3,
+        });
         (api.refresh_policy)();
         (api.flush_menus)();
         for h in chrome {

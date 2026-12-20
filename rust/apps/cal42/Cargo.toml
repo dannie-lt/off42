@@ -1,0 +1,37 @@
+[package]
+authors.workspace = true
+name = "cal42"
+version = "0.1.0"
+edition = "2021"
+build = "../../scripts/windows-icon-build.rs"
+description = "CAL42, the OFF42 calendar app for Windows and Linux"
+
+[[bin]]
+name = "CAL42"
+path = "src/main.rs"
+
+[features]
+# Window screenshots of the egui host (light/dark × English/Russian) into OFF42_SHOTS_DIR.
+shots = ["egui42/shots"]
+
+[dependencies]
+pane42 = { path = "../../crates/pane42" }
+suite42-app = { path = "../../crates/suite42-app" }
+cal42-core = { path = "../../crates/cal42-core" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# The computer's IANA zone (Windows: from the system's time zone; already a chrono dependency).
+iana-time-zone = "0.1"
+
+[target.'cfg(windows)'.dependencies]
+win42 = { path = "../../crates/win42" }
+
+[target.'cfg(not(windows))'.dependencies]
+egui42 = { path = "../../crates/egui42" }
+
+[dev-dependencies]
+tempfile = "3"
+
+[target.'cfg(not(windows))'.dev-dependencies]
+egui42 = { path = "../../crates/egui42", features = ["kittest"] }
+egui_kittest = { version = "0.37", features = ["eframe"] }

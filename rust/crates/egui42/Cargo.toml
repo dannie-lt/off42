@@ -17,7 +17,11 @@ suite42-pdf-raster = { path = "../suite42-pdf-raster" }
 suite42-app = { path = "../suite42-app", features = ["slide-pdf"] }
 fonts42 = { path = "../fonts42" }
 suite42-core = { path = "../suite42-core" }
+# The pane contract of the communication apps (EML42, COM42, CAL42, NOT42), drawn by `pane`.
+pane42 = { path = "../pane42" }
 eframe = { version = "0.37", default-features = false, features = ["default_fonts", "glow", "wayland", "x11"] }
+# egui 0.37 ships its monochrome emoji fallback (chat reactions, emoji in mail and notes) only behind this feature.
+egui = { version = "0.37", default-features = false, features = ["monochrome_emoji_fonts"] }
 # Rasterises the interface icons and concave slide shapes (already used by img42-core and label42).
 resvg = "=0.45.1"
 egui_kittest = { version = "0.37", optional = true }

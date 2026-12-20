@@ -27,6 +27,13 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg"]
 ppt42-core = { path = "../ppt42-core" }
 # Searchable scans from host-recognised text (src/engine.rs).
 scn42-core = { path = "../scn42-core" }
+# Mail, calendar, notes, contacts and calls for the web apps (src/mail.rs, calendar.rs, notes.rs, contacts.rs,
+# calls.rs). Without their `net`/`fs` features: the browser has no sockets or file system (see README.md).
+eml42-core = { path = "../eml42-core", default-features = false }
+cal42-core = { path = "../cal42-core", default-features = false }
+not42-core = { path = "../not42-core", default-features = false }
+contacts42-core = { path = "../contacts42-core", default-features = false }
+com42-core = { path = "../com42-core", default-features = false }
 
 # C2PA signature verification (src/provenance.rs). Not for iOS: off42-mobile links this crate into the iOS store
 # engine, which is built without cryptography.

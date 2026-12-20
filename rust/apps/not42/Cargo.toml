@@ -1,0 +1,40 @@
+[package]
+authors.workspace = true
+name = "not42"
+version = "0.1.0"
+edition = "2021"
+build = "../../scripts/windows-icon-build.rs"
+description = "NOT42 notes for Windows and Linux: Markdown notes on walls (pane42 model drawn by win42 and egui42)"
+
+[lib]
+name = "not42"
+path = "src/lib.rs"
+
+[[bin]]
+name = "NOT42"
+path = "src/main.rs"
+
+[features]
+# Render the screenshot states to build/desktop-suite-check/not42/ (`cargo test -p not42 --features shots`).
+shots = ["egui42/shots"]
+
+[dependencies]
+pane42 = { path = "../../crates/pane42" }
+suite42-app = { path = "../../crates/suite42-app" }
+not42-core = { path = "../../crates/not42-core" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+chrono = "0.4"
+
+[target.'cfg(windows)'.dependencies]
+win42 = { path = "../../crates/win42" }
+
+[target.'cfg(not(windows))'.dependencies]
+egui42 = { path = "../../crates/egui42" }
+
+[dev-dependencies]
+tempfile = "3"
+
+[target.'cfg(not(windows))'.dev-dependencies]
+egui42 = { path = "../../crates/egui42", features = ["kittest"] }
+egui_kittest = { version = "0.37", features = ["eframe"] }

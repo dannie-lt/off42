@@ -85,7 +85,7 @@ pub const CREATE_LABEL_SHEET_COMMAND: u16 = 65518;
 
 /// Contact shown in the About panel of the OFF42 desktop applications.
 pub fn desktop_developer(app: &str) -> Option<(&'static str, &'static str)> {
-    if !matches!(app, "DOC42" | "XLS42" | "PPT42" | "PDF42" | "IMG42" | "SCN42" | "LBL42") {
+    if !matches!(app, "DOC42" | "XLS42" | "PPT42" | "PDF42" | "IMG42" | "SCN42" | "LBL42" | "EML42" | "COM42" | "CAL42" | "NOT42") {
         return None;
     }
     Some(("Dannie LT UAB", "info@dnn.cc"))

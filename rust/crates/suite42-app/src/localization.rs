@@ -208,6 +208,8 @@ pub fn current() -> Language {
         launch_arguments(std::env::args_os().skip(1))
             .ok()
             .and_then(|args| args.language)
+            // `OFF42_LANGUAGE=ru` for one process (tests and screenshot runs), like `--language`.
+            .or_else(|| std::env::var("OFF42_LANGUAGE").ok().and_then(|code| matching(&code)))
             .or_else(read_settings)
             .unwrap_or(LANGUAGES[0])
     })
@@ -280,12 +282,44 @@ fn catalog(language: Language) -> Option<&'static Catalog> {
         if let Some(additions) = WINDOWS.get(language.code) {
             values.extend(additions.clone());
         }
+        // Catalogs of the communication apps on Windows and Linux (rust/scripts/comm-translations.py). Those of the
+        // running app (`prefer_app_catalogs`) win over the suite's wording ("From" is "От" in mail, not "С"); the
+        // others only fill gaps.
+        let preferred = PREFERRED_APPS.get().copied().unwrap_or(&[]);
+        for (name, data) in APP_CATALOGS {
+            let apps: BTreeMap<String, BTreeMap<String, String>> =
+                serde_json::from_str(data).expect("bundled app catalog must be valid JSON");
+            if let Some(additions) = apps.get(language.code) {
+                for (key, value) in additions {
+                    if preferred.contains(&name) {
+                        values.insert(key.clone(), value.clone());
+                    } else {
+                        values.entry(key.clone()).or_insert_with(|| value.clone());
+                    }
+                }
+            }
+        }
         let normalized = values
             .keys()
             .map(|key| (normalized(key), key.clone()))
             .collect();
         Catalog { values, normalized }
     }))
+}
+/// {language: {English: translation}} catalogs of EML42, COM42, CAL42, NOT42 and the shared contacts.
+const APP_CATALOGS: [(&str, &str); 5] = [
+    ("eml42", include_str!("../resources/apps/eml42.json")),
+    ("com42", include_str!("../resources/apps/com42.json")),
+    ("cal42", include_str!("../resources/apps/cal42.json")),
+    ("not42", include_str!("../resources/apps/not42.json")),
+    ("contacts", include_str!("../resources/apps/contacts.json")),
+];
+static PREFERRED_APPS: OnceLock<&'static [&'static str]> = OnceLock::new();
+
+/// Lets the running communication app's own catalogs (e.g. `&["eml42", "contacts"]`) take precedence over the suite
+/// catalog for strings both translate. Call before the first translation; later calls are ignored.
+pub fn prefer_app_catalogs(apps: &'static [&'static str]) {
+    let _ = PREFERRED_APPS.set(apps);
 }
 fn catalog_data(code: &str) -> &'static str {
     match code {

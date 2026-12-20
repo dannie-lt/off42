@@ -382,7 +382,7 @@ thread_local! { static STATE:RefCell<Option<State>>=const { RefCell::new(None) }
 unsafe fn msg(hwnd: HWND, s: &str, flags: MESSAGEBOX_STYLE) -> MESSAGEBOX_RESULT {
     MessageBoxW(hwnd, wide(&crate::localization::text(s)).as_ptr(), wide("off42").as_ptr(), flags)
 }
-unsafe fn pick_folder(hwnd: HWND, title: &str) -> Option<String> {
+pub(crate) unsafe fn pick_folder(hwnd: HWND, title: &str) -> Option<String> {
     use windows::{
         core::PCWSTR,
         Win32::{

@@ -1,0 +1,41 @@
+[package]
+authors.workspace = true
+name = "com42"
+version = "0.1.0"
+edition = "2021"
+build = "../../scripts/windows-icon-build.rs"
+description = "COM42 calls and chats for Windows and Linux (pane app on com42-core)"
+
+[lib]
+name = "com42"
+path = "src/lib.rs"
+
+[[bin]]
+name = "COM42"
+path = "src/main.rs"
+
+[features]
+# Screenshots of the app's states (build/desktop-suite-check/com42) through the egui harness.
+shots = ["egui42/shots"]
+
+[dependencies]
+pane42 = { path = "../../crates/pane42" }
+suite42-app = { path = "../../crates/suite42-app" }
+com42-core = { path = "../../crates/com42-core" }
+contacts42-core = { path = "../../crates/contacts42-core" }
+contacts42-ui = { path = "../../crates/contacts42-ui" }
+
+[target.'cfg(windows)'.dependencies]
+win42 = { path = "../../crates/win42" }
+
+[target.'cfg(not(windows))'.dependencies]
+egui42 = { path = "../../crates/egui42" }
+
+[dev-dependencies]
+tempfile = "3"
+serde_json = "1"
+base64 = "0.22"
+
+[target.'cfg(not(windows))'.dev-dependencies]
+egui42 = { path = "../../crates/egui42", features = ["kittest"] }
+egui_kittest = { version = "0.37", features = ["eframe"] }

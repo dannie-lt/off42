@@ -1,0 +1,15 @@
+[package]
+name = "contacts42-ui"
+version = "0.1.0"
+edition = "2021"
+publish = false
+authors.workspace = true
+description = "Shared OFF42 contacts pane (list, card, editor, vCard/CSV import and export, duplicate merge) for EML42 and COM42 on Windows and Linux"
+
+[dependencies]
+pane42 = { path = "../pane42" }
+contacts42-core = { path = "../contacts42-core" }
+suite42-app = { path = "../suite42-app" }
+
+[dev-dependencies]
+tempfile = "3"

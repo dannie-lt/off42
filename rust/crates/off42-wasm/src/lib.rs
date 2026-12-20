@@ -14,6 +14,14 @@ pub mod presentation;
 // Image provenance (AI generation, Content Credentials) for the Images editor's status bar and Info panel.
 pub mod provenance;
 pub mod spreadsheet;
+// Mail, calendar, notes, contacts and calls (README.md): JSON in/out over the portable cores, no sockets.
+pub mod calendar;
+pub mod calls;
+pub mod calls_safety;
+mod comm;
+pub mod contacts;
+pub mod mail;
+pub mod notes;
 
 // MARK: - Edit sessions (edit42)
 //

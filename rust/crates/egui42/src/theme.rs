@@ -85,7 +85,8 @@ pub struct AppInfo {
 }
 
 /// App accents of the cross-platform kit (web kit tokens): accent, soft tint and the text drawn on the tint.
-pub const APPS: [AppInfo; 7] = [
+/// The document editors first, then the communication apps (accents from `pane42::accent`).
+pub const APPS: [AppInfo; 11] = [
     AppInfo {
         exe: "DOC42",
         title: "Documents",
@@ -141,6 +142,38 @@ pub const APPS: [AppInfo; 7] = [
         pill: Color32::from_rgb(0xf9, 0xd8, 0xce),
         pill_text: Color32::from_rgb(0x5a, 0x1c, 0x0b),
         logo: crate::icons::Logo::Label,
+    },
+    AppInfo {
+        exe: "EML42",
+        title: "Mail",
+        accent: Color32::from_rgb(0x25, 0x63, 0xeb),
+        pill: Color32::from_rgb(0xd7, 0xe3, 0xfc),
+        pill_text: Color32::from_rgb(0x0c, 0x2a, 0x66),
+        logo: crate::icons::Logo::Mail,
+    },
+    AppInfo {
+        exe: "CAL42",
+        title: "Calendar",
+        accent: Color32::from_rgb(0xe1, 0x1d, 0x48),
+        pill: Color32::from_rgb(0xf9, 0xd2, 0xdb),
+        pill_text: Color32::from_rgb(0x5c, 0x0a, 0x1c),
+        logo: crate::icons::Logo::Calendar,
+    },
+    AppInfo {
+        exe: "NOT42",
+        title: "Notes",
+        accent: Color32::from_rgb(0xd9, 0x77, 0x06),
+        pill: Color32::from_rgb(0xf8, 0xe2, 0xc2),
+        pill_text: Color32::from_rgb(0x5a, 0x31, 0x02),
+        logo: crate::icons::Logo::Notes,
+    },
+    AppInfo {
+        exe: "COM42",
+        title: "Calls",
+        accent: Color32::from_rgb(0x5b, 0x53, 0xf0),
+        pill: Color32::from_rgb(0xde, 0xdc, 0xfc),
+        pill_text: Color32::from_rgb(0x21, 0x1c, 0x6b),
+        logo: crate::icons::Logo::Calls,
     },
 ];
 
@@ -481,6 +514,21 @@ pub fn flat(ui: &mut egui::Ui) {
     w.hovered.bg_stroke = Stroke::NONE;
     w.active.bg_stroke = Stroke::NONE;
     w.open.bg_stroke = Stroke::NONE;
+}
+
+#[cfg(test)]
+mod app_list_tests {
+    /// The communication apps use the kit accents of `pane42::accent`.
+    #[test]
+    fn communication_apps_match_the_pane_accents() {
+        for exe in pane42::APPS {
+            let info = super::app_info(exe);
+            assert_eq!(info.exe, exe);
+            let a = pane42::accent(exe);
+            let rgb = |c: super::Color32| [c.r(), c.g(), c.b()];
+            assert_eq!((rgb(info.accent), rgb(info.pill), rgb(info.pill_text)), (a.accent, a.soft, a.on_soft), "{exe}");
+        }
+    }
 }
 
 #[cfg(test)]

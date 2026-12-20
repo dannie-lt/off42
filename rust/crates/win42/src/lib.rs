@@ -16,6 +16,11 @@ pub use suite42_app::localization;
 mod theme;
 mod chrome;
 mod suite_icons;
+/// Portable geometry of the pane host (all targets, so it is tested off Windows).
+mod pane_layout;
+/// The Win32 host of the pane apps: `win42::pane::run(Box<dyn pane42::PaneApp>)`.
+#[cfg(windows)]
+pub mod pane;
 /// DOC42's text editor gutter, view switch and Pages view (portable geometry; Win32 drawing).
 pub mod text_editor;
 #[cfg(any(windows, test))]

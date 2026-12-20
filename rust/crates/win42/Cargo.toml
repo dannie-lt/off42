@@ -21,6 +21,8 @@ fonts42 = { path = "../fonts42" }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 suite42-core = { path = "../suite42-core" }
 suite42-app = { path = "../suite42-app" }
+# The pane contract of the communication apps (EML42, CAL42, NOT42, COM42), drawn by `win42::pane`.
+pane42 = { path = "../pane42" }
 
 
 [dev-dependencies]

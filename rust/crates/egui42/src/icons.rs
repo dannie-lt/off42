@@ -186,6 +186,8 @@ pub struct Icons {
     textures: HashMap<Icon, TextureHandle>,
     /// Suite icons loaded by name on first use (`named`).
     named: HashMap<&'static str, Option<TextureHandle>>,
+    /// Suite icons an app model names at run time (pane apps: `Button::icon`, `Row::icon`, …).
+    by_name: HashMap<String, Option<TextureHandle>>,
 }
 
 impl Icons {
@@ -215,6 +217,22 @@ impl Icons {
         painter.image(t.id(), rect, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), color);
         true
     }
+    /// The texture of a suite icon named at run time, loaded on first use; `None` when the set has no such icon.
+    pub fn texture(&mut self, ctx: &egui::Context, name: &str) -> Option<egui::TextureId> {
+        if let Some(t) = self.by_name.get(name) {
+            return t.as_ref().map(|t| t.id());
+        }
+        let texture = rasterize_named(name, PIXELS).map(|image| ctx.load_texture(format!("icon-{name}"), image, egui::TextureOptions::LINEAR));
+        let id = texture.as_ref().map(|t| t.id());
+        self.by_name.insert(name.to_string(), texture);
+        id
+    }
+    /// Paint a suite icon named at run time; false when the set has no such icon.
+    pub fn paint_name(&mut self, ctx: &egui::Context, painter: &egui::Painter, rect: Rect, name: &str, color: Color32) -> bool {
+        let Some(id) = self.texture(ctx, name) else { return false };
+        painter.image(id, rect, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), color);
+        true
+    }
     pub fn paint(&self, painter: &egui::Painter, rect: Rect, icon: Icon, color: Color32) {
         if let Some(t) = self.textures.get(&icon) {
             painter.image(
@@ -238,6 +256,14 @@ pub enum Logo {
     Scan,
     /// LBL42: a white tag with its string hole on the coral sheet.
     Label,
+    /// EML42: an envelope.
+    Mail,
+    /// CAL42: a calendar page with its rings.
+    Calendar,
+    /// NOT42: a note with ruled lines and a check.
+    Notes,
+    /// COM42: a speech bubble.
+    Calls,
 }
 
 pub fn paint_logo(painter: &egui::Painter, rect: Rect, logo: Logo, accent: Color32) {
@@ -297,6 +323,33 @@ pub fn paint_logo(painter: &egui::Painter, rect: Rect, logo: Logo, accent: Color
             painter.circle_filled(p(16.8, 19.5), 1.5 * s, accent);
             painter.line_segment([p(9.0, 18.0), p(13.5, 18.0)], Stroke::new(1.4 * s, accent));
             painter.line_segment([p(9.0, 21.0), p(12.5, 21.0)], Stroke::new(1.4 * s, accent));
+        }
+        Logo::Mail => {
+            let thin = Stroke::new(1.6 * s, accent);
+            painter.rect_filled(Rect::from_min_max(p(6.5, 14.0), p(21.5, 25.0)), 1.5 * s, Color32::WHITE);
+            painter.line_segment([p(7.0, 15.0), p(14.0, 20.5)], thin);
+            painter.line_segment([p(21.0, 15.0), p(14.0, 20.5)], thin);
+        }
+        Logo::Calendar => {
+            painter.rect_filled(Rect::from_min_max(p(6.5, 13.5), p(21.5, 26.0)), 1.5 * s, Color32::WHITE);
+            painter.rect_filled(Rect::from_min_max(p(6.5, 13.5), p(21.5, 16.5)), 1.5 * s, crate::theme::mix(accent, Color32::WHITE, 0.4));
+            painter.line_segment([p(10.0, 12.0), p(10.0, 15.0)], white);
+            painter.line_segment([p(18.0, 12.0), p(18.0, 15.0)], white);
+            painter.circle_filled(p(14.0, 21.5), 2.0 * s, accent);
+        }
+        Logo::Notes => {
+            painter.line_segment([p(8.0, 15.0), p(20.0, 15.0)], white);
+            painter.line_segment([p(8.0, 19.5), p(20.0, 19.5)], white);
+            painter.line_segment([p(8.0, 24.0), p(13.0, 24.0)], white);
+            painter.line_segment([p(15.0, 24.0), p(17.0, 26.0)], white);
+            painter.line_segment([p(17.0, 26.0), p(21.0, 21.5)], white);
+        }
+        Logo::Calls => {
+            painter.rect_filled(Rect::from_min_max(p(6.5, 13.0), p(21.5, 23.0)), 4.0 * s, Color32::WHITE);
+            painter.add(Shape::convex_polygon(vec![p(9.0, 22.0), p(13.0, 22.0), p(9.0, 26.5)], Color32::WHITE, Stroke::NONE));
+            for x in [10.5, 14.0, 17.5] {
+                painter.circle_filled(p(x, 18.0), 1.3 * s, accent);
+            }
         }
     }
     if logo == Logo::Pdf {

@@ -123,6 +123,10 @@ pub fn app_title(app: &str) -> &'static str {
         "IMG42" => "IMG42",
         "SCN42" => "SCN42",
         "LBL42" => "LBL42",
+        "EML42" => "EML42",
+        "CAL42" => "CAL42",
+        "NOT42" => "NOT42",
+        "COM42" => "COM42",
         _ => "off42",
     }
 }
@@ -137,6 +141,10 @@ pub fn tagline(app: &str) -> &'static str {
         "IMG42" => "Images: view, flip through, mark up and adjust",
         "SCN42" => "Scan documents, photos and receipts",
         "LBL42" => "Labels on A4 sheets and on label printers",
+        "EML42" => "Mail: your accounts, offline reading and search",
+        "CAL42" => "Calendar: day, week and month, .ics files",
+        "NOT42" => "Notes in Markdown, checklists and walls",
+        "COM42" => "Calls without installing anything, right in the browser.",
         _ => "",
     }
 }

@@ -88,7 +88,8 @@ pub(crate) const RADIUS_CHIP: f64 = 8.0;
 pub(crate) const RADIUS_TOOL: f64 = 6.0;
 
 /// The app accents of the cross-platform kit (web kit tokens): accent, soft tint and the text drawn on the tint.
-const KIT: [(&str, Rgb, Rgb, Rgb); 7] = [
+/// The four communication apps (EML42, CAL42, NOT42, COM42) use `pane42::accent`'s values.
+const KIT: [(&str, Rgb, Rgb, Rgb); 11] = [
     ("DOC42", [0x16, 0x59, 0xd6], [0xd6, 0xe3, 0xfb], [0x0b, 0x2f, 0x6b]),
     ("XLS42", [0x0e, 0x8a, 0x4a], [0xcd, 0xeb, 0xd9], [0x07, 0x3d, 0x21]),
     ("PPT42", [0xe5, 0x67, 0x1a], [0xfb, 0xdd, 0xc9], [0x5c, 0x26, 0x06]),
@@ -96,6 +97,10 @@ const KIT: [(&str, Rgb, Rgb, Rgb); 7] = [
     ("IMG42", [0x6a, 0x2b, 0xd9], [0xe2, 0xd5, 0xf8], [0x2c, 0x0f, 0x66]),
     ("SCN42", [0x0f, 0x7c, 0x86], [0xcb, 0xe9, 0xec], [0x05, 0x3a, 0x3f]),
     ("LBL42", [0xe2, 0x52, 0x2c], [0xf9, 0xd8, 0xce], [0x5a, 0x1c, 0x0b]),
+    ("EML42", [0x25, 0x63, 0xeb], [0xd7, 0xe3, 0xfc], [0x0c, 0x2a, 0x66]),
+    ("CAL42", [0xe1, 0x1d, 0x48], [0xf9, 0xd2, 0xdb], [0x5c, 0x0a, 0x1c]),
+    ("NOT42", [0xd9, 0x77, 0x06], [0xf8, 0xe2, 0xc2], [0x5a, 0x31, 0x02]),
+    ("COM42", [0x5b, 0x53, 0xf0], [0xde, 0xdc, 0xfc], [0x21, 0x1c, 0x6b]),
 ];
 
 /// Per-app accent, the same family as the web apps and the macOS icons.
@@ -348,7 +353,12 @@ fn suite_name(icon: Icon) -> &'static str {
 /// Geometry of an icon on the 24-unit grid (y pointing down): the suite icon's path, with curves
 /// flattened into short segments for GDI polylines.
 pub(crate) fn marks(icon: Icon) -> Vec<Mark> {
-    let Some((filled, data)) = crate::suite_icons::lookup(suite_name(icon)) else { return Vec::new() };
+    marks_named(suite_name(icon))
+}
+
+/// Geometry of a suite icon by its name (design/icons/suite-icons.json); empty for an unknown name.
+pub(crate) fn marks_named(name: &str) -> Vec<Mark> {
+    let Some((filled, data)) = crate::suite_icons::lookup(name) else { return Vec::new() };
     let mut out = Vec::new();
     let mut current: Vec<(f64, f64)> = Vec::new();
     let finish = |current: &mut Vec<(f64, f64)>, out: &mut Vec<Mark>, closed: bool| {
@@ -600,10 +610,17 @@ mod sys {
         }
         /// Draw an icon into the square at (`x`, `y`) of `size` pixels.
         pub(crate) fn icon(&self, icon: Icon, x: f64, y: f64, size: f64) {
+            self.marks(&marks(icon), x, y, size);
+        }
+        /// Draw a suite icon by name (pane apps name their icons); nothing for an unknown name.
+        pub(crate) fn named_icon(&self, name: &str, x: f64, y: f64, size: f64) {
+            self.marks(&marks_named(name), x, y, size);
+        }
+        fn marks(&self, marks: &[Mark], x: f64, y: f64, size: f64) {
             let s = size / 24.0;
             let at = |p: &(f64, f64)| (x + p.0 * s, y + p.1 * s);
             let width = (f64::from(crate::suite_icons::STROKE) * s).max(1.0);
-            for mark in marks(icon) {
+            for mark in marks {
                 match mark {
                     Mark::Line(points) => self.stroke(&points.iter().map(at).collect::<Vec<_>>(), width, false),
                     Mark::Closed(points) => self.stroke(&points.iter().map(at).collect::<Vec<_>>(), width, true),
@@ -984,8 +1001,18 @@ mod tests {
     }
 
     #[test]
+    fn the_communication_apps_share_the_pane_contract_accents() {
+        for app in pane42::APPS {
+            let kit = pane42::accent(app);
+            assert_eq!(accent(app), kit.accent, "{app}");
+            assert_eq!(accent_fill(kit.accent, false), kit.soft, "{app}");
+            assert_eq!(accent_ink(kit.accent, false), kit.on_soft, "{app}");
+        }
+    }
+
+    #[test]
     fn accent_fills_keep_readable_labels_in_both_appearances() {
-        for app in ["DOC42", "XLS42", "PPT42", "PDF42", "IMG42", "SCN42", "LBL42"] {
+        for app in ["DOC42", "XLS42", "PPT42", "PDF42", "IMG42", "SCN42", "LBL42", "EML42", "CAL42", "NOT42", "COM42"] {
             for dark in [false, true] {
                 let a = accent(app);
                 let ratio = contrast(accent_fill(a, dark), accent_ink(a, dark));
