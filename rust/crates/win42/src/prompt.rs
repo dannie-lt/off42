@@ -119,7 +119,7 @@ unsafe fn show_fields(owner:HWND,req:&InputRequest,multiline:&[usize],password:b
     // The document window's inspector shows the form beside the document (the approved frame); other owners (the
     // presenter view) keep the dialog.
     let pane = crate::inspector::hwnd();
-    if !pane.is_null() && !crate::inspector::asking() {
+    if !pane.is_null() && !crate::inspector::asking() && crate::inspector::fits_form(req.fields.len(), multiline) {
         let window = GetParent(pane);
         if owner == window || IsChild(window, owner) != 0 {
             return crate::inspector::ask(crate::inspector::Form {

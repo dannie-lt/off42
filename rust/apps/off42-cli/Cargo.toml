@@ -13,6 +13,7 @@ path = "src/main.rs"
 edit42 = { path = "../../crates/edit42" }
 suite42-core = { path = "../../crates/suite42-core" }
 serde_json = "1"
+serde = { version = "1", features = ["derive"] }
 doc42-core = { path = "../../crates/doc42-core" }
 xls42-core = { path = "../../crates/xls42-core" }
 ppt42-core = { path = "../../crates/ppt42-core" }
@@ -20,6 +21,10 @@ pdf42-core = { path = "../../crates/pdf42-core" }
 img42-core = { path = "../../crates/img42-core" }
 label42 = { path = "../../crates/label42" }
 marks42 = { path = "../../crates/marks42" }
+eml42-core = { path = "../../crates/eml42-core" }
+com42-core = { path = "../../crates/com42-core" }
+cal42-core = { path = "../../crates/cal42-core" }
+not42-core = { path = "../../crates/not42-core" }
 suite42-pdf-text = { path = "../../crates/suite42-pdf-text" }
 suite42-app = { path = "../../crates/suite42-app", features = ["slide-pdf", "image-pdf"] }
 image = { version = "0.25", default-features = false, features = ["png"] }

@@ -165,7 +165,9 @@ def main():
         return 'URI and internal FitH destination point at the expected targets'
 
     def split_merge():
-        directory = out / 'split'; directory.mkdir(exist_ok=True)
+        # The CLI refuses to overwrite a split job. Keep prior evidence intact on reruns.
+        import tempfile
+        directory = Path(tempfile.mkdtemp(prefix='split-', dir=out))
         run('--split', source, directory, '1-2,3')
         first, second = directory / 'fixture — 1-2.pdf', directory / 'fixture — 3.pdf'
         require(len(PdfReader(first).pages) == 2 and len(PdfReader(second).pages) == 1, 'split page counts')
@@ -327,6 +329,14 @@ def main():
             require(abs(float(box.width)*25.4/72-size[0]) < .001 and abs(float(box.height)*25.4/72-size[1]) < .001, fmt+' page size')
             run('--pdf-to-printer', pdf, again, fmt, *stock)
             require(again.read_bytes() == content, fmt+' pixel or framing mismatch after PDF reopen')
+        # A real 9 x 2 printer job is smaller than Vision's minimum at 180 dpi.
+        # OCR must keep that page and all its dots intact.
+        tiny = out / 'printer-tiny-ocr.pdf'
+        log = run('--ocr', out / 'printer-zpl.pdf', tiny)
+        require('image is too small' not in log.lower(), 'tiny label reached Vision')
+        tiny_job = out / 'printer-tiny-ocr.zpl'
+        run('--pdf-to-printer', tiny, tiny_job, 'zpl')
+        require(tiny_job.read_bytes() == zpl, 'OCR changed the tiny label')
         invalid = out / 'printer-invalid.zpl'; invalid.write_bytes(zpl+b'^BAD')
         run('--printer-to-pdf', invalid, out/'invalid.pdf', 'zpl', success=False)
         run('--pdf-to-printer', source, out/'too-wide.zpl', 'zpl', success=False)

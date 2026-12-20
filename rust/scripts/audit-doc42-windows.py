@@ -255,7 +255,7 @@ def audit_print_layout(binary, output):
         assert u.GetMenuState(ui.window_menu(main), PRINT_LAYOUT, 0) & 8, "Print Layout menu item checked"
         for _ in range(3):
             ui.command(main, 318)
-        ui.wait_for(lambda: any(" 25%" in ui.text(h) for h in ui.windows(process.pid, main)), "zoom 25%", process)
+        ui.wait_for(lambda: any(ui.text(h).replace(" ", "") == "25%" for h in ui.windows(process.pid, main)), "zoom 25%", process)
         capture = output / "DOC42-print-layout.bmp"
 
         def sheets_drawn():

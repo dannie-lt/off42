@@ -1,6 +1,5 @@
 package cc.off42.office.ui
 
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cc.off42.office.typesOnPage
 import cc.off42.office.DocCommand
 import cc.off42.office.DocMatch
@@ -63,6 +62,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -112,8 +112,10 @@ fun PhoneMenu(viewModel: Off42ViewModel, file: OpenedFile, onSaveAs: () -> Unit,
     var sending by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
-    val files = viewModel.state.collectAsStateWithLifecycle().value.files
-    if (sending) files.firstOrNull { it.id == file.id }?.let { SendSheet(viewModel, it) { sending = false } }
+    if (sending) {
+        val state by viewModel.state.collectAsStateWithLifecycle()
+        state.files.firstOrNull { it.id == file.id }?.let { SendSheet(viewModel, it) { sending = false } }
+    }
     Box {
         KitIconButton("more", stringResource(R.string.more_options), "share", { open = true })
         KitMenu(open, { open = false }) {
@@ -146,7 +148,7 @@ fun PhoneMenu(viewModel: Off42ViewModel, file: OpenedFile, onSaveAs: () -> Unit,
 @Composable
 fun SendSheet(viewModel: Off42ViewModel, file: OpenedFile, onDismiss: () -> Unit) {
     val kit = cc.off42.office.ui.theme.LocalKit.current
-    val share = rememberShare()
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val own = file.extension.lowercase()
     val formats = buildList {
@@ -174,7 +176,10 @@ fun SendSheet(viewModel: Off42ViewModel, file: OpenedFile, onDismiss: () -> Unit
                         else -> converted
                     }
                 }
-                share("${file.stem}.$chosen", cc.off42.mobile.mimeType(chosen), bytes)
+                // Keep the sheet alive until the copy exists and the chooser has received it.
+                // A second launch in this sheet's scope would be cancelled by onDismiss.
+                val intent = shareIntent(context, "${file.stem}.$chosen", cc.off42.mobile.mimeType(chosen), bytes)
+                context.startActivity(android.content.Intent.createChooser(intent, null))
                 onDismiss()
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
             catch (e: Exception) { viewModel.notify(e.message ?: e.toString(), true) }

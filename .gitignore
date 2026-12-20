@@ -1,4 +1,5 @@
 .build/
+.build-agents/
 build/
 .swiftpm/
 *.xcodeproj/

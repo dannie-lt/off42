@@ -176,7 +176,8 @@ extension ScanWindowController {
             let textImage = context.makeImage()!
             let textPage = ScanPage(base: textImage, image: textImage, dpi: 144, options: options, report: ProcessReport())
             reset([textPage]); command(Cmd.recognize)
-            check(await UITest.wait({ self.busyText == nil }, seconds: 30), "real Vision OCR completes through the native command")
+            // A cold Vision model can take over 30 seconds. Return as soon as recognition finishes.
+            check(await UITest.wait({ self.busyText == nil }, seconds: 90), "real Vision OCR completes through the native command")
             check(textPage.text.map(OCR.text)?.contains("SCAN ALPHA BETA") == true && doc.isDirty, "recognized text belongs to the current pixels and participates in saving")
             var copied: Bool?
             copyText([textPage], to: pasteboard) { copied = $0 }

@@ -28,7 +28,11 @@ parser.add_argument('--app', choices=APPS)
 parser.add_argument('--case', action='append', default=[], help='Run only named behavioral cases; requires --mode tests')
 parser.add_argument('--binary', type=Path, help='Use this executable for the selected --app, including a packaged release')
 parser.add_argument('--output', type=Path, default=REPO / 'build/ui-audit', help='Directory for isolated audit apps, logs and screenshots')
+parser.add_argument('--manual-printer', action='store_true',
+                    help='Allow five minutes to open sample.zpl by hand in the focused PDF42 printer case')
 args = parser.parse_args()
+if args.manual_printer and (args.app != 'PDF42' or args.case != ['pdf-printer']):
+    parser.error('--manual-printer requires --app PDF42 --mode tests --case pdf-printer')
 if args.case and args.mode != "tests":
     parser.error("--case requires --mode tests")
 if args.binary:
@@ -129,6 +133,8 @@ def prepare(app):
 
 
 tests = [
+    ('XLS42', 'xls-format', (), {'K42_OPEN': str(out / 'sample.xlsx'), 'K42_FORMAT_AUDIT': '1',
+                                 'K42_SNAPSHOT_DELAY': '0.5'}, 'XLS format inspector: PASS', True),
     ('XLS42', 'xls-ui', ('--uitest',), {'K42_PASTEBOARD': '1'}, 'ALL PASSED', False),
     ('IMG42', 'img-ui', ('--uitest',), {}, 'IMG42 UI: 0 failures', False),
     ('IMG42', 'img-markup', ('--audit', 'markup'), {}, 'IMG42 markup regressions:', False),
@@ -157,7 +163,7 @@ tests = [
     ('DOC42', 'doc-modes', (), {'K42_NEW': '1', 'K42_SCRIPT': 'auditmodes'}, 'DOC modes UI regressions:', True),
     ('DOC42', 'doc-pagination', (out / 'sample.docx',), {'K42_SCRIPT': 'auditpagination'}, 'DOC pagination UI regressions:', True),
     ('PDF42', 'pdf-markup', (out / 'sample.pdf',), {'K42_AUDIT': 'markup'}, 'PDF markup UI regressions:', True),
-    ('PDF42', 'pdf-printer', (out / 'sample.pdf',), {'K42_AUDIT': 'printer'}, 'PDF printer UI regressions:', True),
+    ('PDF42', 'pdf-printer', (out / 'sample.pdf',), {'K42_AUDIT': 'printer', 'K42_SNAPSHOT_DELAY': '0.1'}, 'PDF printer UI regressions: 4/4 passed', True),
     ('PDF42', 'pdf-pages', (out / 'sample.pdf',), {'K42_AUDIT': 'pages'}, 'PDF pages UI regressions:', True),
     ('PDF42', 'pdf-scanned-copy', (out / 'sample.pdf',), {'K42_AUDIT': 'scanned-copy'}, 'PDF scanned copy UI regressions:', True),
     ('PDF42', 'pdf-core', (out / 'sample.pdf',), {'K42_AUDIT': 'core'}, 'PDF core UI regressions:', True),
@@ -207,11 +213,18 @@ def run(app, name, arguments=(), settings=None, marker=None, snapshot=False, tim
     env = {k: v for k, v in os.environ.items() if not k.startswith('K42_')}
     env.update(K42_APPEARANCE='light', K42_UI_TEST_DIR=str(shots), K42_SCAN_DIR=str(out / 'saved-scans'))
     env.update(settings or {})
+    if args.manual_printer:
+        folder = Path(tempfile.mkdtemp(prefix='ZPL-', dir=out))
+        env['K42_PRINTER_MANUAL_DIR'] = str(folder)
+        print(f'Open {folder / "sample.zpl"} in the printer import panel within five minutes.', flush=True)
+        timeout = 425
     if marker and snapshot and (env.get('K42_NEW') or env.get('K42_AUDIT')) and 'K42_SNAPSHOT_DELAY' not in env:
         env['K42_WAIT_FOR_EDITOR'] = '1'
 
     target = shots / (name + '.png')
     dialog_target = shots / (name + '-dialog.png') if app == 'XLS42' and env.get('K42_ACTION') else None
+    if name == 'xls-format':
+        dialog_target = shots / 'xls-format-inspector.png'
     if snapshot:
         target.unlink(missing_ok=True)
         if dialog_target:
@@ -239,7 +252,17 @@ def run(app, name, arguments=(), settings=None, marker=None, snapshot=False, tim
             # fixture and request Save As on quit. Ignore recovery for this process.
             command.extend(['-ApplePersistenceIgnoreState', 'YES'])
     try:
-        result = subprocess.run(command, env=env, cwd=REPO, capture_output=True, timeout=timeout)
+        selector = None
+        if name == 'pdf-printer' and not args.manual_printer:
+            selector = subprocess.Popen(['swift', str(REPO / 'scripts/select-printer-fixture.swift'),
+                                         str(binaries[app]), str(log)], cwd=REPO)
+        try:
+            result = subprocess.run(command, env=env, cwd=REPO, capture_output=True, timeout=timeout)
+        finally:
+            if selector is not None:
+                if selector.poll() is None:
+                    selector.terminate()
+                selector.wait()
         text = (result.stdout + result.stderr).decode(errors='replace')
         if foreground:
             text = log.read_text(errors='replace') + stderr_log.read_text(errors='replace') + text
@@ -335,7 +358,7 @@ inputs = {arg for _, name, arguments, *_ in tests if name in selected and args.m
 need_pdf = (screens and 'PDF42' in binaries) or out / 'sample.pdf' in inputs
 need_doc = need_pdf or (screens and 'DOC42' in binaries) or (args.mode != 'screenshots' and
            ('doc-signature' in selected or out / 'sample.docx' in inputs))
-need_book = (screens and 'XLS42' in binaries) or (args.mode != 'screenshots' and 'xls-signature' in selected)
+need_book = (screens and 'XLS42' in binaries) or bool({'xls-format', 'xls-signature'} & selected)
 with tempfile.TemporaryDirectory(dir=out, prefix='inputs-') as scratch:
     def generate(app, command, name, *inputs):
         target = Path(scratch) / name
@@ -354,6 +377,10 @@ with tempfile.TemporaryDirectory(dir=out, prefix='inputs-') as scratch:
         generate('PPT42', '--demo', 'sample.pptx')
     if screens and requested_apps & {'SCN42', 'IMG42'}:
         fixture('SCN42', ['--make-test-inputs', out / 'scans'])
+        for name in ('glass-1-document', 'glass-2-photos', 'glass-3-receipt', 'feed-1', 'feed-2-blank',
+                     'feed-3-skewed', 'feed-4-upside-down', 'feed-5-yellowed', 'feed-6-sideways'):
+            if not (out / 'scans' / (name + '.png')).stat().st_size:
+                raise RuntimeError(f'Empty scan input: {name}')
 
 results = []
 if args.mode in ('all', 'tests'):
@@ -377,7 +404,7 @@ if args.mode in ('all', 'tests'):
             run_records.append({'name': name, 'app': app, 'kind': 'behavioral', 'status': 'SKIP', 'reason': 'remote file-panel automation unverified'})
             continue
         # The mark sample sheet renders ~240 signatures and stamps in a debug build.
-        timeout = 300 if name in ('mark-samples', 'signature-fidelity') else 180 if name in ('img-vision', 'scn-vision', 'scn-scanner') else 60
+        timeout = 300 if name in ('mark-samples', 'signature-fidelity') else 180 if name in ('img-vision', 'scn-vision', 'scn-scanner', 'scn-editing', 'pdf-core') else 60
         results.append(run(app, name, arguments, settings, marker, snapshot, timeout=timeout))
 
 if args.mode in ('all', 'screenshots'):
@@ -429,8 +456,8 @@ if args.mode in ('all', 'screenshots'):
                                           ('doc-web', 'viewmode 3', 'light')]:
             results.append(run('DOC42', name, [out / 'sample.docx'],
                                {'K42_SCRIPT': script, 'K42_APPEARANCE': appearance, 'K42_SIZE': '1180x780'}, snapshot=True))
-    if 'XLS42' in binaries:
-        results.append(run('XLS42', 'xls-format', [], {'K42_OPEN': str(out / 'sample.xlsx'), 'K42_ACTION': 'formatCellsAction:'}, snapshot=True))
+    if 'XLS42' in binaries and args.mode == 'screenshots':
+        results.append(run(*next(case for case in tests if case[1] == 'xls-format')))
 print(f'{sum(results)}/{len(results)} UI runs passed', flush=True)
 identities = []
 for app, path in sources.items():

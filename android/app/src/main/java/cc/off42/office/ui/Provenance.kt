@@ -66,6 +66,18 @@ fun rememberProvenance(viewModel: Off42ViewModel, file: OpenedFile): ImageProven
     return value
 }
 
+/** Stop at the size limit even for a provider with no reliable content length. */
+internal fun readProvenanceBytes(stream: java.io.InputStream, limit: Int = 64 shl 20): ByteArray? {
+    val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+    val output = java.io.ByteArrayOutputStream()
+    while (output.size() < limit) {
+        val count = stream.read(buffer, 0, minOf(buffer.size, limit - output.size()))
+        if (count < 0) return output.toByteArray()
+        output.write(buffer, 0, count)
+    }
+    return if (stream.read() < 0) output.toByteArray() else null
+}
+
 /** Provenance of a picture in the file list (read from its document, at most 64 MB), or null. */
 @Composable
 fun rememberEntryProvenance(entry: RecentFile): ImageProvenance? {
@@ -75,17 +87,7 @@ fun rememberEntryProvenance(entry: RecentFile): ImageProvenance? {
         val read = withContext(Dispatchers.IO) {
             runCatching {
                 context.contentResolver.openInputStream(android.net.Uri.parse(entry.uri))?.use { stream ->
-                    // At most 64 MB; larger files have no badge (readNBytes needs API 33).
-                    val limit = 64 shl 20
-                    val out = java.io.ByteArrayOutputStream()
-                    val buf = ByteArray(64 shl 10)
-                    var total = 0
-                    while (total <= limit) {
-                        val n = stream.read(buf)
-                        if (n < 0) break
-                        out.write(buf, 0, n); total += n
-                    }
-                    if (total > limit) null else out.toByteArray()
+                    readProvenanceBytes(stream)
                 }
             }.getOrNull()
         }?.let { bytes -> engine { cc.off42.mobile.imageProvenance(bytes) } }
@@ -152,7 +154,7 @@ fun ProvenanceBadge(p: ImageProvenance?, onClick: () -> Unit, modifier: Modifier
     val verified = p?.signature == ProvenanceSignature.VALID
     val signer = p?.signer.orEmpty()
     val verifiedLabel = if (verified) stringResource(R.string.prov_signature_valid_by, signer.ifBlank { p?.organisation.orEmpty() }) else null
-    Row(modifier.clip(RoundedCornerShape(12.dp)).background(fill).clickable(onClick = onClick)
+    Row(modifier.clip(RoundedCornerShape(16.dp)).background(fill).clickable(onClick = onClick)
         .heightIn(min = 32.dp).padding(horizontal = 12.dp, vertical = 6.dp).testTag(tag),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Icon(SuiteIcons.named(look.icon), null, Modifier.size(16.dp), tint = ink)

@@ -87,6 +87,22 @@ class AppTest {
     private val device: String
         get() = if (target.resources.configuration.smallestScreenWidthDp >= 600) "tablet" else "phone"
 
+    private var resized = false
+
+    // Exercise compact controls in a narrow window on a tablet too. A phone
+    // already has the requested width. Always restore the emulator after a test.
+    private fun compactWindow() {
+        if (device == "tablet") {
+            resized = true
+            shell("wm size 720x1440")
+            compose.waitUntil(30_000) { exists("home-menu") }
+        }
+    }
+
+    private fun returnToCompact() {
+        shell(if (resized) "wm size 720x1440" else "wm size reset")
+    }
+
     @Before
     fun setUp() {
         Intents.init()
@@ -103,6 +119,7 @@ class AppTest {
     @After
     fun tearDown() {
         Intents.release()
+        if (resized) shell("wm size reset")
         shell("cmd uimode night no")
     }
 
@@ -209,14 +226,18 @@ class AppTest {
     }
 
     private fun awaitWritten(file: File): ByteArray {
-        // Written when the app has cleared its pending output and the file has stopped growing.
+        // writePending clears pendingOutput after closing the output stream. Require two
+        // matching nonempty sizes after that signal. Compose yields between probes.
         var last = -1L
         compose.waitUntil(30_000) {
+            if (activity.viewModel.state.value.pendingOutput != null) {
+                last = -1L
+                return@waitUntil false
+            }
             val now = file.length()
-            val done = now > 0 && now == last && activity.viewModel.state.value.pendingOutput == null
+            val stable = now > 0 && now == last
             last = now
-            if (!done) Thread.sleep(200)
-            done
+            stable
         }
         return file.readBytes()
     }
@@ -459,6 +480,29 @@ class AppTest {
     }
 
     @Test
+    fun multipleAttachmentsKeepBothFilesWithTheSameDisplayName() = runBlocking {
+        val contents = listOf("first", "second")
+        val entries = contents.map { text ->
+            val incoming = cc.off42.office.ui.shareIntent(target, "notes.txt", "text/plain", text.toByteArray())
+            val source = androidx.core.content.IntentCompat.getParcelableExtra(incoming, Intent.EXTRA_STREAM, Uri::class.java)!!
+            RecentFile(source.toString(), "notes.txt", "TEXT", Location(Place.APP), 0L)
+        }
+        val batch = File(File(target.cacheDir, "shared"), java.util.UUID.randomUUID().toString())
+        try {
+            val (intent, count) = cc.off42.office.ui.shareFiles(target, entries, batch)
+            assertEquals(2, count)
+            val sent = requireNotNull(intent)
+            assertEquals(Intent.ACTION_SEND_MULTIPLE, sent.action)
+            assertTrue((sent.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION) != 0)
+            val uris = androidx.core.content.IntentCompat.getParcelableArrayListExtra(sent, Intent.EXTRA_STREAM, Uri::class.java)!!
+            assertEquals(2, uris.distinct().size)
+            assertEquals(contents, uris.map { uri ->
+                target.contentResolver.openInputStream(uri)!!.bufferedReader().use { it.readText() }
+            })
+        } finally { batch.deleteRecursively() }
+    }
+
+    @Test
     fun independentShareUrisAndRestoredPendingOutput() = runBlocking {
         val first = fixture("sample.pdf")
         val second = fixture("sample.pptx")
@@ -482,10 +526,13 @@ class AppTest {
         compose.runOnUiThread { after = Off42ViewModel(app, snapshot); after.writePending(destinationUri) }
         compose.waitUntil(30_000) { after.state.value.pendingOutput == null }
         assertTrue(destination.readBytes().contentEquals(first))
-        compose.runOnUiThread { after.output("cancelled.pdf", second) }
-        compose.waitUntil(30_000) { after.state.value.pendingOutput != null }
-        compose.runOnUiThread { after.writePending(null) }
-        compose.waitUntil(30_000) { after.state.value.pendingOutput == null }
+        // Clearing pendingOutput promises that the next picker result will be handled immediately.
+        repeat(3) { attempt ->
+            compose.runOnUiThread { after.output("cancelled-$attempt.pdf", second) }
+            compose.waitUntil(30_000) { after.state.value.pendingOutput != null }
+            compose.runOnUiThread { after.writePending(null) }
+            compose.waitUntil(30_000) { after.state.value.pendingOutput == null }
+        }
         assertTrue(destination.readBytes().contentEquals(first))
     }
 
@@ -605,13 +652,25 @@ class AppTest {
         compose.onNode(hasTestTag(textStatus()) and hasText("UTF-8 BOM", substring = true), useUnmergedTree = true).assertExists()
         compose.onNode(hasTestTag(textStatus()) and hasText("CRLF", substring = true), useUnmergedTree = true).assertExists()
         val editor = node("code-editor")
+        // Establish the input connection before placing the caret. Otherwise
+        // the keyboard can restore its initial selection over the requested one.
+        editor.performSemanticsAction(SemanticsActions.RequestFocus)
+        fun placeCaret(offset: Int) {
+            val selection = androidx.compose.ui.text.TextRange(offset)
+            editor.performTextInputSelection(selection)
+            compose.waitUntil(10_000) {
+                editor.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange] == selection
+            }
+        }
         // Return after ":" keeps (deepens) the indentation.
-        editor.performTextInputSelection(androidx.compose.ui.text.TextRange(8))
+        placeCaret(8)
         editor.performTextInput("\n")
         compose.waitUntil(10_000) { (current("tool.py").content as FileContent.Text).text.startsWith("def f():\n    \n") }
-        // Toggle Comment on the first line, then the Tab accessory key.
-        editor.performTextInputSelection(androidx.compose.ui.text.TextRange(0))
-        textTool("text-comment")
+        // Wait for the caret to reach the first line before toggling its comment.
+        placeCaret(0)
+        if (exists("text-comment")) {
+            node("text-comment").assertIsDisplayed().performSemanticsAction(SemanticsActions.OnClick)
+        } else textTool("text-comment")
         compose.waitUntil(10_000) { (current("tool.py").content as FileContent.Text).text.startsWith("# def f():") }
         textUndo()
         compose.waitUntil(10_000) { (current("tool.py").content as FileContent.Text).text.startsWith("def f():") }
@@ -855,7 +914,7 @@ class AppTest {
         try {
             android.graphics.pdf.PdfRenderer(android.os.ParcelFileDescriptor.open(file, android.os.ParcelFileDescriptor.MODE_READ_ONLY)).use { pdf ->
                 return (0 until pdf.pageCount).joinToString("\n") { i ->
-                    pdf.openPage(i).use { page -> page.textContents.joinToString("") { it.text } }
+                    pdf.openPage(i).use { page -> PdfPageText.read(page, "") }
                 }
             }
         } finally {
@@ -1140,6 +1199,14 @@ class AppTest {
         waitFor("doc-page-0")
         compose.onNode(hasTestTag("doc-page-0") and hasContentDescription(target.getString(R.string.pdf_page, 1, expected))).assertExists()
         // Separate sheets: the second page starts below the first, with the grey desk between them.
+        // A short landscape viewport can fit less than one page. Scroll to the
+        // boundary so the lazy list composes both sheets before measuring.
+        if (!exists("doc-page-1")) {
+            val height = node("doc-page-0").fetchSemanticsNode().size.height
+            val viewport = node("doc-pages").fetchSemanticsNode().size.height
+            node("doc-pages").performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, height - viewport / 2f) }
+            waitFor("doc-page-1")
+        }
         val first = node("doc-page-0").fetchSemanticsNode().boundsInRoot
         val second = node("doc-page-1").fetchSemanticsNode().boundsInRoot
         assertTrue("$first / $second", second.top > first.bottom)
@@ -1286,12 +1353,16 @@ class AppTest {
 
     @Test
     fun wordFileIsTypedOnThePageWithFormatsUndoAndSaving() {
+        compactWindow()
         open("sample.docx")
         startTyping()
         waitFor("paragraph-1")
         val first = paragraphs("sample.docx").first().text
         node("paragraph-0").performClick()
         waitFor("page-field")
+        // A centred tap can put the caret inside the text at a different density.
+        // The editable field includes a start marker before the first character.
+        node("page-field").performTextInputSelection(androidx.compose.ui.text.TextRange(first.length + 1))
         node("page-field").performTextInput(" typed")
         // A pause applies the typing as one step of the file.
         compose.waitUntil(15_000) { paragraphs("sample.docx").first().text == "$first typed" }
@@ -1345,6 +1416,7 @@ class AppTest {
 
     @Test
     fun keyboardReturnAndBackspaceKeepParagraphsApart() {
+        compactWindow()
         open("sample.rtf")
         startTyping()
         waitFor("paragraph-0")
@@ -1389,6 +1461,7 @@ class AppTest {
         compose.waitUntil(15_000) { format().decimals.toInt() == 3 }
         node("cell-thousands").performScrollTo().performClick()
         compose.waitUntil(15_000) { format().numberFormat == "#,##0.000" }
+        if (exists("cell-tab-cell")) node("cell-tab-cell").performClick()
         node("cell-bold").performScrollTo().performClick()
         compose.waitUntil(15_000) { format().bold }
         node("cell-fill-FFF2CC").performScrollTo().performClick()
@@ -1445,7 +1518,8 @@ class AppTest {
     private fun pdfEdit() {
         waitFor("pdf-pages")
         if (exists("edit-start")) node("edit-start").performClick()
-        waitFor("pdf-tools")
+        // Both the wide toolbar and the compact strip expose the artwork action.
+        waitFor("pdf-artwork")
     }
 
     @Test
@@ -1534,7 +1608,7 @@ class AppTest {
         try {
             val p = renderer.openPage(0)
             try {
-                val text = p.textContents.joinToString(" ") { it.text.orEmpty() }
+                val text = PdfPageText.read(p, " ")
                 assertTrue(text, text.contains("Invoice") && text.contains("118"))
                 // A4 portrait: the picture fills the page at the resolution that fits it.
                 assertTrue("${p.width}", p.width in 590..600)
@@ -1684,17 +1758,27 @@ class AppTest {
         val copy = "${stem}x " + target.getString(R.string.copy_suffix) + ".csv"
         waitFor("recent-more-$copy")
         assertEquals("a,b\n1,2", File(root, copy).readText())
-        node("recent-more-$copy").performClick()
-        node("file-delete").performClick()
-        node("file-delete-confirm").performClick()
-        compose.waitUntil(10_000) { !exists("recent-more-$copy") }
-        assertFalse(File(root, copy).exists())
+        // After removal, rows move up and a notice can overlap the next row.
+        // Wait for the menu and confirmation, then check both the list and disk.
+        fun deleteFromHome(name: String) {
+            val menu = "recent-more-$name"
+            waitForNoticeGone()
+            waitFor(menu)
+            // The copied row can still be moving. Invoke the visible button by
+            // its semantics instead of injecting a tap at a stale screen position.
+            node(menu).assertIsDisplayed().performSemanticsAction(SemanticsActions.OnClick)
+            waitFor("file-menu")
+            waitFor("file-delete")
+            node("file-delete").performClick()
+            waitFor("file-delete-confirm")
+            node("file-delete-confirm").performClick()
+            compose.waitUntil(10_000) {
+                !exists("file-delete-confirm") && !exists(menu) && !File(root, name).exists()
+            }
+        }
+        deleteFromHome(copy)
         assertTrue(File(root, "${stem}x.csv").exists())
-        // Clean up the remaining file the same way.
-        node("recent-more-${stem}x.csv").performClick()
-        node("file-delete").performClick()
-        node("file-delete-confirm").performClick()
-        compose.waitUntil(10_000) { !File(root, "${stem}x.csv").exists() }
+        deleteFromHome("${stem}x.csv")
     }
 
     /** Home (mobile v3): a long press starts selecting; the tinted bar counts, the bottom action bar deletes them all. */
@@ -1724,9 +1808,9 @@ class AppTest {
     @Test
     fun settingsScreenSwitchesTheTheme() {
         val before = activity.viewModel.themeMode
-        node("home-menu").performClick()
+        if (exists("home-menu")) node("home-menu").performClick()
         compose.waitForIdle()
-        node("settings").performClick()
+        node("settings").performScrollTo().performClick()
         waitFor("settings-screen")
         node("theme-dark").performClick()
         compose.waitUntil(5_000) { activity.viewModel.themeMode == "dark" }
@@ -1896,7 +1980,7 @@ class AppTest {
         val zip = File(activity.viewModel.filesRoot.apply { mkdirs() }, name)
         java.util.zip.ZipOutputStream(zip.outputStream()).use { it.putNextEntry(java.util.zip.ZipEntry("a.txt")); it.write("a".toByteArray()); it.closeEntry() }
         try {
-            node("home-menu").performClick()
+            if (exists("home-menu")) node("home-menu").performClick()
             compose.waitForIdle()
             node("drawer-device").performClick()
             waitFor("recent-$name")
@@ -2095,6 +2179,7 @@ class AppTest {
      */
     @Test
     fun widthSwitchFollowsLiveResizing() {
+        compactWindow()
         waitFor("file-list")
         assertTrue(exists("home-menu"))
         try {
@@ -2106,7 +2191,7 @@ class AppTest {
             assertFalse(exists("ppt-play"))
             // The tablet frame's single bar: tools as icons, the inspector panel and Play (mobile v3 TabPpt).
             waitFor("editor-toolbar"); waitFor("inspector-panel"); waitFor("tab-play")
-        } finally { shell("wm size reset") }
+        } finally { returnToCompact() }
         compose.waitUntil(20_000) { exists("ppt-play") }
         assertFalse(exists("slide-sidebar"))
     }
@@ -2117,6 +2202,7 @@ class AppTest {
      */
     @Test
     fun tabletWordFormatsFromTheBarAndTheInspectorTabs() {
+        compactWindow()
         waitFor("file-list")
         try {
             shell("wm size 2560x1600")
@@ -2160,7 +2246,7 @@ class AppTest {
             node("undo").performClick()
             compose.waitUntil(15_000) { paragraphs("sample.docx").first().style == "heading2" }
             assertEquals("right", paragraphs("sample.docx").first().align)
-        } finally { shell("wm size reset") }
+        } finally { returnToCompact() }
         // Back on a phone the format bar leaves the top bar again.
         compose.waitUntil(20_000) { !exists("editor-toolbar") }
     }
@@ -2210,22 +2296,21 @@ class AppTest {
         waitFor("send-sheet")
         node("send-pdf").performClick()
         compose.onNode(hasTestTag("send-name") and hasText("sample.pdf")).assertExists()
-        var sent: ByteArray? = null
-        var type: String? = null
+        val sent = java.util.concurrent.atomic.AtomicReference<Pair<String?, ByteArray>>()
         // Intents are recorded for every test (setUp); the chooser is answered here.
         run {
             intending(hasAction(Intent.ACTION_CHOOSER)).respondWithFunction { chooser ->
                 val inner = androidx.core.content.IntentCompat.getParcelableExtra(chooser, Intent.EXTRA_INTENT, Intent::class.java)!!
                 val uri = androidx.core.content.IntentCompat.getParcelableExtra(inner, Intent.EXTRA_STREAM, Uri::class.java)!!
-                type = inner.type
-                sent = target.contentResolver.openInputStream(uri)!!.use { it.readBytes() }
+                sent.set(inner.type to target.contentResolver.openInputStream(uri)!!.use { it.readBytes() })
                 Instrumentation.ActivityResult(Activity.RESULT_OK, null)
             }
             node("send-confirm").performClick()
-            compose.waitUntil(30_000) { sent != null }
+            compose.waitUntil(30_000) { sent.get() != null }
         }
+        val (type, bytes) = requireNotNull(sent.get())
         assertEquals("application/pdf", type)
-        assertTrue(cc.off42.mobile.pdfInfo(sent!!).pages >= 1u)
+        assertTrue(cc.off42.mobile.pdfInfo(bytes).pages >= 1u)
         compose.waitUntil(10_000) { !exists("send-sheet") }
     }
 
@@ -2293,12 +2378,16 @@ class AppTest {
      */
     @Test
     fun widthSwitchKeepsTheOpenDocumentAndItsEdits() {
+        compactWindow()
         open("sample.docx")
         startTyping()
         waitFor("paragraph-1")
         val first = paragraphs("sample.docx").first().text
         node("paragraph-0").performClick()
         waitFor("page-field")
+        // A centred tap can put the caret inside the text at a different density.
+        // The editable field includes a start marker before the first character.
+        node("page-field").performTextInputSelection(androidx.compose.ui.text.TextRange(first.length + 1))
         node("page-field").performTextInput(" kept")
         try {
             // At once, before the pause that applies typing: the switch must not lose it.
@@ -2308,12 +2397,12 @@ class AppTest {
             compose.waitUntil(15_000) { paragraphs("sample.docx").first().text == "$first kept" }
             assertEquals(1, activity.viewModel.state.value.files.size)
             // Half of a tablet (split screen): a compact pane shows the phone screen with the same file.
-            shell("wm size 1568x1600")
+            shell("wm size 720x1440")
             compose.waitUntil(20_000) { exists("edit-start") || exists("edit-done") }
             assertFalse(exists("editor-toolbar"))
             compose.onNode(hasTestTag("file-title") and hasText("sample.docx")).assertExists()
             assertEquals("$first kept", paragraphs("sample.docx").first().text)
-        } finally { shell("wm size reset") }
+        } finally { returnToCompact() }
         compose.waitUntil(20_000) { exists("edit-start") || exists("edit-done") }
         node("undo").assertIsEnabled()
     }
@@ -2345,6 +2434,7 @@ class AppTest {
     /** PDF (mobile v3 PdfSearch, PdfFill, PdfPages): hits are highlighted; the form is filled; pages move, go and come in. */
     @Test
     fun pdfSearchFillsTheFormAndEditsPages() {
+        compactWindow()
         open("report-form.pdf")
         fun bytes() = current("report-form.pdf").bytes
         // Find: both pages show the title; the count steps and the hits are drawn over the page.
@@ -2436,6 +2526,7 @@ class AppTest {
     /** IMG42 edit tabs (mobile v3 ImgCrop, ImgAdjust, ImgMarkup): each Apply writes real pixels as one Undo step. */
     @Test
     fun imageEditTabsWriteCropSizeFilterLightAndMarkup() {
+        compactWindow()
         val png = pngOf(200, 100) { c ->
             c.drawColor(android.graphics.Color.RED)
             c.drawRect(100f, 0f, 200f, 100f, android.graphics.Paint().apply { color = android.graphics.Color.BLUE })
@@ -2487,6 +2578,7 @@ class AppTest {
     /** IMG42 Info (mobile v3 ImgInfo): the camera's date and place are shown; Remove location drops only the GPS data. */
     @Test
     fun imageInfoShowsCameraDataAndRemovesTheLocation() {
+        compactWindow()
         val jpeg = java.io.File(target.cacheDir, "gps.jpg").apply {
             val bitmap = android.graphics.Bitmap.createBitmap(64, 48, android.graphics.Bitmap.Config.ARGB_8888).apply { eraseColor(android.graphics.Color.GREEN) }
             outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, it) }
@@ -2534,6 +2626,7 @@ class AppTest {
     /** PPT42 edit tools (mobile v3 PptEdit, PptLayout, PptStyle): slide commands, inserts, layout, theme, text and geometry. */
     @Test
     fun pptToolsEditSlidesObjectsLayoutAndTheme() {
+        compactWindow()
         open("sample.pptx")
         val name = "sample.pptx"
         val slides = deckState(name).getJSONArray("slides").length()
@@ -2614,6 +2707,7 @@ class AppTest {
      */
     @Test
     fun wordFormatsLinksCommentsChecklistsAndTableCells() {
+        compactWindow()
         open("sample.docx")
         val name = "sample.docx"
         startTyping()
@@ -3078,4 +3172,11 @@ class AppTest {
         }
     }
 
+}
+
+// Keep the newer PDF content types out of the methods JUnit reflects on older devices.
+private object PdfPageText {
+    @android.annotation.SuppressLint("NewApi")
+    fun read(page: android.graphics.pdf.PdfRenderer.Page, separator: String) =
+        page.textContents.joinToString(separator) { it.text.orEmpty() }
 }

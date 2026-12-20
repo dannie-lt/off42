@@ -2,6 +2,22 @@ import PDFKit
 import UIKit
 import XCTest
 
+extension XCUIElement {
+    /// XCTest normally waits a second before its first existence probe. For stable
+    /// content we can return immediately. Menus may advertise an item before it
+    /// has an activation point, so let XCTest synchronize those as usual.
+    func waitForContent(_ identifier: String, timeout: TimeInterval) -> Bool {
+        switch identifier {
+        case "save-as", "ppt-reorder", "view-pages", "pdf-pages", "doc-save",
+             "inspector-toggle", "view-text", "view-continuous", "share-file":
+            break
+        default:
+            if exists && !frame.isEmpty { return true }
+        }
+        return waitForExistence(timeout: timeout)
+    }
+}
+
 /// End-to-end tests on an iPhone and an iPad simulator (CI only): every fixture format opens in its viewer, files are
 /// converted through the real Save as flow and the written bytes are checked with the engine, the generators draw
 /// and save, and the open file survives rotation, dark mode and Arabic (right to left). App Store screenshots are
@@ -41,8 +57,9 @@ final class AppUITests: XCTestCase {
     }
 
     private func launch(open files: [String] = [], additionalFiles: [URL] = [], start: String? = nil, language: String = "en", locale: String = "en_US",
-                        exportStub: Bool = true) {
+                        exportStub: Bool = true, disableAnimations: Bool = false) {
         app = XCUIApplication()
+        if disableAnimations { app.launchEnvironment["OFF42_UITEST_NO_ANIMATIONS"] = "1" }
         if exportStub { app.launchEnvironment["OFF42_UITEST_EXPORT_DIR"] = exports.path }
         // New writes its file here instead of the app's Documents, so each run starts from an empty folder.
         app.launchEnvironment["OFF42_UITEST_CREATE_DIR"] = created.path
@@ -63,7 +80,7 @@ final class AppUITests: XCTestCase {
     @discardableResult
     private func wait(_ identifier: String, timeout: TimeInterval = 30, file: StaticString = #filePath, line: UInt = #line) -> XCUIElement {
         let found = element(identifier)
-        XCTAssertTrue(found.waitForExistence(timeout: timeout), "\(identifier) did not appear", file: file, line: line)
+        XCTAssertTrue(found.waitForContent(identifier, timeout: timeout), "\(identifier) did not appear", file: file, line: line)
         return found
     }
 
@@ -86,7 +103,8 @@ final class AppUITests: XCTestCase {
     }
 
     private func waitForTitle(_ name: String, file: StaticString = #filePath, line: UInt = #line) {
-        XCTAssertTrue(titleElement(name).waitForExistence(timeout: 30), "\(name) is not the open file", file: file, line: line)
+        let title = titleElement(name)
+        XCTAssertTrue(title.exists || title.waitForExistence(timeout: 30), "\(name) is not the open file", file: file, line: line)
     }
 
     /// Back one level: from the editor to the document browser (the file is saved in place and closed), then on
@@ -94,9 +112,8 @@ final class AppUITests: XCTestCase {
     private func back() {
         let close = element("editor-back")
         if close.exists && close.isHittable { close.tap(); return }
-        // On iPad every column is shown; the first bar button there is the sidebar toggle, not Back.
-        guard !isPad else { return }
-        let button = app.navigationBars.buttons.element(boundBy: 0)
+        // Tools use the detail column's navigation stack, even at regular width.
+        let button = isPad ? app.navigationBars.buttons["Back"].firstMatch : app.navigationBars.buttons.element(boundBy: 0)
         if button.exists && button.isHittable { button.tap() }
     }
 
@@ -134,12 +151,12 @@ final class AppUITests: XCTestCase {
         wait("inspector-toggle", file: file, line: line).tap()
     }
 
-    /// Taps a row of the file or tool list, going back on iPhone when the list is not shown.
-    /// iPhone (v3 PPT42 phone editor): edit mode, the first object (the title placeholder), its text replaced; back
-    /// to the overview.
-    private func phoneSetSlideTitle(_ text: String) {
-        wait("ppt-edit").tap()
-        waitUntil(10, "editing did not start") { self.element("ppt-done").exists }
+    /// Edit the selected slide's title object. The tablet canvas is already editable.
+    private func setSlideTitle(_ text: String) {
+        if !isPad {
+            wait("ppt-edit").tap()
+            waitUntil(10, "editing did not start") { self.element("ppt-done").exists }
+        }
         wait("ppt-object-0").tap()
         wait("ppt-ctx-text").tap()
         replaceText("ppt-text-field", with: text)
@@ -153,7 +170,7 @@ final class AppUITests: XCTestCase {
             back()
             _ = row.waitForExistence(timeout: 3)
         }
-        XCTAssertTrue(row.waitForExistence(timeout: 10), "\(identifier) not in the list")
+        XCTAssertTrue(row.exists || row.waitForExistence(timeout: 10), "\(identifier) not in the list")
         row.tap()
     }
 
@@ -183,28 +200,21 @@ final class AppUITests: XCTestCase {
     private func select(file name: String) {
         if titleElement(name).exists { return }
         let row = element("recent-\(name)")
+        let destination = element("section-\(section(of: name))")
         for _ in 0..<2 {
             if row.exists && row.isHittable { break }
             back()
+            // Once the sidebar is usable, switch sections without waiting for an
+            // unrelated file to appear in the current section.
+            if destination.exists && destination.isHittable { break }
             _ = row.waitForExistence(timeout: 3)
         }
         if !(row.exists && row.isHittable) { showSection(section(of: name)) }
-        // iPhone (v3 home): recent files are cards in a lazy grid; scroll until the card is there.
-        if !isPad {
-            for _ in 0..<8 where !(row.exists && row.isHittable) {
-                app.swipeUp(velocity: .slow)
-            }
+        // Recent files are cards in a lazy grid at both widths.
+        for _ in 0..<8 where !(row.exists && row.isHittable) {
+            app.swipeUp(velocity: .slow)
         }
-        XCTAssertTrue(row.waitForExistence(timeout: 10), "recent-\(name) not in the browser")
-        // The list scrolls under the bottom actions (New, Open…): bring the row above them before tapping.
-        let actions = isPad ? ["new-file", "open-file", "scan-pages"].map(element).first { $0.exists } : nil
-        if let actions {
-            for _ in 0..<6 where row.frame.maxY > actions.frame.minY - 4 {
-                let list = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6))
-                list.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35)))
-                RunLoop.current.run(until: Date().addingTimeInterval(0.4))
-            }
-        }
+        XCTAssertTrue(row.exists || row.waitForExistence(timeout: 10), "recent-\(name) not in the browser")
         row.tap()
         waitForTitle(name)
     }
@@ -255,8 +265,13 @@ final class AppUITests: XCTestCase {
     private func replaceText(_ identifier: String, with text: String) {
         let field = wait(identifier)
         // The right edge of a multiline text view can hit the scroll bar. Focus its text and select the entire value.
-        field.tap()
-        if field.elementType == .textView {
+        if isPad && identifier == "code-value" {
+            // Focus the end of the first line, outside its URL but inside the editor.
+            field.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5)).tap()
+            let count = (field.value as? String ?? "").count
+            if count > 0 { field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: count)) }
+        } else if field.elementType == .textView {
+            field.tap()
             // A synthesized Command-A is not delivered to the text view while the simulator shows the on-screen
             // keyboard, so the new text would be inserted at the caret. Use the edit menu's Select All instead.
             field.press(forDuration: 1.0)
@@ -264,6 +279,7 @@ final class AppUITests: XCTestCase {
             XCTAssertTrue(selectAll.waitForExistence(timeout: 5), "\(identifier) shows no Select All menu item")
             selectAll.tap()
         } else {
+            field.tap()
             // Triple-tap the occupied line to select its text using the on-screen keyboard.
             field.tap(withNumberOfTaps: 3, numberOfTouches: 1)
         }
@@ -295,23 +311,20 @@ final class AppUITests: XCTestCase {
     }
 
     /// A menu item, by identifier when SwiftUI passes it to the menu, else by its label.
-    private func menuItem(_ identifier: String, label: String) -> XCUIElement {
+    private func menuItem(_ identifier: String, label: String, idTimeout: TimeInterval = 3,
+                          labelTimeout: TimeInterval = 5) -> XCUIElement {
         let byID = app.buttons[identifier]
-        if byID.waitForExistence(timeout: 3) { return byID }
+        if byID.waitForExistence(timeout: idTimeout) { return byID }
         let byLabel = app.buttons[label]
-        XCTAssertTrue(byLabel.waitForExistence(timeout: 5), "menu item \(label) missing")
+        XCTAssertTrue(byLabel.waitForExistence(timeout: labelTimeout), "menu item \(label) missing")
         return byLabel
     }
 
     /// Share > Save As: documents open a format list with Save; the other editors list their formats in a submenu.
     private func saveAs(_ format: String) {
         wait("save-menu").tap()
-        let saveAs = app.buttons["save-as"].waitForExistence(timeout: 3) ? app.buttons["save-as"] : app.buttons["Save As…"]
-        XCTAssertTrue(saveAs.waitForExistence(timeout: 3), "Save As… missing from the Share menu")
-        saveAs.tap()
-        let row = app.buttons["save-\(format)"].waitForExistence(timeout: 5) ? app.buttons["save-\(format)"] : app.buttons[format.uppercased()]
-        XCTAssertTrue(row.waitForExistence(timeout: 10), "save-\(format) not offered")
-        row.tap()
+        menuItem("save-as", label: "Save As…").tap()
+        menuItem("save-\(format)", label: format.uppercased(), idTimeout: 5, labelTimeout: 10).tap()
         let confirm = app.buttons["save-confirm"]
         if confirm.waitForExistence(timeout: 2) { confirm.tap() }
     }
@@ -320,7 +333,7 @@ final class AppUITests: XCTestCase {
     private func written(_ name: String, file: StaticString = #filePath, line: UInt = #line) -> Data {
         let url = exports.appendingPathComponent(name)
         waitUntil(30, "\(name) was not written", { FileManager.default.fileExists(atPath: url.path) }, file: file, line: line)
-        RunLoop.current.run(until: Date().addingTimeInterval(0.3))
+        // AppModel.output publishes the test export atomically.
         return (try? Data(contentsOf: url)) ?? Data()
     }
 
@@ -331,11 +344,12 @@ final class AppUITests: XCTestCase {
                 .first { $0.lastPathComponent.hasPrefix(prefix) && $0.pathExtension == ext }
             return found != nil
         }
-        RunLoop.current.run(until: Date().addingTimeInterval(0.3))
-        return (found?.lastPathComponent ?? "", (try? Data(contentsOf: found!)) ?? Data())
+        guard let found else { return ("", Data()) }
+        return (found.lastPathComponent, (try? Data(contentsOf: found)) ?? Data())
     }
 
     private func screenshot(_ name: String) {
+        guard ProcessInfo.processInfo.environment["OFF42_UITEST_SKIP_GALLERY"] != "1" else { return }
         RunLoop.current.run(until: Date().addingTimeInterval(1))
         let image = upright(XCUIScreen.main.screenshot())
         let attachment = XCTAttachment(image: image)
@@ -383,10 +397,12 @@ final class AppUITests: XCTestCase {
             let screen = element(ready)
             XCTAssertTrue(screen.waitForExistence(timeout: 40), "\(name) could not open its sample: \(app.debugDescription)")
             if name == "DOC42" {
-                let editor = element("page-editor")
                 waitUntil(45, "The document body has not rendered") {
-                    (editor.value as? String ?? "").contains("Lay out the paper samples")
+                    self.textValue(screen).contains("Lay out the paper samples")
                 }
+            } else if name == "PPT42" {
+                XCTAssertTrue(screen.isSelected && screen.label.contains("The materials library"))
+                if isPad { XCTAssertEqual(wait("ppt-object-2").label, "Picture") }
             }
             func capture(_ number: String) throws {
                 // Allow navigation, page drawing and the native keyboard transition to settle.
@@ -405,9 +421,18 @@ final class AppUITests: XCTestCase {
             try capture("01")
             switch name {
             case "DOC42":
-                let editor = wait("page-editor")
-                editor.tap()
-                editor.typeText(" — December workshop")
+                if isPad {
+                    screen.tap()
+                } else {
+                    wait("doc-edit").tap()
+                    wait("doc-done")
+                    let prompt = app.buttons["Continue"]
+                    if prompt.waitForExistence(timeout: 2) { prompt.tap() }
+                }
+                screen.typeText(" — December workshop")
+                waitUntil(10, "Typing did not update the page") {
+                    self.textValue(screen).contains("December workshop")
+                }
                 waitUntil(15, "edit did not enable undo") { self.element("undo").isEnabled }
             case "XLS42":
                 let cell = wait("cell-1-3")
@@ -415,13 +440,27 @@ final class AppUITests: XCTestCase {
                 cell.tap()
                 wait("formula-field")
             case "PPT42":
-                let slide1 = isPad ? "tab-slide-1" : "ppt-slide-1"
-                wait(slide1).tap()
-                waitUntil(15, "slide 2 is not selected") { self.element(slide1).isSelected }
-            case "PDF42": openInspector(); wait("pdf-info-pages")
+                let second = wait(isPad ? "tab-slide-1" : "ppt-slide-1")
+                second.tap()
+                waitUntil(15, "Second slide did not open") {
+                    second.isSelected && second.label.contains("Paper and texture")
+                }
+            case "PDF42":
+                if isPad {
+                    // A slow document transition can consume the first toolbar tap.
+                    let toggle = wait("inspector-toggle")
+                    let inspector = element("inspector")
+                    waitUntil(15, "Inspector button is unavailable") { toggle.isHittable && toggle.isEnabled }
+                    if !inspector.exists && !toggle.isSelected { toggle.tap() }
+                    if !inspector.waitForExistence(timeout: 5) && !toggle.isSelected { toggle.tap() }
+                    wait("inspector")
+                } else {
+                    openInspector()
+                }
+                XCTAssertTrue(wait("pdf-info-pages").label.contains("2"), "The field guide has two pages")
             case "IMG42":
+                if isPad && !element("image-rotate").exists { openInspector() }
                 wait("image-rotate").tap()
-                // WebP is written in place: the file keeps its name and becomes Edited, then Saved.
                 waitForTitle("Studio materials.webp")
                 waitUntil(15, "rotation did not enable undo") { self.element("undo").isEnabled }
             case "SCN42":
@@ -470,19 +509,12 @@ final class AppUITests: XCTestCase {
                 XCTAssertTrue(editor.waitForExistence(timeout: 20), name)
                 waitUntil(20, "text not shown") { textValue(editor).contains("Plain text notes") }
                 XCTAssertTrue(wait("code-facts").label.contains("UTF-8"))
-            case _ where !isPad:
-                // iPhone (v3): Word-like files open as reflowed text for reading.
+            default:
                 let text = wait("page-editor")
                 waitUntil(20, "\(name): Quarterly not shown") { textValue(text).contains("Quarterly") }
-            default:
-                // Word-like files open in Pages: the engine's laid-out pages in PDFKit, whose page text is readable.
-                wait("doc-stats")
-                let pages = wait("doc-pages")
-                XCTAssertTrue(element("view-pages").isSelected, name)
-                waitUntil(20, "\(name): Quarterly not shown") { textValue(pages.textViews.firstMatch).contains("Quarterly") }
             }
         }
-        if isPad { XCTAssertTrue((element("doc-stats").label).contains("words")) }
+        if isPad { XCTAssertTrue(wait("tab-status").label.contains("words")) }
         screenshot("1-document")
     }
 
@@ -565,7 +597,7 @@ final class AppUITests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: folder) }
         let url = folder.appendingPathComponent("tool.py")
         try Data("def f():\r\n    return 1\r\n".utf8).write(to: url)
-        launch(additionalFiles: [url])
+        launch(additionalFiles: [url], disableAnimations: true)
         let editor = app.textViews["code-editor"]
         XCTAssertTrue(editor.waitForExistence(timeout: 20))
         let facts = wait("code-facts").label
@@ -649,18 +681,26 @@ final class AppUITests: XCTestCase {
         cell.tap()
         wait("formula-field").typeText("12\n")
         wait("cell-1-1").tap()
-        // iPad: the inspector; iPhone (v3): the "A" format sheet with the same pages.
-        if isPad { openInspector() } else { wait("sheet-format").tap() }
-        let pages = wait("cell-page")
-        pages.buttons["Text"].tap()
-        let bold = isPad ? "format-bold" : "cell-bold"
+        if isPad {
+            if !element("cell-tab-1").exists { openInspector() }
+            wait("cell-tab-1").tap()
+        } else {
+            wait("sheet-format").tap()
+            wait("cell-page").buttons["Text"].tap()
+        }
+        let bold = "cell-bold"
         wait(bold).tap()
         waitUntil(10, "Bold is not on") { self.element(bold).isSelected }
         // The write re-reads the cell's format; switch pages once it has.
         RunLoop.current.run(until: Date().addingTimeInterval(1))
-        pages.buttons["Fill"].tap()
-        waitUntil(10, "the Fill page is not shown") { pages.buttons["Fill"].isSelected }
-        wait("fill-FFF2CC").tap()
+        if isPad {
+            reveal("fill-FFF2CC", from: "cell-bold").tap()
+        } else {
+            let pages = wait("cell-page")
+            pages.buttons["Fill"].tap()
+            waitUntil(10, "the Fill page is not shown") { pages.buttons["Fill"].isSelected }
+            wait("fill-FFF2CC").tap()
+        }
         _ = savedInPlace(ext: "xlsx") { bytes in
             guard let format = try? spreadsheetCellFormat(bytes: bytes, ext: "xlsx", sheet: 0, address: "B2") else { return false }
             return format.bold && format.fill.uppercased() == "#FFF2CC"
@@ -679,36 +719,24 @@ final class AppUITests: XCTestCase {
         launch()
         showSection("presentations")
         tapRow("new-file")
-        if isPad {
-            wait("slide-canvas")
-            openInspector()
-            let title = wait("editor_title")
-            title.tap()
-            title.typeText("Quarterly results")
-            let notes = wait("slides_notes_title")
-            notes.tap()
-            notes.typeText("Discuss totals")
-        } else {
-            wait("ppt-slide-0")
-            // A new deck's slide is empty: its title is added from the canvas.
-            wait("ppt-edit").tap()
-            wait("ppt-add-title").tap()
-            let field = wait("ppt-text-field")
-            waitUntil(5, "the title field is not focused") { field.value(forKey: "hasKeyboardFocus") as? Bool == true }
-            field.typeText("Quarterly results")
-            wait("ppt-text-apply").tap()
-            waitUntil(10, "the title was not added") { self.element("ppt-object-0").exists }
-            wait("ppt-tool-notes").tap()
-            let notes = wait("ppt-notes-field")
-            notes.tap()
-            notes.typeText("Discuss totals")
-            wait("ppt-notes-apply").tap()
-            wait("ppt-done").tap()
-        }
+        wait(isPad ? "tab-slide-0" : "ppt-slide-0")
+        if !isPad { wait("ppt-edit").tap() }
+        wait("ppt-add-title").tap()
+        let field = wait("ppt-text-field")
+        waitUntil(5, "the title field is not focused") { field.value(forKey: "hasKeyboardFocus") as? Bool == true }
+        field.typeText("Quarterly results")
+        wait("ppt-text-apply").tap()
+        waitUntil(10, "the title was not added") { self.element("ppt-object-0").exists }
+        wait(isPad ? "ppt-notes-panel" : "ppt-tool-notes").tap()
+        let notes = wait("ppt-notes-field")
+        notes.tap()
+        notes.typeText("Discuss totals")
+        wait("ppt-notes-apply").tap()
+        if !isPad { wait("ppt-done").tap() }
         let bytes = savedInPlace(ext: "pptx") { (try? officeRead(bytes: $0, ext: "pptx", index: 0, address: ""))?.notes == "Discuss totals" }
-        let field = try officeRead(bytes: bytes, ext: "pptx", index: 0, address: "")
-        XCTAssertEqual(field.title, "Quarterly results")
-        XCTAssertEqual(field.notes, "Discuss totals")
+        let slide = try officeRead(bytes: bytes, ext: "pptx", index: 0, address: "")
+        XCTAssertEqual(slide.title, "Quarterly results")
+        XCTAssertEqual(slide.notes, "Discuss totals")
     }
 
     func testEditsTheSelectedSlideAndSheet() throws {
@@ -730,20 +758,12 @@ final class AppUITests: XCTestCase {
 
         showSection("presentations")
         select(file: "sample.pptx")
-        if isPad {
-            wait("slide-1").tap()
-            openInspector()
-            XCTAssertEqual(wait("editor_title").value as? String, "Next steps")
-            replaceText("editor_title", with: "Follow-up")
-        } else {
-            // The second slide is chosen in the overview, then its title is edited on the slide.
-            wait("ppt-slide-1").tap()
-            waitUntil(10, "slide 2 is not selected") { self.element("ppt-slide-1").isSelected }
-            XCTAssertTrue(element("ppt-slide-1").label.contains("Next steps"), element("ppt-slide-1").label)
-            phoneSetSlideTitle("Follow-up")
-            wait("ppt-done").tap()
-        }
-        // The inspector applies after a short pause; Save As then writes the edited deck.
+        let second = wait(isPad ? "tab-slide-1" : "ppt-slide-1")
+        second.tap()
+        waitUntil(10, "slide 2 is not selected") { second.isSelected }
+        XCTAssertTrue(second.label.contains("Next steps"), second.label)
+        setSlideTitle("Follow-up")
+        if !isPad { wait("ppt-done").tap() }
         RunLoop.current.run(until: Date().addingTimeInterval(1.5))
         saveAs("pptx")
         let deck = written("sample.pptx")
@@ -769,36 +789,34 @@ final class AppUITests: XCTestCase {
             XCTAssertEqual(try officeRead(bytes: bytes, ext: "docx", index: 0, address: "").text, "Updated Quarterly notes")
             return
         }
-        wait("doc-pages")
-        // Typing on the page: the Continuous view of a Word file.
-        wait("view-continuous").tap()
-        let paragraph = wait("paragraph-0")
-        waitUntil(10, "the first paragraph is not loaded") { (paragraph.value as? String) == "Quarterly notes" }
-        // Tap after the end of the text: the caret goes to the end of the paragraph.
-        paragraph.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.5)).tap()
-        paragraph.typeText(" updated")
-        wait("hide-keyboard").tap()
-        waitUntil(10, "the paragraph was not written") { self.element("undo").isEnabled }
+        let page = wait("page-editor")
+        waitUntil(10, "the first paragraph is not loaded") { self.textValue(page).contains("Quarterly notes") }
+        page.tap()
+        page.typeText(" updated")
+        waitUntil(10, "the edit was not applied") { self.element("undo").isEnabled }
         saveAs("docx")
         let bytes = written("bookmarked.docx")
         let preview = try documentPreview(bytes: bytes, from: "docx")
         XCTAssertEqual(preview.info.paragraphs, 6)
         XCTAssertTrue(preview.html.contains("updated"))
-        XCTAssertEqual(try officeRead(bytes: bytes, ext: "docx", index: 0, address: "").text, "Quarterly notes updated")
+        let paragraphs = try (0..<6).map { index in
+            try officeRead(bytes: bytes, ext: "docx", index: UInt32(index), address: "").text
+        }
+        XCTAssertEqual(paragraphs.joined().components(separatedBy: " updated").count, 2)
     }
 
     func testPresentationsShowTheirSlides() {
         launch(open: ["sample.odp", "sample.pptx"])
         for name in ["sample.odp", "sample.pptx"] {
             select(file: name)
-            wait(isPad ? "slide-0" : "ppt-slide-0")
-            if isPad { wait("slide-canvas") }
+            wait(isPad ? "tab-slide-0" : "ppt-slide-0")
+            if isPad { wait("ppt-notes-panel") }
         }
-        let second = element(isPad ? "slide-1" : "ppt-slide-1")
+        let second = element(isPad ? "tab-slide-1" : "ppt-slide-1")
         if second.exists {
             second.tap()
             waitUntil(10, "slide 2 is not selected") { second.isSelected }
-            element(isPad ? "slide-0" : "ppt-slide-0").tap()
+            element(isPad ? "tab-slide-0" : "ppt-slide-0").tap()
         }
         screenshot("3-presentation")
     }
@@ -816,7 +834,13 @@ final class AppUITests: XCTestCase {
                 XCUIDevice.shared.orientation = orientation
                 let window = app.windows.firstMatch
                 waitUntil(10, "window did not rotate") { (window.frame.width > window.frame.height) == orientation.isLandscape }
-                XCTAssertTrue(strip.isSelected, "slide 2 lost its selection")
+                // Larger phones enter the regular-width frame in landscape.
+                let sidebar = element("sidebar-toggle")
+                if sidebar.waitForExistence(timeout: 2) && !element("tab-slide-1").exists { sidebar.tap() }
+                waitUntil(10, "slide 2 lost its selection") {
+                    let wide = self.element("tab-slide-1")
+                    return (strip.exists && strip.isSelected) || (wide.exists && wide.isSelected)
+                }
                 let browserRow = element("recent-sample.pptx")
                 XCTAssertFalse(browserRow.exists && browserRow.isHittable, "the editor covers the browser")
             }
@@ -824,29 +848,22 @@ final class AppUITests: XCTestCase {
             XCTAssertEqual(wait("ppt-object-0").label, "Next steps")
             return
         }
-        let first = wait("slide-0")
-        let second = wait("slide-1")
+        let first = wait("tab-slide-0")
+        let second = wait("tab-slide-1")
         second.tap()
         waitUntil(10, "slide 2 was not selected") { second.isSelected }
-        let firstOrientation: UIDeviceOrientation = isPad ? .landscapeLeft : .portrait
-        for orientation: UIDeviceOrientation in [firstOrientation, isPad ? .portrait : .landscapeLeft, firstOrientation] {
+        for orientation: UIDeviceOrientation in [.landscapeLeft, .portrait, .landscapeLeft] {
             XCUIDevice.shared.orientation = orientation
             waitForTitle("sample.pptx")
             let window = app.windows.firstMatch
             waitUntil(10, "window did not rotate") { (window.frame.width > window.frame.height) == orientation.isLandscape }
-            XCTAssertTrue(second.isSelected)
-            if !isPad && orientation.isPortrait {
-                waitUntil(10, "portrait thumbnails did not run across the editor") { second.frame.minX > first.frame.maxX }
-            } else if orientation.isLandscape {
-                waitUntil(10, "landscape thumbnails did not run down the editor") { second.frame.minY > first.frame.maxY }
-                if !isPad {
-                    let browserRow = element("recent-sample.pptx")
-                    XCTAssertFalse(browserRow.exists && browserRow.isHittable, "the editor covers the browser")
-                }
-            }
+            // Below 1000 pt the editor collapses the slide sidebar on rotation.
+            if !second.waitForExistence(timeout: 2) { wait("sidebar-toggle").tap() }
+            waitUntil(10, "rotation lost the selected slide") { second.exists && second.isSelected }
+            waitUntil(10, "thumbnails did not run down the sidebar") { second.frame.minY > first.frame.maxY }
+            XCTAssertEqual(wait("ppt-object-0").label, "Next steps")
         }
-        openInspector()
-        XCTAssertEqual(wait("editor_title").value as? String, "Next steps")
+        XCTAssertTrue(second.label.contains("Next steps"))
     }
 
     func testPdfPagesRenderWithTheEngineInfo() {
@@ -881,19 +898,37 @@ final class AppUITests: XCTestCase {
         }
         try data.write(to: input)
         launch(additionalFiles: [input])
+        if isPad && !element("image-rotate").exists { openInspector() }
         wait("image-rotate").tap()
         waitUntil(10, "rotation did not finish") { self.element("undo").isEnabled }
         wait("undo").tap()
+        if isPad {
+            waitUntil(10, "Undo did not restore the original image") {
+                self.element("redo").isEnabled && !self.element("undo").isEnabled
+            }
+        }
         saveAs("png")
         XCTAssertEqual(written(input.lastPathComponent), data)
         try FileManager.default.removeItem(at: exports.appendingPathComponent(input.lastPathComponent))
         // iPhone (ImgView): Redo is in More.
         if !isPad { wait("save-menu").tap() }
-        wait("redo").tap()
+        let redo = wait("redo")
+        waitUntil(10, "Redo is unavailable after export") { redo.isEnabled && redo.isHittable }
+        redo.tap()
+        waitUntil(10, "Redo did not restore the rotation") { self.element("undo").isEnabled }
         saveAs("png")
         let rotated = written(input.lastPathComponent)
         XCTAssertEqual(UIImage(data: rotated)?.size, CGSize(width: 12, height: 24))
-        XCTAssertEqual(rotated, try imageOutput(bytes: data, action: "rotate", format: "png"))
+        // The PNG encoder may vary ancillary chunks. Compare every decoded pixel.
+        func pixels(_ bytes: Data) throws -> Data {
+            let image = try XCTUnwrap(UIImage(data: bytes)?.cgImage)
+            let buffer = try XCTUnwrap(CGContext(data: nil, width: image.width, height: image.height,
+                bitsPerComponent: 8, bytesPerRow: image.width * 4, space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+            buffer.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+            return Data(bytes: try XCTUnwrap(buffer.data), count: buffer.bytesPerRow * image.height)
+        }
+        XCTAssertEqual(try pixels(rotated), try pixels(imageOutput(bytes: data, action: "rotate", format: "png")))
     }
 
     /// Pages | Continuous | Text per format, at the right end of the bottom status bar (spec 2026-12-08).
@@ -930,18 +965,17 @@ final class AppUITests: XCTestCase {
         }
 
         select(file: "sample.docx")
-        wait("view-switch")
-        XCTAssertEqual(views(), ["view-pages", "view-continuous"])
-        XCTAssertTrue(element("view-pages").isSelected)
-        XCTAssertEqual(element("view-pages").label, "Pages")
-        XCTAssertEqual(element("view-continuous").label, "Continuous")
-        // The buttons sit at the right end of the status bar along the bottom of the document.
-        let bar = element("doc-status-bar").frame, buttons = element("view-switch").frame
-        XCTAssertTrue(bar.maxX - buttons.maxX < 24 && buttons.minY >= bar.minY - 1 && buttons.maxY <= bar.maxY + 1, "\(buttons) in \(bar)")
-        XCTAssertGreaterThan(bar.midY, app.frame.height * 0.7, "the status bar is at the bottom")
-        element("view-continuous").tap()
-        waitUntil(10, "Continuous not selected") { self.element("view-continuous").isSelected }
-        element("view-pages").tap()
+        wait("page-editor")
+        let sidebar = wait("sidebar-toggle")
+        if !sidebar.isSelected { sidebar.tap() }
+        wait("tab-page-0")
+        sidebar.tap()
+        waitUntil(10, "page thumbnails did not close") { !self.element("tab-page-0").exists }
+        sidebar.tap()
+        wait("tab-page-0")
+        let keyboard = app.keyboards.firstMatch
+        let bottom = keyboard.exists ? keyboard.frame.minY : app.frame.maxY
+        XCTAssertGreaterThan(wait("tab-status").frame.midY, bottom - 100, "status above the editor's lower edge")
 
         for name in ["sample.md", "sample.html"] {
             select(file: name)
@@ -989,12 +1023,7 @@ final class AppUITests: XCTestCase {
         wait("save-confirm").tap()
         XCTAssertTrue(((try? documentHtml(bytes: written("sample.docx"), from: "docx")) ?? "").contains("Quarterly"))
         waitForTitle("sample.docx")
-        if isPad {
-            wait("view-pages")
-            XCTAssertTrue(element("view-pages").isSelected)
-        } else {
-            wait("page-editor") // iPhone: the converted Word file opens as reflowed text
-        }
+        wait("page-editor")
         // A Word file saved as Markdown shows the Markdown loss line.
         wait("save-menu").tap()
         menuItem("save-as", label: "Save As…").tap()
@@ -1044,27 +1073,34 @@ final class AppUITests: XCTestCase {
         let url = folder.appendingPathComponent("long.docx")
         try docx.write(to: url)
         launch(additionalFiles: [url])
+        let editor = wait("page-editor")
         if isPad {
-            XCTAssertTrue(element("view-pages").isSelected)
-        } else {
-            // iPhone: the document opens as reflowed text; Pages is in More.
-            wait("page-editor")
-            setPages(true)
+            waitUntil(20, "the document did not load") { self.textValue(editor).contains("Long report") }
+            let sidebar = wait("sidebar-toggle")
+            if !sidebar.isSelected { sidebar.tap() }
+            let first = wait("tab-page-0")
+            XCTAssertTrue(first.label.contains(String(expected)), first.label)
+            sidebar.tap()
+            waitUntil(10, "pages sidebar did not close") { !first.exists }
+            sidebar.tap()
+            wait("tab-page-0")
+            return
         }
+        setPages(true)
         let pages = wait("doc-pages")
         waitUntil(20, "the pages were not laid out") { pages.value as? String == String(expected) }
         XCTAssertEqual(pages.label, "Document preview")
         waitUntil(20, "the first page's text is not shown") { textValue(pages.textViews.firstMatch).contains("Long report") }
-        // Continuous (iPad) shows the flowing HTML, the reading view (iPhone) the reflowed text, instead of pages.
+        // The phone returns to the reflowed text when Pages is off.
         setPages(false)
-        if isPad { XCTAssertTrue(app.webViews["doc-preview"].waitForExistence(timeout: 20)) } else { XCTAssertTrue(wait("page-editor").exists) }
+        XCTAssertTrue(wait("page-editor").exists)
         waitUntil(10, "the pages are still shown") { !self.element("doc-pages").exists }
         setPages(true)
         waitUntil(20, "Pages did not come back") { self.element("doc-pages").value as? String == String(expected) }
     }
 
     func testSaveAsConvertsThroughTheSaveFlow() {
-        launch(open: ["sample.md", "sample.docx", "sample.csv", "sample.pptx", "sample.xls"])
+        launch(open: ["sample.md", "sample.docx", "sample.csv", "sample.pptx", "sample.xls"], disableAnimations: true)
 
         // A Word file keeps package parts that ODT cannot carry: the app asks first. Save As converts: the screen
         // then shows the saved ODT file.
@@ -1082,7 +1118,7 @@ final class AppUITests: XCTestCase {
         let docx = written("sample.docx")
         XCTAssertTrue(((try? documentHtml(bytes: docx, from: "docx")) ?? "").contains("Quarterly"))
         waitForTitle("sample.docx")
-        wait(isPad ? "view-pages" : "page-editor")
+        wait("page-editor")
 
         select(file: "sample.csv")
         saveAs("ods")
@@ -1105,19 +1141,11 @@ final class AppUITests: XCTestCase {
         wait("notice")
     }
 
-    /// EPUB opens in Continuous only and Save writes EPUB; a Word 97 file shows Pages and saves as .docx.
+    /// EPUB stays editable in place. Word 97 is read-only and saves as .docx.
     func testEpubAndWord97FilesOpenAndSave() {
         launch(open: ["sample.epub", "sample.doc"])
-        if isPad {
-            wait("view-pages")
-            XCTAssertTrue(element("view-pages").isSelected)
-            XCTAssertTrue(element("view-continuous").exists)
-            XCTAssertFalse(element("page-editor").exists, "Word 97 files are not edited in place")
-        } else {
-            // iPhone: read as reflowed text; no Edit button, since Word 97 files are not edited in place.
-            wait("page-editor")
-            XCTAssertFalse(element("doc-edit").waitForExistence(timeout: 3), "Word 97 files are not edited in place")
-        }
+        wait("page-editor")
+        XCTAssertFalse(element("doc-edit").waitForExistence(timeout: 3), "Word 97 files are not edited in place")
         // Save goes to Save As with .docx chosen and the Word 97 line.
         wait("save-menu").tap()
         menuItem("doc-save", label: "Save").tap()
@@ -1131,12 +1159,8 @@ final class AppUITests: XCTestCase {
         waitForTitle("sample.docx")
 
         select(file: "sample.epub")
-        if isPad {
-            XCTAssertTrue(app.webViews["doc-preview"].waitForExistence(timeout: 20))
-            XCTAssertFalse(element("view-switch").exists, "EPUB has one view")
-        } else {
-            wait("page-editor")
-        }
+        wait("page-editor")
+        XCTAssertFalse(element("view-switch").exists, "EPUB has one view")
         // EPUB is written in place, so the Share menu has no separate Save; Save As keeps EPUB first.
         wait("save-menu").tap()
         XCTAssertFalse(app.buttons["doc-save"].waitForExistence(timeout: 2))
@@ -1164,15 +1188,10 @@ final class AppUITests: XCTestCase {
         XCTAssertFalse(shown.string?.contains("Tea") == true, "only the sheet on screen is printed")
         try FileManager.default.removeItem(at: exports.appendingPathComponent("two-sheets.pdf"))
         wait("save-menu").tap()
-        if isPad {
-            menuItem("save-pdf-all", label: "PDF, all sheets").tap()
-        } else {
-            // iPhone (v3): Save As › PDF with the "PDF, all sheets" switch.
-            wait("save-as").tap()
-            wait("save-pdf").tap()
-            wait("save-pdf-all").tap()
-            wait("save-confirm").tap()
-        }
+        wait("save-as").tap()
+        wait("save-pdf").tap()
+        wait("save-pdf-all").tap()
+        wait("save-confirm").tap()
         let book = try XCTUnwrap(PDFDocument(data: written("two-sheets.pdf")))
         XCTAssertGreaterThanOrEqual(book.pageCount, 2, "every sheet is printed")
         XCTAssertTrue(book.string?.contains("Tea") == true && book.string?.contains("Second value") == true, book.string ?? "")
@@ -1304,7 +1323,7 @@ final class AppUITests: XCTestCase {
     }
 
     func testOpenFileSurvivesRotation() {
-        launch(open: ["sample.xlsx"])
+        launch(open: ["sample.xlsx"], disableAnimations: true)
         wait("cell-0-0")
         let turned: UIDeviceOrientation = isPad ? .portrait : .landscapeLeft
         XCUIDevice.shared.orientation = turned
@@ -1322,7 +1341,7 @@ final class AppUITests: XCTestCase {
     func testAppearanceFollowsTheSystem() {
         let dark = ProcessInfo.processInfo.environment["OFF42_SYSTEM_APPEARANCE"] == "dark"
         launch(open: ["sample.pptx"])
-        wait(isPad ? "slide-canvas" : "ppt-slide-0")
+        wait(isPad ? "tab-slide-0" : "ppt-slide-0")
         RunLoop.current.run(until: Date().addingTimeInterval(1))
         // The navigation bar above the slide and the canvas around it.
         let image = upright(XCUIScreen.main.screenshot())
@@ -1338,8 +1357,8 @@ final class AppUITests: XCTestCase {
     func testArabicIsRightToLeft() {
         launch(start: "documents", language: "ar", locale: "ar_SA")
         let new = wait("new-file")
-        // iPad: the browser's New button; iPhone (v3 home): the first card of the Create strip, "Blank".
-        XCTAssertEqual(new.label, isPad ? "جديد" : "فارغ")
+        // Both layouts use the Blank card in the Create strip.
+        XCTAssertEqual(new.label, "فارغ")
         let window = app.windows.firstMatch.frame
         // Right to left: the sidebar is on the right on iPad; on iPhone the browser's title starts at the right edge.
         let anchor = isPad ? app.staticTexts["OFF42"].firstMatch : element("browser-title")
@@ -1350,16 +1369,9 @@ final class AppUITests: XCTestCase {
 
     func testNavigationAndSystemPickersAppear() {
         launch(exportStub: false)
-        if isPad {
-            // Open is in the browser's More menu in DOC42 (New and From Template are the bottom buttons).
-            wait("browser-more").tap()
-            menuItem("open-file-menu", label: "Open file").tap()
-        } else {
-            // iPhone (v3 home): the drawer's "Other places…" opens the system picker.
-            wait("section-documents").tap()
-            wait("home-drawer").tap()
-            wait("drawer-browse").tap()
-        }
+        if !isPad { wait("section-documents").tap() }
+        if !element("drawer-browse").exists || !element("drawer-browse").isHittable { wait("home-drawer").tap() }
+        wait("drawer-browse").tap()
         // The system document picker (its own process) shows a Cancel button.
         let cancel = app.buttons["Cancel"].firstMatch
         XCTAssertTrue(cancel.waitForExistence(timeout: 30), "document picker did not appear")

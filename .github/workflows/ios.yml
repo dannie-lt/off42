@@ -279,6 +279,8 @@ jobs:
       - name: Unit and UI tests (${{ matrix.device }})
         env:
           TEST_RUNNER_OFF42_SCREENSHOTS: ${{ runner.temp }}/screenshots
+          # capture-store.sh installs these editors before the device tests.
+          TEST_RUNNER_OFF42_V2_STORE_APPS: cc.off42.doc42,cc.off42.xls42,cc.off42.ppt42,cc.off42.pdf42,cc.off42.img42,cc.off42.scn42,cc.off42.lbl42
         run: |
           set -o pipefail
           xcodebuild -project ios/OFF42.xcodeproj -scheme OFF42 -configuration Debug \

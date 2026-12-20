@@ -260,7 +260,7 @@ extension UITest {
         // Formula point-mode regressions: '=' key, window mouse click, row/column headers, cross-sheet and Undo/Redo.
         clean()
         input("12", "B1"); input("18", "B2")
-        // The result must be outside the two rows selected below.
+        // A sum of rows 1 and 2 needs a destination outside both rows.
         select("A3"); key("=")
         check("= enters formula mode immediately", w.grid.isEditing && w.grid.editorText == "=" && w.grid.canInsertReference)
         w.window?.contentView?.layoutSubtreeIfNeeded()
@@ -277,11 +277,16 @@ extension UITest {
         w.grid.pointAxis(columns: false, from: 0, to: 1)
         w.grid.finishPointing()
         w.grid.setEditorText(w.grid.editorText + ")")
-        check("row axis formula commits and evaluates", w.grid.commitEdit(move: (1, 0)) && cell("A3").value == .number(30))
+        let committed = w.grid.commitEdit(move: (1, 0))
+        check("row axis formula commits and evaluates", committed && cell("A3").input == "=SUM(1:2)" && cell("A3").value == .number(30))
         doc.undoManager?.undo()
-        check("Undo formula point-mode edit clears cell", cell("A3").input.isEmpty)
+        check("Undo formula point-mode edit clears cell", cell("A3").input.isEmpty && cell("A3").value == .empty)
         doc.undoManager?.redo()
-        check("Redo formula point-mode edit restores 30", cell("A3").value == .number(30))
+        check("Redo formula point-mode edit restores 30", cell("A3").input == "=SUM(1:2)" && cell("A3").value == .number(30))
+        input("=SUM(1:2)", "A1")
+        check("sum containing its own row rejects circular reference", cell("A1").value == .error("#REF!"))
+        doc.undoManager?.undo()
+        check("undo circular reference restores independent sum", cell("A1").input.isEmpty && cell("A3").value == .number(30))
 
         print("XLS deep editing regressions: \(checks - failures)/\(checks) passed")
         return failures

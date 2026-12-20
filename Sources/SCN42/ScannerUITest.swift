@@ -8,7 +8,12 @@ extension ScanWindowController {
         // Source choices made below are persisted; later audit runs must start from the user's saved settings.
         let storedSettings = Store.settings
         defer { Store.settings = storedSettings }
-        guard let window, let image = Bitmap(width: 160, height: 240, channels: 1, fill: 150).cgImage() else { return false }
+        // The default scanner drops blank sheets. Use a visible mark and verify its pixels after delivery.
+        var page = Bitmap(width: 160, height: 240, channels: 1, fill: 255)
+        for y in 100..<140 {
+            for x in 40..<120 { page.data[y * page.width + x] = 0 }
+        }
+        guard let window, let image = page.cgImage() else { return false }
         var plain = ScanSettings(); plain.autoCrop = false; plain.deskew = false; plain.autoRotate = false; plain.enhancement = .none; plain.resolution = 100
         plain.removeBlank = false   // on by default since 2026-12-08; the uniform test page would be removed as blank
         let device = AuditScanner(); choose(device); settingsPanel.apply(plain)
@@ -31,6 +36,9 @@ extension ScanWindowController {
             print("SCN42 scanner active-scan diagnostic: canScan", canScan, "button", scanButton.isEnabled, scanButton.title,
                   String(describing: scanButton.action), "status", String(describing: scanner?.status))
         }
+        let stop = #selector(cancelScanAction(_:))
+        check(!canScan && !validate(#selector(scanAction(_:))) && settingsPanel.scanButton.isEnabled
+              && settingsPanel.scanButton.action == stop && validate(stop), "active scan disables duplicate scans and enables Stop")
         let gate = DispatchSemaphore(value: 0)
         processQueue.async { gate.wait() }
         device.page?(RawScan(image: image, dpi: 100)); device.done?(nil)
@@ -38,7 +46,9 @@ extension ScanWindowController {
         check(!windowShouldClose(window), "Close cannot discard a page waiting in the processing queue")
         gate.signal()
         check(await UITest.wait { self.pendingProcessing == 0 && self.pages.count == 1 }, "processed scan arrives in the document")
-        check(pages.first?.image.width == 160 && pages.first?.dpi == 100 && doc.isDirty, "processed page retains actual pixels and device DPI")
+        let delivered = pages.first.map { Bitmap($0.image, gray: true) }
+        check(delivered?.width == 160 && delivered?.height == 240 && delivered?.data == page.data
+              && pages.first?.dpi == 100 && doc.isDirty, "processed page retains actual pixels and device DPI")
         check(canScan, "scan controls become ready after processing")
 
         // Editing an existing page has a separate generation from pages already received by the scanner.
@@ -54,7 +64,7 @@ extension ScanWindowController {
         let startCount = pages.count, requests = device.requests.count
         scanAction(nil)
         let latePage = device.page, lateDone = device.done
-        cancelScanAction(nil)
+        settingsPanel.scanButton.performClick(nil)
         check(!isScanning && device.cancellationCount == 1, "Stop cancels the current device operation")
         latePage?(RawScan(image: image, dpi: 100)); lateDone?(nil)
         try? await Task.sleep(nanoseconds: 80_000_000)

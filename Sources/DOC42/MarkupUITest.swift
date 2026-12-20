@@ -201,8 +201,11 @@ extension DocWindowController {
         // HTML: whole page kept, find works in the markup, Save As to another format hides the switch.
         guard let (hdoc, heditor, hwindow, hundo) = open("page.html", html, type: "public.html") else { return false }
         defer { hundo.removeAllActions(); hdoc.updateChangeCount(.changeCleared); heditor.close(); hdoc.close() }
+        // Markdown and HTML share a view preference. The preceding Markdown
+        // scenario selected Text, so switch back before editing the formatted page.
+        if heditor.currentView == .text { heditor.statusBar.views.button(.continuous).performClick(nil) }
         settle(hwindow)
-        check(heditor.markupSource == nil && heditor.currentView == .continuous, "HTML opens in the Continuous view by default")
+        check(heditor.currentView == .continuous && heditor.markupSource == nil, "HTML edits start in the formatted view")
         check(!heditor.statusBar.views.isHidden && heditor.statusBar.views.available == [.continuous, .text] && saved(hdoc) == html,
               "HTML page shows the Continuous | Text buttons and saves byte for byte")
         gesture(hundo) { _ = type("delta", over: "gamma", in: heditor.textView) }
@@ -211,18 +214,19 @@ extension DocWindowController {
         gesture(hundo) { heditor.toggleUnderline(nil) }
         check(saved(hdoc) == html.replacingOccurrences(of: "gamma", with: "delta").replacingOccurrences(of: "Alpha", with: "<u>Alpha</u>"),
               "HTML underline adds <u> around the selection only")
+        let editedHTML = html.replacingOccurrences(of: "gamma", with: "delta")
         hundo.undo(); settle(hwindow)
-        check(saved(hdoc) == html.replacingOccurrences(of: "gamma", with: "delta"), "Undo removes only the HTML underline", saved(hdoc))
-        heditor.setMarkupSource(shown: true)
+        check(saved(hdoc) == editedHTML, "Undo removes only the underline from the HTML source")
+        heditor.statusBar.views.button(.text).performClick(nil)
         settle(hwindow)
         if let p = heditor.markupSource {
-            check(p.textView.string.contains("<p class=\"x\">Alpha <b>beta</b> delta.</p>"), "HTML markup view shows the page source", p.textView.string)
+            check(p.textView.string == editedHTML, "HTML markup view shows the page source")
             heditor.findAction(nil)
             settle(hwindow)
             check(p.scroll.isFindBarVisible, "Find opens the find bar of the markup view")
             check(type("Uno", over: "One", in: p.textView), "type in the HTML markup")
-        }
-        gesture(hundo) { heditor.setMarkupSource(shown: false) }
+        } else { check(false, "HTML source pane opens") }
+        gesture(hundo) { heditor.statusBar.views.button(.continuous).performClick(nil) }
         check(hdoc.storage.string.contains("Uno") && saved(hdoc) == html.replacingOccurrences(of: "gamma", with: "delta").replacingOccurrences(of: "One", with: "Uno"),
               "HTML markup edit applies and saves as typed", saved(hdoc))
         hdoc.fileType = "org.openxmlformats.wordprocessingml.document"

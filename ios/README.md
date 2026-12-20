@@ -157,6 +157,14 @@ installed iOS Simulator runtime. Use an iPhone or iPad listed by `xcrun simctl l
   `OFF42_UITEST_OPEN`); the system save dialog is replaced by writing into a test folder (`OFF42_UITEST_EXPORT_DIR`),
   except in the picker test.
 
+### Focused simulator tests
+
+Append `-only-testing:OFF42UITests/AppUITests/testSaveAsConvertsThroughTheSaveFlow` to the existing simulator test command to check all five conversions. For the presentation editor use `-only-testing:OFF42UITests/PhoneScreensUITests/testPresentationEditSlidesAndShow`. Set `TEST_RUNNER_OFF42_V2_STORE_APPS=cc.off42.ppt42` to target a previously installed PPT42 simulator build. Otherwise the presentation test can run against the combined app. Check the bundle ID in the launch log.
+
+For a local functional run set `TEST_RUNNER_OFF42_UITEST_SKIP_GALLERY=1` to omit optional gallery images and their settling time. Leave it unset for the usual attachments and gallery generation. Pixel assertions and the independent store capture tests keep their own image checks.
+
+In debug simulator builds, the presentation, format conversion, source editor and workbook rotation tests turn off UIKit animations for their own app launches. These tests exercise real controls and check the resulting data. They do not assess animation quality. The PDF form and scan edge tests generate disposable inputs inside the test's creation directory and wait for the edited PDF on disk before exporting a separate copy. External fixtures are still copied before editing.
+
 ## CI
 
 [`.github/workflows/ios.yml`](../.github/workflows/ios.yml), on `macos-latest`:

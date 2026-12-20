@@ -52,9 +52,12 @@ import cc.off42.office.R
 import cc.off42.office.RecentFile
 import java.io.File
 import java.util.UUID
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
 
 /** What a file's ⋮ menu (or the selection bar) asked for; dialogs follow from it. */
@@ -66,12 +69,11 @@ sealed interface FileAction {
 }
 
 /** Copy each source straight to its own path. Two providers can both call a file Report.pdf. */
-private suspend fun shareFiles(context: Context, entries: List<RecentFile>): Pair<Intent?, Int> =
+internal suspend fun shareFiles(context: Context, entries: List<RecentFile>, batch: File): Pair<Intent?, Int> =
     withContext(Dispatchers.IO) {
-        val root = File(context.cacheDir, "shared").apply { mkdirs() }
+        val root = File(context.cacheDir, "shared")
         val expiry = System.currentTimeMillis() - 7L * 24 * 60 * 60 * 1000
         root.listFiles()?.filter { it.lastModified() < expiry }?.forEach { it.deleteRecursively() }
-        val batch = File(root, UUID.randomUUID().toString())
         val uris = ArrayList<Uri>()
         val buffer = ByteArray(64 * 1024)
         var mime = "*/*"
@@ -79,15 +81,14 @@ private suspend fun shareFiles(context: Context, entries: List<RecentFile>): Pai
             val directory = File(batch, index.toString())
             try {
                 ensureActive()
-                val file = kotlinx.coroutines.runInterruptible {
+                val file = runInterruptible {
                     context.contentResolver.openInputStream(Uri.parse(entry.uri))?.use { input ->
                         cc.off42.office.copyAttachment(batch, index, entry.name, input, buffer) { ensureActive() }
                     }
                 } ?: return@forEachIndexed
                 mime = cc.off42.mobile.mimeType(file.extension)
                 uris += FileProvider.getUriForFile(context, "${context.packageName}.files", file)
-            } catch (cancel: kotlinx.coroutines.CancellationException) {
-                batch.deleteRecursively()
+            } catch (cancel: CancellationException) {
                 throw cancel
             } catch (_: Exception) {
                 directory.deleteRecursively()
@@ -107,19 +108,26 @@ fun rememberShareEntries(viewModel: Off42ViewModel): (List<RecentFile>) -> Unit 
     val context = LocalContext.current
     val unreadable = stringResource(R.string.file_unreadable)
     val scope = rememberCoroutineScope()
-    return remember(viewModel, context, scope) { { entries ->
+    return remember(viewModel, context, scope, unreadable) { { entries ->
         scope.launch {
+            val batch = File(File(context.cacheDir, "shared"), UUID.randomUUID().toString())
+            var handedOff = false
             try {
-                val (intent, count) = shareFiles(context, entries)
+                val (intent, count) = shareFiles(context, entries, batch)
                 if (count < entries.size) viewModel.notify(unreadable, true)
-                if (intent != null) context.startActivity(Intent.createChooser(intent, null))
-            } catch (cancel: kotlinx.coroutines.CancellationException) {
+                if (intent != null) {
+                    context.startActivity(Intent.createChooser(intent, null))
+                    handedOff = true
+                }
+            } catch (cancel: CancellationException) {
                 throw cancel
             } catch (e: Exception) {
                 viewModel.notify(e.message ?: e.toString(), true)
+            } finally {
+                // Cancellation can also arrive while switching back to the main thread.
+                if (!handedOff) withContext(NonCancellable + Dispatchers.IO) { batch.deleteRecursively() }
             }
         }
-        Unit
     } }
 }
 
@@ -136,8 +144,11 @@ fun FileSheet(viewModel: Off42ViewModel, entry: RecentFile, section: Section, in
               onAction: (FileAction) -> Unit, share: (List<RecentFile>) -> Unit) {
     val context = LocalContext.current
     val unreadable = stringResource(R.string.file_unreadable)
-    var abilities by remember(entry.uri) { mutableStateOf(false to false) }
-    LaunchedEffect(entry.uri) { abilities = viewModel.fileAbilities(entry) }
+    val uri = remember(entry.uri) { Uri.parse(entry.uri) }
+    val local = remember(uri) { viewModel.localFileAbilities(uri) }
+    var provider by remember(uri) { mutableStateOf(false to false) }
+    if (local == null) LaunchedEffect(uri) { provider = viewModel.providerFileAbilities(uri) }
+    val abilities = local ?: provider
     fun then(action: () -> Unit) { onDismiss(); action() }
     val kit = cc.off42.office.ui.theme.LocalKit.current
     KitSheet(entry.name, "file-menu", onDismiss) {
@@ -172,7 +183,7 @@ fun FileSheet(viewModel: Off42ViewModel, entry: RecentFile, section: Section, in
             }
         }
         KitSheetRow("external", stringResource(R.string.open_elsewhere), "file-open-elsewhere") {
-            then { viewElsewhere(context, android.net.Uri.parse(entry.uri)) { viewModel.notify(unreadable, true) } }
+            then { viewElsewhere(context, uri) { viewModel.notify(unreadable, true) } }
         }
         KitSheetRow("folder", stringResource(R.string.file_move), "file-move") { then { onAction(FileAction.Move(listOf(entry))) } }
         if (inRecent) KitSheetRow("close", stringResource(R.string.recent_remove), "recent-remove") { then { viewModel.forget(entry) } }

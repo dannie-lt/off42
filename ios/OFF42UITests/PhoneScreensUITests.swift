@@ -61,7 +61,7 @@ final class PhoneScreensUITests: XCTestCase {
     @discardableResult
     private func wait(_ identifier: String, timeout: TimeInterval = 30, file: StaticString = #filePath, line: UInt = #line) -> XCUIElement {
         let found = element(identifier)
-        XCTAssertTrue(found.waitForExistence(timeout: timeout), "\(identifier) did not appear", file: file, line: line)
+        XCTAssertTrue(found.waitForContent(identifier, timeout: timeout), "\(identifier) did not appear", file: file, line: line)
         return found
     }
 
@@ -96,7 +96,9 @@ final class PhoneScreensUITests: XCTestCase {
         return byID.exists ? byID : alert.buttons.matching(NSPredicate(format: "label == %@", title)).firstMatch
     }
 
-    private func shot(_ name: String) {
+    private func shot(_ name: String, settle: UInt32 = 1) {
+        guard ProcessInfo.processInfo.environment["OFF42_UITEST_SKIP_GALLERY"] != "1" else { return }
+        if settle > 0 { sleep(settle) }
         let image = XCUIScreen.main.screenshot()
         let attachment = XCTAttachment(screenshot: image)
         attachment.name = name
@@ -121,7 +123,7 @@ final class PhoneScreensUITests: XCTestCase {
         wait("save-\(format)").tap()
         // The folder row names the folder the file is written to (the last one used).
         wait("save-folder")
-        if let name { sleep(1); shot(name) }
+        if let name { shot(name) }
         wait("save-confirm").tap()
     }
 
@@ -139,8 +141,7 @@ final class PhoneScreensUITests: XCTestCase {
         launch("cc.off42.doc42", open: ["sample.docx"])
         let page = wait("page-editor")
         wait("doc-edit")
-        sleep(2)
-        shot("DocRead")
+        shot("DocRead", settle: 2)
         // Find in the kit search bar: the count of matches, steps, and the app bar back on close.
         wait("doc-find").tap()
         let find = wait("doc-find-field")
@@ -148,7 +149,6 @@ final class PhoneScreensUITests: XCTestCase {
         waitUntil(5, "no match counted") { self.element("find-count").label.hasPrefix("1") && self.element("find-count").label.hasSuffix("1") }
         wait("find-next").tap()
         XCTAssertTrue(element("find-count").label.hasPrefix("1"), "one match does not wrap to itself")
-        sleep(1)
         shot("DocFind")
         find.typeText("zzq")
         waitUntil(5, "a missing word is counted") { self.element("find-count").label.hasPrefix("0") }
@@ -161,26 +161,21 @@ final class PhoneScreensUITests: XCTestCase {
         page.typeText("Typed on the phone. ")
         wait("format-bold").tap()
         page.typeText("Bold")
-        sleep(2)
-        shot("DocEdit")
+        shot("DocEdit", settle: 2)
         wait("format-sheet").tap()
         wait("format-page")
-        sleep(1)
         shot("DocFormatText")
         element("format-page").buttons.element(boundBy: 1).tap()
-        sleep(1)
         shot("DocFormatPara")
         wait("format-close").tap()
         wait("insert-sheet").tap()
         wait("insert-table")
-        sleep(1)
         shot("DocInsert")
         wait("insert-close").tap()
         wait("doc-done").tap()
         sleep(2)
         wait("save-menu").tap()
         wait("save-as")
-        sleep(1)
         shot("DocMenu")
         app.tap()
         sleep(1)
@@ -191,14 +186,18 @@ final class PhoneScreensUITests: XCTestCase {
         wait("send-pdf").tap()
         wait("send-zip").tap()
         XCTAssertFalse(element("send-clean").isEnabled, "Remove hidden data is offered without engine support")
-        sleep(1)
         shot("ShareOut")
         wait("send-confirm").tap()
         let activity = app.otherElements.matching(identifier: "ActivityListView").firstMatch
         XCTAssertTrue(activity.waitForExistence(timeout: 20), "the system share sheet did not open")
         let closeShare = app.buttons.matching(NSPredicate(format: "label == 'Close'")).firstMatch
-        if closeShare.exists { closeShare.tap() }
-        if activity.waitForNonExistence(timeout: 3) == false { activity.swipeDown(velocity: .fast) }
+        if closeShare.waitForExistence(timeout: 2) && closeShare.isHittable { closeShare.tap() }
+        if !activity.waitForNonExistence(timeout: 3) {
+            // Drag the sheet by its header. The content area scrolls independently.
+            let handle = activity.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.02))
+            let bottom = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.98))
+            handle.press(forDuration: 0.1, thenDragTo: bottom)
+        }
         waitUntil(15, "the share sheet stayed open") { self.element("save-menu").isHittable || self.element("send-close").isHittable }
         if element("send-close").isHittable { element("send-close").tap() }
         waitUntil(10, "the Send sheet stayed open") { self.element("save-menu").isHittable }
@@ -217,7 +216,6 @@ final class PhoneScreensUITests: XCTestCase {
         sleep(2)
         wait("doc-done").tap()
         saveAs("docx", document: true)
-        sleep(1)
         shot("DocSaveReplace")
         alertButton("save-replace", "Replace").tap()
         sleep(2)
@@ -249,7 +247,6 @@ final class PhoneScreensUITests: XCTestCase {
         let origin = page.coordinate(withNormalizedOffset: .zero)
         // The box of "Milk" at the start of the first line: a tap ticks it (also while reading).
         origin.withOffset(CGVector(dx: 30, dy: 34)).tap()
-        sleep(1)
         shot("DocChecklist")
         wait("doc-edit").tap()
         waitUntil(10, "editing did not start") { self.element("doc-done").exists }
@@ -264,7 +261,6 @@ final class PhoneScreensUITests: XCTestCase {
         let address = wait("link-address")
         address.tap()
         address.typeText("https://example.com")
-        sleep(1)
         shot("DocLink")
         wait("link-apply").tap()
         sleep(1)
@@ -272,7 +268,6 @@ final class PhoneScreensUITests: XCTestCase {
         wait("sheet-superscript").tap()
         element("format-page").buttons.element(boundBy: 1).tap()
         wait("para-line-2.0").tap()
-        sleep(1)
         shot("DocSpacing")
         wait("format-close").tap()
         sleep(1)
@@ -283,7 +278,6 @@ final class PhoneScreensUITests: XCTestCase {
         comment.typeText("Check this")
         wait("comment-add").tap()
         waitUntil(10, "the comment is not listed") { self.element("comment-0").exists }
-        sleep(1)
         shot("DocComments")
         wait("comments-close").tap()
         sleep(1)
@@ -295,7 +289,6 @@ final class PhoneScreensUITests: XCTestCase {
         let cell = wait("table-cell-1-1")
         cell.tap()
         cell.typeText("X")
-        sleep(1)
         shot("DocTable")
         wait("table-apply").tap()
         sleep(1)
@@ -366,12 +359,10 @@ final class PhoneScreensUITests: XCTestCase {
         launch("cc.off42.doc42", open: ["sample.md"])
         wait("text-view")
         wait("markup-formatted")
-        sleep(2)
-        shot("MdRead")
+        shot("MdRead", settle: 2)
         wait("text-contents").tap()
         let headings = app.descendants(matching: .any).matching(NSPredicate(format: "identifier MATCHES 'contents-[0-9]+'"))
         waitUntil(10, "the contents list the two headings") { headings.count == 2 }
-        sleep(1)
         shot("MdToc")
         headings.element(boundBy: 1).tap()
         waitUntil(5, "the contents sheet stayed open") { !self.element("contents-close").exists }
@@ -381,7 +372,6 @@ final class PhoneScreensUITests: XCTestCase {
         source.tap()
         dismissKeyboardTips()
         source.typeText("Typed line ")
-        sleep(1)
         shot("MdSource")
         app.descendants(matching: .any).matching(identifier: "hide-keyboard").firstMatch.tapIfExists()
         saveAs("md", document: true)
@@ -392,12 +382,10 @@ final class PhoneScreensUITests: XCTestCase {
         app.terminate()
         launch("cc.off42.doc42", open: ["sample.txt"])
         wait("text-find")
-        sleep(1)
         shot("TxtPlain")
         wait("save-menu").tap()
         wait("text-encoding").tap()
         wait("line-end-crlf").tap()
-        sleep(1)
         shot("TxtEncoding")
         wait("encoding-apply").tap()
         sleep(1)
@@ -425,7 +413,6 @@ final class PhoneScreensUITests: XCTestCase {
             toggled = element("task-toast").waitForExistence(timeout: 1)
         }
         XCTAssertTrue(toggled, "no task box was found on the first line")
-        sleep(1)
         shot("MdCheck")
         app.descendants(matching: .any).matching(identifier: "hide-keyboard").firstMatch.tapIfExists()
         saveAs("md", document: true)
@@ -433,13 +420,16 @@ final class PhoneScreensUITests: XCTestCase {
         XCTAssertEqual(saved, "- [x] milk\n- [x] eggs\n")
         try FileManager.default.removeItem(at: exports.appendingPathComponent("tasks.md"))
         // Undo in the toast (shown again by a second toggle) takes the tick back.
+        let undoTask = element("task-toast-action")
         var again = false
         for x in stride(from: 18.0, through: 90.0, by: 6.0) where !again {
             formatted.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: x, dy: 32)).tap()
-            again = element("task-toast").waitForExistence(timeout: 1)
+            again = undoTask.waitForExistence(timeout: 1)
         }
         XCTAssertTrue(again)
-        wait("task-toast-action").tap()
+        // The action disappears after four seconds. Avoid a second lookup and wait.
+        undoTask.tap()
+        XCTAssertTrue(undoTask.waitForNonExistence(timeout: 5))
         app.descendants(matching: .any).matching(identifier: "hide-keyboard").firstMatch.tapIfExists()
         saveAs("md", document: true)
         XCTAssertEqual(String(decoding: try written("tasks.md"), as: UTF8.self), "- [x] milk\n- [x] eggs\n",
@@ -455,7 +445,6 @@ final class PhoneScreensUITests: XCTestCase {
         wait("save-menu").tap()
         wait("text-encoding").tap()
         wait("encoding-koi8-r").tap()
-        sleep(1)
         shot("TxtEncoding-reread")
         wait("encoding-apply").tap()
         let editor = app.textViews["code-editor"]
@@ -469,7 +458,6 @@ final class PhoneScreensUITests: XCTestCase {
         launch("cc.off42.xls42", open: ["sample.csv"])
         wait("sheet-grid")
         wait("csv-save-xlsx")
-        sleep(1)
         shot("XlsCsv")
         element("csv-save-xlsx").tap()
         waitUntil(10, "XLSX is not the chosen format") { self.element("save-xlsx").isSelected }
@@ -485,8 +473,7 @@ final class PhoneScreensUITests: XCTestCase {
         launch("cc.off42.pdf42", open: ["sample.pdf"])
         wait("pdf-view")
         wait("pdf-page-label")
-        sleep(2)
-        shot("PdfRead")
+        shot("PdfRead", settle: 2)
         wait("pdf-find").tap()
         let field = wait("pdf-find-field")
         field.typeText("Box")
@@ -495,7 +482,6 @@ final class PhoneScreensUITests: XCTestCase {
         XCTAssertGreaterThanOrEqual(total, 2, "Box occurs more than once in the fixture")
         wait("find-next").tap()
         waitUntil(5, "Next did not move to the second match") { self.element("find-count").label.hasPrefix("2 ") }
-        sleep(1)
         shot("PdfSearch")
         wait("search-close").tap()
         waitUntil(5, "the app bar did not come back") { self.element("pdf-find").exists }
@@ -546,7 +532,8 @@ final class PhoneScreensUITests: XCTestCase {
                     .draw(at: CGPoint(x: 40, y: 60 + CGFloat(i) * 36))
             }
         }
-        launch("cc.off42.pdf42", paths: [url])
+        // Opening a converted DOCX in place needs the document editor. Standalone PDF42 shares the file instead.
+        launch("cc.off42.office", paths: [url])
         wait("save-menu").tap()
         wait("pdf-to-doc").tap()
         waitUntil(30, "no DOCX was created") {
@@ -558,17 +545,13 @@ final class PhoneScreensUITests: XCTestCase {
         XCTAssertTrue(html.contains("Supply contract 14") && html.contains("The supplier delivers the goods"), html)
         // The new document is open in the document editor.
         waitUntil(20, "the document did not open") { self.element("editor-back").exists && !self.element("pdf-find").exists }
-        sleep(2)
-        shot("FlowPaper")
+        shot("FlowPaper", settle: 2)
     }
 
     /// SCN42 Edges: a page with a red frame along its edges is straightened to corners inside the frame (engine
     /// `imageEdit` perspective); the new page is the inside only, so its corner pixel is no longer red.
     func testScanEdgesStraightenAPage() throws {
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("edges-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: folder) }
-        let url = folder.appendingPathComponent("scan.pdf")
+        let url = created.appendingPathComponent("scan.pdf")
         let bounds = CGRect(x: 0, y: 0, width: 400, height: 500)
         try UIGraphicsPDFRenderer(bounds: bounds).writePDF(to: url) { context in
             context.beginPage()
@@ -587,7 +570,8 @@ final class PhoneScreensUITests: XCTestCase {
             context.draw(image, in: CGRect(x: -2, y: -CGFloat(image.height) + 3, width: CGFloat(image.width), height: CGFloat(image.height)))
             return (Int(pixel[0]), Int(pixel[1]))
         }
-        let before = try corner(try Data(contentsOf: url))
+        let original = try Data(contentsOf: url)
+        let before = try corner(original)
         XCTAssertTrue(before.red > 200 && before.green < 60, "the fixture corner is not red: \(before)")
         launch("cc.off42.pdf42", paths: [url])
         wait("save-menu").tap()
@@ -595,11 +579,14 @@ final class PhoneScreensUITests: XCTestCase {
         wait("pdf-page-0").tap()
         wait("pdf-pages-edges").tap()
         wait("edges-corner-0")
-        sleep(1)
         shot("ScnEdges")
         wait("edges-apply").tap()
         waitUntil(10, "the Edges screen did not close") { !self.element("edges-corner-0").exists }
-        sleep(4)
+        waitUntil(20, "the straightened page was not saved in place") {
+            guard let data = try? Data(contentsOf: url), data != original,
+                  let pixel = try? corner(data) else { return false }
+            return pixel.red > 200 && pixel.green > 200
+        }
         wait("pdf-pages-close").tap()
         saveAs("pdf", document: false)
         let saved = try written("scan.pdf")
@@ -642,9 +629,7 @@ final class PhoneScreensUITests: XCTestCase {
         pdf += "xref\n0 \(objects.count + 1)\n0000000000 65535 f \n"
         for offset in offsets { pdf += String(format: "%010d 00000 n \n", offset) }
         pdf += "trailer\n<< /Size \(objects.count + 1) /Root 1 0 R >>\nstartxref\n\(xref)\n%%EOF\n"
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("form-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let url = folder.appendingPathComponent("form.pdf")
+        let url = created.appendingPathComponent("form.pdf")
         try Data(pdf.utf8).write(to: url)
         return url
     }
@@ -663,29 +648,30 @@ final class PhoneScreensUITests: XCTestCase {
         view.coordinate(withNormalizedOffset: .zero)
             .withOffset(CGVector(dx: (72 + 60) * scale, dy: 10 + (792 - 712) * scale)).press(forDuration: 1.2)
         wait("pdf-mark-highlight").tap()
-        sleep(2)
-        shot("PdfMarkup")
+        shot("PdfMarkup", settle: 2)
         waitUntil(15, "the highlight was not written") { self.element("undo").isEnabled }
         // PdfFill: the FAB, the field bar with its name, Next to the check box, Done.
         wait("pdf-fill").tap()
         waitUntil(10, "the first field is not Name") { self.element("pdf-fill-name").label == "Name" }
         dismissKeyboardTips()
         wait("pdf-fill-field").typeText("Ada Lovelace")
-        sleep(1)
         shot("PdfFill")
         wait("pdf-fill-next").tap()
         waitUntil(5, "the second field is not Agree") { self.element("pdf-fill-name").label == "Agree" }
         wait("pdf-fill-check").tap()
         waitUntil(5, "Agree is not ticked") { self.element("pdf-fill-check").isSelected }
         wait("pdf-fill-done").tap()
-        // The write is checked in the saved file at the end; give it time before the page commands read the file.
         wait("pdf-fill")
-        sleep(3)
+        waitUntil(20, "the form values were not saved before page editing") {
+            guard let data = try? Data(contentsOf: url), let page = PDFDocument(data: data)?.page(at: 0) else { return false }
+            let name = page.annotations.first { $0.fieldName == "Name" }
+            let agree = page.annotations.first { $0.fieldName == "Agree" }
+            return name?.widgetStringValue == "Ada Lovelace" && agree?.buttonWidgetState == .onState
+        }
         // PdfPages: page 2 moves first, is deleted after the confirmation, the remaining page is rotated.
         wait("save-menu").tap()
         wait("pdf-pages").tap()
         wait("pdf-page-1").tap()
-        sleep(1)
         shot("PdfPages")
         wait("pdf-pages-earlier").tap()
         waitUntil(10, "page 2 did not move first") { self.element("pdf-page-0").isSelected }
@@ -696,7 +682,10 @@ final class PhoneScreensUITests: XCTestCase {
         waitUntil(10, "the page was not deleted") { !self.element("pdf-page-1").exists }
         wait("pdf-page-0").tap()
         wait("pdf-pages-rotate").tap()
-        sleep(2)
+        waitUntil(20, "the saved PDF should contain only the rotated form") {
+            guard let data = try? Data(contentsOf: url), let pdf = PDFDocument(data: data) else { return false }
+            return pdf.pageCount == 1 && pdf.page(at: 0)?.rotation == 90
+        }
         wait("pdf-pages-close").tap()
         // PdfSaveAs: remove hidden data and a password.
         wait("save-menu").tap()
@@ -705,7 +694,6 @@ final class PhoneScreensUITests: XCTestCase {
         wait("save-remove-hidden").tap()
         wait("save-password").tap()
         element("save-password").typeText("secret1")
-        sleep(1)
         shot("PdfSaveAs")
         wait("save-confirm").tap()
         let data = try written("form.pdf")
@@ -737,67 +725,73 @@ final class PhoneScreensUITests: XCTestCase {
         let url = folder.appendingPathComponent("deck.pptx")
         try deck.save(ext: "pptx").write(to: url)
 
-        launch("cc.off42.ppt42", paths: [url])
+        launch("cc.off42.ppt42", paths: [url], environment: ["OFF42_UITEST_NO_ANIMATIONS": "1"])
+
+        // Check immediately. waitForExistence sleeps before its first probe, even for
+        // controls that are already visible after the previous action.
+        func control(_ id: String, file: StaticString = #filePath, line: UInt = #line) -> XCUIElement {
+            let item = element(id)
+            waitUntil(30, "\(id) did not become tappable", {
+                item.exists && !item.frame.isEmpty && item.isHittable
+            }, file: file, line: line)
+            return item
+        }
+
         wait("ppt-slide-1")
-        sleep(2)
         shot("PptOverview")
-        wait("ppt-edit").tap()
+        control("ppt-edit").tap()
         waitUntil(10, "editing did not start") { self.element("ppt-done").exists }
-        wait("ppt-object-0").tap()
-        wait("ppt-ctx-text")
-        sleep(1)
+        control("ppt-object-0").tap()
+        let editText = control("ppt-ctx-text")
         shot("PptEdit")
-        element("ppt-ctx-text").tap()
+        editText.tap()
         let field = wait("ppt-text-field")
         waitUntil(5, "the text field is not focused") { field.value(forKey: "hasKeyboardFocus") as? Bool == true }
         field.typeText(" 2027")
-        sleep(1)
         shot("PptText")
-        wait("ppt-text-apply").tap()
-        sleep(1)
-        wait("format-sheet").tap()
-        wait("ppt-format-bold").tap()
-        sleep(1)
+        control("ppt-text-apply").tap()
+        waitUntil(10, "text sheet stayed open") { !field.exists }
+        control("format-sheet").tap()
+        control("ppt-format-bold").tap()
         shot("PptFormat")
-        wait("ppt-format-close").tap()
-        wait("ppt-tool-insert").tap()
-        wait("ppt-insert-rectangle")
-        sleep(1)
+        control("ppt-format-close").tap()
+        control("ppt-tool-insert").tap()
+        let rectangle = control("ppt-insert-rectangle")
         shot("PptInsert")
-        element("ppt-insert-rectangle").tap()
-        sleep(1)
-        wait("ppt-tool-notes").tap()
-        let notes = wait("ppt-notes-field")
+        rectangle.tap()
+        waitUntil(10, "insert sheet stayed open") { !self.element("ppt-insert-rectangle").exists }
+        control("ppt-tool-notes").tap()
+        let notes = control("ppt-notes-field")
         notes.tap()
         notes.typeText("Say hello")
-        wait("ppt-notes-apply").tap()
-        sleep(1)
-        wait("ppt-strip-add").tap()
+        control("ppt-notes-apply").tap()
+        waitUntil(10, "notes sheet stayed open") { !notes.exists }
+        control("ppt-strip-add").tap()
         waitUntil(10, "no third slide") { self.element("ppt-strip-2").exists }
-        wait("save-menu").tap()
+        control("save-menu").tap()
+        // The system menu exposes this action before its activation point is valid.
         wait("ppt-reorder").tap()
-        wait("ppt-reorder-1").tap()
-        wait("ppt-reorder-hide").tap()
-        sleep(1)
+        control("ppt-reorder-1").tap()
+        control("ppt-reorder-hide").tap()
         shot("PptReorder")
-        wait("ppt-reorder-close").tap()
-        wait("ppt-done").tap()
-        sleep(2)
-        wait("ppt-play").tap()
+        control("ppt-reorder-close").tap()
+        control("ppt-done").tap()
+        control("ppt-play").tap()
         let show = wait("ppt-show")
         // The show turns the screen to landscape by itself (and back to portrait when it closes).
         waitUntil(10, "the show did not turn to landscape") { self.app.windows.firstMatch.frame.width > self.app.windows.firstMatch.frame.height }
-        sleep(1)
         shot("PptShow")
-        wait("ppt-show-presenter").tap()
-        wait("ppt-presenter-notes")
-        sleep(1)
+        control("ppt-show-presenter").tap()
+        let presenterNotes = wait("ppt-presenter-notes")
+        XCTAssertEqual(presenterNotes.label, "Say hello")
+        XCTAssertEqual(show.value as? String, "Slide 1 of 2")
         shot("PptPresenter")
-        wait("ppt-presenter-next").tap()
+        control("ppt-presenter-next").tap()
         XCTAssertTrue(show.exists)
-        wait("ppt-show-close").tap()
+        waitUntil(10, "Next did not skip the hidden slide") { show.value as? String == "Slide 2 of 2" }
+        control("ppt-show-close").tap()
         waitUntil(10, "the editor did not turn back to portrait") { self.app.windows.firstMatch.frame.width < self.app.windows.firstMatch.frame.height }
-        sleep(1)
+        waitUntil(10, "show did not close") { !show.exists && self.element("save-menu").isHittable }
         saveAs("pptx", document: false)
         let saved = try PresentationSession.open(bytes: try written("deck.pptx"), ext: "pptx")
         let state = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(saved.state().utf8)) as? [String: Any])
@@ -942,7 +936,6 @@ final class PhoneScreensUITests: XCTestCase {
         try open("lighthouse.jpg", signed)
         let badge = wait("provenance-badge")
         XCTAssertEqual(badge.label, "AI-generated · Example Imaging AI")
-        sleep(1)
         shot("ImgProvenance")
         badge.tap()
         wait("prov-section")
@@ -954,7 +947,6 @@ final class PhoneScreensUITests: XCTestCase {
         XCTAssertTrue(value("prov-actions").hasPrefix("created"), value("prov-actions"))
         XCTAssertEqual(value("prov-signature"), "Signature not verified — " + ai.signatureDetail)
         wait("prov-footnote")
-        sleep(1)
         shot("ImgProvenanceInfo")
         wait("prov-all-fields").tap()
         wait("prov-field-c2pa.signer")
@@ -963,7 +955,6 @@ final class PhoneScreensUITests: XCTestCase {
         // One pixel byte changed after signing.
         try open("lighthouse-changed.jpg", tampered)
         XCTAssertEqual(wait("provenance-badge").label, "Changed after signing · AI-generated")
-        sleep(1)
         shot("ImgProvenanceChanged")
         element("provenance-badge").tap()
         XCTAssertTrue(value("prov-signature").hasPrefix("Signature does not match — "), value("prov-signature"))
@@ -988,7 +979,6 @@ final class PhoneScreensUITests: XCTestCase {
         XCTAssertEqual(value("prov-seed"), "1234567890")
         XCTAssertEqual(value("prov-sampler"), "DPM++ 2M (Karras)")
         wait("prov-prompt-copy").tap()
-        sleep(1)
         shot("ImgProvenancePrompt")
         wait("info-close").tap()
 
@@ -1027,8 +1017,7 @@ final class PhoneScreensUITests: XCTestCase {
         let signature = wait("prov-signature")
         XCTAssertEqual(signature.value as? String, "Signature not verified — " + imageProvenance(bytes: signed).signatureDetail)
         XCTAssertEqual(element("prov-signer").value as? String, "Example Imaging AI Signer · OFF42 Test Root")
-        sleep(2)
-        shot("TabImgProvenance")
+        shot("TabImgProvenance", settle: 2)
     }
 
     // MARK: Flows
@@ -1090,7 +1079,6 @@ final class PhoneScreensUITests: XCTestCase {
         let field = alertField()
         field.typeText("Exit")
         alertButton("markup-text-done", "Done").tap()
-        sleep(1)
         shot("ImgMarkup")
         wait("markup-done").tap()
         waitUntil(15, "the markup did not reach the file") { self.element("undo").isEnabled }
@@ -1137,14 +1125,15 @@ final class PhoneScreensUITests: XCTestCase {
         for (index, expected) in [("Corner Coffee House", "12.03.2026", "7.30"), ("Book Nook", "2026-03-14", "18.90")].enumerated() {
             // Each receipt is opened on its own; Expenses.xlsx stays in the same folder between the two.
             if index == 1 { app.terminate() }
-            launch("cc.off42.pdf42", paths: [index == 0 ? first : second])
+            // Opening the workbook in place needs the spreadsheet editor. Standalone PDF42 shares the file instead.
+            launch("cc.off42.office", paths: [index == 0 ? first : second])
             wait("pdf-find")
             wait("save-menu").tap()
             wait("pdf-receipt").tap()
             XCTAssertEqual(wait("receipt-merchant").value as? String, expected.0)
             XCTAssertEqual(wait("receipt-date").value as? String, expected.1)
             XCTAssertEqual(wait("receipt-total").value as? String, expected.2)
-            if index == 0 { sleep(1); shot("ScnReceipt") }
+            if index == 0 { shot("ScnReceipt") }
             wait("receipt-add").tap()
             waitUntil(20, "Expenses did not open") { self.element("cell-address").exists }
         }
@@ -1153,7 +1142,6 @@ final class PhoneScreensUITests: XCTestCase {
         XCTAssertEqual(try [cell("A1"), cell("B1"), cell("C1")], ["Date", "Merchant", "Total"])
         XCTAssertEqual(try [cell("A2"), cell("B2"), cell("C2")], ["12.03.2026", "Corner Coffee House", "7.30"])
         XCTAssertEqual(try [cell("A3"), cell("B3"), cell("C3")], ["2026-03-14", "Book Nook", "18.90"])
-        sleep(1)
         shot("FlowReceipt")
     }
 
@@ -1180,7 +1168,6 @@ final class PhoneScreensUITests: XCTestCase {
         // A phone is too narrow for the side panels: they start closed and the inspector opens from the bar.
         XCTAssertFalse(element("inspector").exists, "the inspector covers the page on a narrow screen")
         waitUntil(10, "the typed text was lost") { (self.element("page-editor").value as? String)?.contains("Width") == true }
-        sleep(1)
         shot("WidthRegular")
         // Bold from the inspector's Text tab (the phone's format sheet contents) at the caret; typing continues in the
         // same text view.
@@ -1228,8 +1215,7 @@ final class PhoneScreensUITests: XCTestCase {
             self.app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'local-'")).count >= 3
         }
         XCTAssertTrue(element("drawer-device").isHittable, "the docked places closed after a choice")
-        sleep(2)
-        shot("TabHome")
+        shot("TabHome", settle: 2)
         app.terminate()
         try tabletDocument()
         try tabletWorkbook()
@@ -1253,8 +1239,7 @@ final class PhoneScreensUITests: XCTestCase {
         waitUntil(5, "the Document tab is empty") { self.app.staticTexts["Pages"].exists || self.app.staticTexts["Words"].exists }
         tabs.buttons.element(boundBy: 0).tap()
         wait("sheet-bold")
-        sleep(2)
-        shot("TabDoc")
+        shot("TabDoc", settle: 2)
         saveAs("docx")
         let saved = try snapshot(of: written("sample.docx"), ext: "docx")
         let blocks = try XCTUnwrap(saved["blocks"] as? [[String: Any]])
@@ -1282,8 +1267,7 @@ final class PhoneScreensUITests: XCTestCase {
         tabs.buttons.element(boundBy: 2).tap()
         XCTAssertEqual(wait("inspector-sheet-name").label, "Sheet1")
         tabs.buttons.element(boundBy: 0).tap()
-        sleep(2)
-        shot("TabXls")
+        shot("TabXls", settle: 2)
         saveAs("xlsx")
         let format = try spreadsheetCellFormat(bytes: try written("sample.xlsx"), ext: "xlsx", sheet: 0, address: "B2")
         XCTAssertTrue(format.numberFormat.contains("%"), "B2 is not a percentage: \(format.numberFormat)")
@@ -1310,8 +1294,7 @@ final class PhoneScreensUITests: XCTestCase {
         let tabs = wait("ppt-inspector-tab")
         tabs.buttons.element(boundBy: 1).tap()
         wait("ppt-format-bold")
-        sleep(2)
-        shot("TabPpt")
+        shot("TabPpt", settle: 2)
         wait("tab-play").tap()
         wait("ppt-show")
         wait("ppt-show-close").tap()
@@ -1333,7 +1316,6 @@ final class PhoneScreensUITests: XCTestCase {
         wait("sheet-status", timeout: 40)
         wait("label-stock").tap()
         wait("label-stock-custom").tap()
-        sleep(1)
         shot("LblSheet")
         wait("label-stock-close").tap()
         wait("label-data").tap()
@@ -1342,24 +1324,20 @@ final class PhoneScreensUITests: XCTestCase {
         lines.press(forDuration: 1.2)
         if app.menuItems["Select All"].waitForExistence(timeout: 3) { app.menuItems["Select All"].tap() }
         lines.typeText("Lamp | 4006381333931\nCable | 5901234123457")
-        sleep(1)
         shot("LblData")
         wait("label-data-close").tap()
         wait("label-code").tap()
         wait("label-code-type-ean13").tap()
         waitUntil(10, "the codes are not listed") { self.element("label-code-row-1").exists }
-        sleep(1)
         shot("LblBarcode")
         wait("label-code-close").tap()
         waitUntil(40, "the EAN-13 sheet was not drawn") { self.element("sheet-preview").exists }
         XCTAssertFalse(element("label-problem").exists, "the engine refused EAN-13 on a 70 mm label: \(element("label-problem").label)")
-        sleep(1)
         shot("LblPrint")
         wait("label-edit").tap()
         wait("label-card")
         wait("label-row-next").tap()
         waitUntil(10, "the row stepper did not move") { self.element("label-row").label.contains("Cable") }
-        sleep(1)
         shot("LblEdit")
         wait("label-edit").tap()
         wait("save-menu").tap()
@@ -1396,7 +1374,6 @@ final class PhoneScreensUITests: XCTestCase {
         let reason = element("label-problem").staticTexts.matching(NSPredicate(format: "label CONTAINS 'Label 1'")).firstMatch
         XCTAssertTrue(reason.exists, "the engine's reason is not shown: \(element("label-problem").debugDescription.prefix(400))")
         XCTAssertFalse(element("sheet-preview").exists, "a sheet was drawn without the code")
-        sleep(1)
         shot("LblProblem")
         // Back to 70 mm; the roll printer file is written after the check.
         wait("label-stock").tap()
@@ -1412,7 +1389,6 @@ final class PhoneScreensUITests: XCTestCase {
         let zebra = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'label-printer-'")).firstMatch
         XCTAssertTrue(zebra.waitForExistence(timeout: 10))
         zebra.tap()
-        sleep(1)
         shot("LblPrinters")
         wait("label-roll-save").tap()
         waitUntil(20, "no printer file") {
@@ -1451,11 +1427,9 @@ final class PhoneScreensUITests: XCTestCase {
         XCTAssertNotNil(try imageMetadata(bytes: jpeg as Data).latitude, "the fixture has no location")
         launch("cc.off42.img42", paths: [url])
         wait("image-preview")
-        sleep(1)
         shot("ImgView")
         wait("image-info").tap()
         waitUntil(10, "the location is not shown") { self.element("info-location").label.contains("55.75") }
-        sleep(1)
         shot("ImgInfo")
         wait("info-remove-location").tap()
         waitUntil(10, "the location was not removed") { !self.element("info-remove-location").exists }
@@ -1464,7 +1438,6 @@ final class PhoneScreensUITests: XCTestCase {
         let slider = app.sliders["adjust-brightness"]
         XCTAssertTrue(slider.waitForExistence(timeout: 5))
         slider.adjust(toNormalizedSliderPosition: 0.8)
-        sleep(1)
         shot("ImgAdjust")
         wait("adjust-apply").tap()
         waitUntil(20, "Adjust did not finish") { self.element("image-adjust").isEnabled }
@@ -1493,8 +1466,7 @@ final class PhoneScreensUITests: XCTestCase {
             app?.terminate()
             launchKit(page)
             wait("kit-\(page)")
-            sleep(2)
-            shot(name)
+            shot(name, settle: 2)
         }
     }
 
@@ -1514,10 +1486,8 @@ final class PhoneScreensUITests: XCTestCase {
         wait("editor-back").tap()
         wait("browser-title")
         wait("recent-sample.odt")
-        sleep(3)
-        shot("Main")
+        shot("Main", settle: 3)
         wait("home-layout").tap()
-        sleep(1)
         shot("Main-list")
         wait("home-layout").tap()
         // All templates: its own screen with category chips and a two-column grid; back returns home.
@@ -1525,8 +1495,7 @@ final class PhoneScreensUITests: XCTestCase {
         wait("templates-back")
         let cards = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'template-' AND NOT identifier BEGINSWITH 'template-category-'"))
         waitUntil(10, "no template cards") { cards.count >= 2 }
-        sleep(2)
-        shot("FilesTemplates")
+        shot("FilesTemplates", settle: 2)
         element("templates-back").tap()
         waitUntil(10, "the templates screen did not close") { !self.element("templates-back").exists }
         // Search by name and by the text inside files.
@@ -1534,7 +1503,6 @@ final class PhoneScreensUITests: XCTestCase {
         search.tap()
         search.typeText("Quarterly")
         waitUntil(20, "no text hit") { self.app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'hit-text-'")).count > 0 }
-        sleep(1)
         shot("FilesSearch")
         wait("search-clear").tap()
         // The drawer, then this device's folder.
@@ -1542,7 +1510,6 @@ final class PhoneScreensUITests: XCTestCase {
         wait("drawer-device")
         // "On this device": the app's folder, folders granted through the system picker, then "Add folder".
         wait("drawer-add-folder")
-        sleep(1)
         shot("FilesDrawer")
         element("drawer-device").tap()
         wait("folder-more").tap()
@@ -1551,12 +1518,10 @@ final class PhoneScreensUITests: XCTestCase {
         alertField().typeText(name)
         wait("folder-create").tap()
         wait("folder-\(name)")
-        sleep(2)
-        shot("FilesFolder")
+        shot("FilesFolder", settle: 2)
         // The object sheet: rename, then delete.
         element("item-more-\(name)").tap()
         wait("item-rename")
-        sleep(1)
         shot("FilesActions")
         element("item-rename").tap()
         let field = alertField()
@@ -1572,7 +1537,6 @@ final class PhoneScreensUITests: XCTestCase {
         wait("select-close")
         element("local-sample.odt").tap()
         waitUntil(5, "two not selected") { self.element("editor-title").label.contains("2") }
-        sleep(1)
         shot("FilesSelect")
         // Compress: the ZIP appears in the folder (ZIPs are listed in every app, without a type chip).
         wait("selection-zip").tap()
@@ -1590,7 +1554,6 @@ final class PhoneScreensUITests: XCTestCase {
         wait("settings-theme")
         // Saving is automatic only: no switch for it.
         XCTAssertFalse(element("settings-autosave").exists, "a Save automatically switch is shown")
-        sleep(1)
         shot("FilesSettings")
         wait("settings-close").tap()
         // New creates a file at once and opens it.
@@ -1607,7 +1570,6 @@ final class PhoneScreensUITests: XCTestCase {
     func testSheetRangeSumFormatAndSheets() throws {
         launch("cc.off42.xls42", open: ["sample.xlsx"])
         let grid = wait("sheet-grid")
-        sleep(1)
         shot("XlsGrid")
         // Select D2 (row 1, column 3) by tapping its accessibility element, then type 7 and 5 below.
         let origin = grid.coordinate(withNormalizedOffset: .zero)
@@ -1632,10 +1594,9 @@ final class PhoneScreensUITests: XCTestCase {
         cell(1, 3).press(forDuration: 0.6, thenDragTo: cell(2, 3))
         waitUntil(5, "D2:D3 not selected") { self.element("cell-address").label == "D2:D3" }
         waitUntil(5, "no sum shown") { self.element("sheet-sum").exists && self.element("sheet-sum").label.contains("12") }
-        shot("XlsGrid-range")
+        shot("XlsGrid-range", settle: 0)
         wait("sheet-format").tap()
         wait("cell-bold").tap()
-        sleep(1)
         shot("XlsFormat")
         wait("format-close").tap()
         wait("sheet-add").tap()
@@ -1671,7 +1632,6 @@ final class PhoneScreensUITests: XCTestCase {
         wait("fkey-SUM").tap()
         waitUntil(5, "no SUM hint") { self.element("formula-hint").exists && self.element("formula-hint").label.contains("SUM") }
         XCTAssertEqual(element("formula-field").value as? String, "=SUM(")
-        sleep(1)
         shot("XlsFormula")
         // Letters keyboard for the reference, then the keypad's own keys are gone.
         wait("fkey-abc").tap()
@@ -1698,7 +1658,6 @@ final class PhoneScreensUITests: XCTestCase {
         wait("sheet-filter").tap()
         wait("filter-value-0").tap()
         XCTAssertEqual(element("filter-field").value as? String, "Tea")
-        sleep(1)
         shot("XlsFilter")
         wait("filter-apply").tap()
         waitUntil(10, "the filter is not on") { self.element("sheet-filter").label == "Clear Filter" }
@@ -1715,7 +1674,6 @@ final class PhoneScreensUITests: XCTestCase {
         let chart = app.descendants(matching: .any).matching(NSPredicate(format: "identifier MATCHES 'chart-[0-9]+'")).firstMatch
         XCTAssertTrue(chart.waitForExistence(timeout: 10), "the chart is not on the grid")
         XCTAssertEqual(chart.label, "Sales")
-        sleep(1)
         shot("XlsChart")
         chart.tap()
         wait("chart-delete")
@@ -1726,7 +1684,7 @@ final class PhoneScreensUITests: XCTestCase {
         origin.withOffset(CGVector(dx: 22, dy: 30 + 44 * 1 + 22)).tap()
         waitUntil(5, "row 2 not selected") { self.element("cell-address").label.hasPrefix("A2:") }
         wait("line-copy")
-        shot("XlsRow")
+        shot("XlsRow", settle: 0)
         element("line-copy").tap()
         origin.withOffset(CGVector(dx: 22, dy: 30 + 44 * 7 + 22)).tap()
         waitUntil(5, "row 8 not selected") { self.element("cell-address").label.hasPrefix("A8:") }
@@ -1736,7 +1694,6 @@ final class PhoneScreensUITests: XCTestCase {
         // XlsSheetMenu: long press the tab → duplicate; the copy moves left.
         wait("sheet-tab-0").press(forDuration: 1.0)
         wait("tab-duplicate")
-        sleep(1)
         shot("XlsSheetMenu")
         element("tab-duplicate").tap()
         waitUntil(10, "no copy of the sheet") { self.element("sheet-tab-1").exists }

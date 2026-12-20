@@ -3,6 +3,65 @@ import Shared
 
 /// `XLS42 --uitest`: drives a real window through the controller and checks the results.
 enum UITest {
+
+    /// Format > Cells now opens the Cell inspector. Exercise its control rather
+    /// than waiting for a separate sheet, and retain a close-up for the audit.
+    static func auditFormatInspector(_ editor: SheetWindowController, snapshot: URL) throws {
+        func require(_ condition: Bool, _ message: String) throws {
+            if !condition { throw NSError(domain: "XLS42.format", code: 1, userInfo: [NSLocalizedDescriptionKey: message]) }
+        }
+        guard let doc = editor.doc, let undo = doc.undoManager, let window = editor.window else {
+            throw CocoaError(.fileReadUnknown)
+        }
+        let inspector = editor.inspector
+        let first = CellRef("C1")!, last = CellRef("C2")!
+        undo.groupsByEvent = false
+        defer {
+            undo.removeAllActions()
+            doc.updateChangeCount(.changeCleared)
+        }
+        try require(editor.setInput("12", at: first) && editor.setInput("34", at: last), "numeric fixture")
+        editor.grid.select(first)
+        editor.grid.select(last, extend: true)
+        editor.setInspector(shown: false, remember: false)
+        inspector.show(.text)
+        try require(NSApp.sendAction(#selector(SheetWindowController.formatCellsAction(_:)), to: editor, from: nil),
+                    "Format Cells action")
+        window.contentView?.layoutSubtreeIfNeeded()
+        let code = inspector.code
+        try require(inspector.page == .cell && inspector.window === window && !inspector.isHiddenOrHasHiddenAncestor
+                    && !inspector.visibleRect.isEmpty && !code.isHiddenOrHasHiddenAncestor && code.isEnabled,
+                    "visible Cell inspector and format code control")
+        let before = editor.sheet.cells
+        var expected = before
+        let format = "0.000"
+        for ref in [first, last] { expected[ref]?.style.numberFormat = format }
+        code.stringValue = format
+        try require(code.sendAction(code.action, to: code.target) && editor.sheet.cells == expected && undo.canUndo,
+                    "format applies only to the selected cells")
+        undo.undo()
+        try require(editor.sheet.cells == before && undo.canRedo, "Undo restores the complete cell set")
+        undo.redo()
+        try require(editor.sheet.cells == expected && code.stringValue == format, "Redo restores the format and inspector")
+        let saved = snapshot.deletingLastPathComponent().appendingPathComponent("xls-format.xlsx")
+        try doc.data(ofType: "org.openxmlformats.spreadsheetml.sheet").write(to: saved, options: .atomic)
+        let book = try XLSX.read(Data(contentsOf: saved))
+        let sheet = book.sheets[editor.sheetIndex]
+        try require(sheet[first].value == .number(12) && sheet[last].value == .number(34)
+                    && sheet[first].style.numberFormat == format && sheet[last].style.numberFormat == format,
+                    "saved and reopened values and formats")
+        window.contentView?.layoutSubtreeIfNeeded()
+        window.displayIfNeeded()
+        guard let rep = inspector.bitmapImageRepForCachingDisplay(in: inspector.bounds) else {
+            throw CocoaError(.fileWriteUnknown)
+        }
+        inspector.cacheDisplay(in: inspector.bounds, to: rep)
+        guard let png = rep.representation(using: .png, properties: [:]) else { throw CocoaError(.fileWriteUnknown) }
+        try png.write(to: snapshot.deletingLastPathComponent().appendingPathComponent("xls-format-inspector.png"))
+        print("XLS format inspector: PASS")
+        fflush(stdout)
+    }
+
     static func run() {
         setbuf(stdout, nil)
         let doc = SheetDocument()
@@ -136,11 +195,15 @@ enum UITest {
 
         let pdf = SheetExport.pdf(doc.workbook, activeSheet: 0, selection: nil, options: .init(), base: NSPrintInfo.shared)
         check("PDF export", pdf.count > 1000 && String(decoding: pdf.prefix(5), as: UTF8.self) == "%PDF-")
+        // The earlier unfreeze at A1 must also survive reopening.
+        let unfrozen = try? XLSX.read(XLSX.write(doc.workbook))
+        check("xlsx unfrozen round trip", unfrozen?.sheets.first?.frozenRows == 0 && unfrozen?.sheets.first?.frozenCols == 0)
         w.freezeTopRowAction(nil)
-        check("freeze header before XLSX round trip", doc.workbook.sheets[0].frozenRows == 1)
+        check("freeze before saving", w.sheet.frozenRows == 1 && w.sheet.frozenCols == 0)
         let xlsx = XLSX.write(doc.workbook)
         let back = try? XLSX.read(xlsx)
-        check("xlsx round trip", back?.sheets.count == 2 && back?.sheets[0].frozenRows == 1 && back?.sheets[0].merges.count == 1)
+        check("xlsx round trip", back?.sheets.count == 2 && back?.sheets[0].frozenRows == 1 && back?.sheets[0].frozenCols == 0
+              && back?.sheets[0].merges == [CellRange("A5:C5")!])
         let s0 = back?.sheets[0]
         check("xlsx extras round trip", s0?.comments.count == 1 && s0?.conditionalFormats.count == 1 && s0?.charts.count == 1
               && s0?.autoFilter != nil && s0?.printArea == CellRange("A1:E5") && back?.names["Rate"] != nil,

@@ -3812,17 +3812,22 @@ dependencies = [
 name = "off42-cli"
 version = "0.1.0"
 dependencies = [
+ "cal42-core",
  "cc",
+ "com42-core",
  "doc42-core",
  "edit42",
+ "eml42-core",
  "image",
  "img42-core",
  "label42",
  "lopdf",
  "marks42",
+ "not42-core",
  "pdf42-core",
  "png 0.18.1",
  "ppt42-core",
+ "serde",
  "serde_json",
  "suite42-app",
  "suite42-core",
