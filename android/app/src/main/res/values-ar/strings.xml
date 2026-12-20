@@ -597,4 +597,27 @@
     <string name="prov_act_published">نُشر</string>
     <string name="prov_act_removed">حُذف</string>
     <string name="prov_act_orientation">دُوّر</string>
+    <string name="video_subtitle">فيديو · %1$s</string>
+    <string name="video_save">حفظ الفيديو…</string>
+    <string name="video_saved">تم حفظ الفيديو</string>
+    <string name="video_export_failed">تعذّر حفظ الفيديو.</string>
+    <string name="video_back10">رجوع 10 ثوانٍ</string>
+    <string name="video_forward10">تقديم 10 ثوانٍ</string>
+    <string name="video_play">تشغيل</string>
+    <string name="video_pause">إيقاف مؤقت</string>
+    <string name="video_trim">قص</string>
+    <string name="video_clips">المقاطع</string>
+    <string name="video_export">تصدير</string>
+    <string name="video_fragment">المحتفظ به: %1$s</string>
+    <string name="video_set_start">البداية هنا</string>
+    <string name="video_set_end">النهاية هنا</string>
+    <string name="video_split">تقسيم هنا</string>
+    <string name="video_remove_clip">إزالة المقطع</string>
+    <string name="video_add_clip">إضافة مقطع…</string>
+    <string name="video_join_note">تُدمج المقاطع دون إعادة ترميز، لذا يجب أن تكون بالتنسيق نفسه (مثلًا من الكاميرا نفسها).</string>
+    <string name="video_keep_audio">الاحتفاظ بالصوت</string>
+    <string name="video_export_info">MP4 · %1$s</string>
+    <string name="video_keyframe_note">يُحفظ دون إعادة ترميز ودون فقدان للجودة. يبدأ كل مقطع من أقرب إطار رئيسي قبل بدايته.</string>
+    <string name="video_no_track">لا يحتوي %1$s على مسار فيديو.</string>
+    <string name="video_format_mismatch">تنسيق %1$s مختلف. يجب أن تتطابق المقاطع المدمجة دون إعادة ترميز.</string>
 </resources>

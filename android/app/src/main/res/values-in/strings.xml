@@ -597,4 +597,27 @@
     <string name="prov_act_published">Diterbitkan</string>
     <string name="prov_act_removed">Dihapus</string>
     <string name="prov_act_orientation">Diputar</string>
+    <string name="video_subtitle">Video · %1$s</string>
+    <string name="video_save">Simpan video…</string>
+    <string name="video_saved">Video disimpan</string>
+    <string name="video_export_failed">Video tidak dapat disimpan.</string>
+    <string name="video_back10">Mundur 10 detik</string>
+    <string name="video_forward10">Maju 10 detik</string>
+    <string name="video_play">Putar</string>
+    <string name="video_pause">Jeda</string>
+    <string name="video_trim">Pangkas</string>
+    <string name="video_clips">Klip</string>
+    <string name="video_export">Ekspor</string>
+    <string name="video_fragment">Dipertahankan: %1$s</string>
+    <string name="video_set_start">Mulai di sini</string>
+    <string name="video_set_end">Selesai di sini</string>
+    <string name="video_split">Pisah di sini</string>
+    <string name="video_remove_clip">Hapus klip</string>
+    <string name="video_add_clip">Tambah klip…</string>
+    <string name="video_join_note">Klip digabung tanpa encoding ulang, jadi formatnya harus sama (misalnya dari kamera yang sama).</string>
+    <string name="video_keep_audio">Pertahankan suara</string>
+    <string name="video_export_info">MP4 · %1$s</string>
+    <string name="video_keyframe_note">Disimpan tanpa encoding ulang, tanpa penurunan kualitas. Setiap klip dimulai pada key frame terdekat sebelum awalnya.</string>
+    <string name="video_no_track">%1$s tidak memiliki trek video.</string>
+    <string name="video_format_mismatch">Format %1$s berbeda. Klip yang digabung tanpa encoding ulang harus sama.</string>
 </resources>

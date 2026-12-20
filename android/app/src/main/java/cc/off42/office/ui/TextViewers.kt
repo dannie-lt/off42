@@ -192,14 +192,20 @@ fun CodeSymbolKeys(keys: CodeKeys) {
 @Composable
 fun MarkdownKeys(keys: CodeKeys) {
     KitToolStrip(tag = "markdown-keys") {
-        KitTool("textFormat", stringResource(R.string.text_heading_2), "md-heading") { keys.linePrefix("## ") }
-        KitTool("bold", stringResource(R.string.text_bold), "md-bold") { keys.wrap("**", "**") }
-        KitTool("italic", stringResource(R.string.text_italic), "md-italic") { keys.wrap("*", "*") }
-        KitTool("link", stringResource(R.string.text_insert_link), "md-link") { keys.wrap("[", "](https://)") }
-        KitTool("bulletList", stringResource(R.string.text_bulleted), "md-bullets") { keys.linePrefix("- ") }
-        KitTool("check", stringResource(R.string.text_checklist), "md-checklist") { keys.linePrefix("- [ ] ") }
-        KitTool("code", stringResource(R.string.text_code), "md-code") { keys.wrap("`", "`") }
-        KitTool("quote", stringResource(R.string.text_quote), "md-quote") { keys.linePrefix("> ") }
+        KitToolGroup {
+            KitTool("textFormat", stringResource(R.string.text_heading_2), "md-heading") { keys.linePrefix("## ") }
+            KitTool("bold", stringResource(R.string.text_bold), "md-bold") { keys.wrap("**", "**") }
+            KitTool("italic", stringResource(R.string.text_italic), "md-italic") { keys.wrap("*", "*") }
+        }
+        KitToolGroup {
+            KitTool("link", stringResource(R.string.text_insert_link), "md-link") { keys.wrap("[", "](https://)") }
+            KitTool("bulletList", stringResource(R.string.text_bulleted), "md-bullets") { keys.linePrefix("- ") }
+            KitTool("check", stringResource(R.string.text_checklist), "md-checklist") { keys.linePrefix("- [ ] ") }
+        }
+        KitToolGroup {
+            KitTool("code", stringResource(R.string.text_code), "md-code") { keys.wrap("`", "`") }
+            KitTool("quote", stringResource(R.string.text_quote), "md-quote") { keys.linePrefix("> ") }
+        }
     }
 }
 

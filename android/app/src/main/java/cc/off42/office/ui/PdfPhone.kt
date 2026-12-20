@@ -1,5 +1,7 @@
 package cc.off42.office.ui
 
+import cc.off42.office.readPickedFile
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -154,6 +156,7 @@ private fun PdfPagesSheet(viewModel: Off42ViewModel, file: OpenedFile, renderer:
     val kit = LocalKit.current
     val scope = rememberCoroutineScope()
     val context = androidx.compose.ui.platform.LocalContext.current
+    val unreadable = stringResource(R.string.file_unreadable)
     val info = (file.content as? FileContent.Pdf)?.info
     val editable = info?.editable == true
     var selecting by rememberSaveable(file.id) { mutableStateOf(false) }
@@ -174,9 +177,12 @@ private fun PdfPagesSheet(viewModel: Off42ViewModel, file: OpenedFile, renderer:
         if (uri == null) return@rememberLauncherForActivityResult
         val at = (selected.maxOrNull()?.plus(1) ?: count).toUInt()
         scope.launch {
-            val other = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                runCatching { context.contentResolver.openInputStream(uri)?.use { it.readBytes() } }.getOrNull()
-            } ?: return@launch
+            val other = try { context.readPickedFile(uri) }
+            catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (_: Exception) {
+                viewModel.notify(unreadable, true)
+                return@launch
+            }
             if (viewModel.transformFile(file.id) { cc.off42.mobile.pdfInsertPages(it.bytes, at, other) }) { selected = emptySet(); onChanged() }
         }
     }

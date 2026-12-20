@@ -597,4 +597,27 @@
     <string name="prov_act_published">เผยแพร่</string>
     <string name="prov_act_removed">ลบ</string>
     <string name="prov_act_orientation">หมุน</string>
+    <string name="video_subtitle">วิดีโอ · %1$s</string>
+    <string name="video_save">บันทึกวิดีโอ…</string>
+    <string name="video_saved">บันทึกวิดีโอแล้ว</string>
+    <string name="video_export_failed">บันทึกวิดีโอไม่ได้</string>
+    <string name="video_back10">ย้อนกลับ 10 วินาที</string>
+    <string name="video_forward10">ไปข้างหน้า 10 วินาที</string>
+    <string name="video_play">เล่น</string>
+    <string name="video_pause">หยุดชั่วคราว</string>
+    <string name="video_trim">ตัดแต่ง</string>
+    <string name="video_clips">คลิป</string>
+    <string name="video_export">ส่งออก</string>
+    <string name="video_fragment">เก็บไว้: %1$s</string>
+    <string name="video_set_start">เริ่มที่นี่</string>
+    <string name="video_set_end">จบที่นี่</string>
+    <string name="video_split">แยกที่นี่</string>
+    <string name="video_remove_clip">ลบคลิป</string>
+    <string name="video_add_clip">เพิ่มคลิป…</string>
+    <string name="video_join_note">คลิปจะต่อกันโดยไม่เข้ารหัสใหม่ จึงต้องมีรูปแบบเดียวกัน (เช่น จากกล้องตัวเดียวกัน)</string>
+    <string name="video_keep_audio">เก็บเสียงไว้</string>
+    <string name="video_export_info">MP4 · %1$s</string>
+    <string name="video_keyframe_note">บันทึกโดยไม่เข้ารหัสใหม่ คุณภาพไม่ลดลง แต่ละคลิปเริ่มที่คีย์เฟรมที่ใกล้ที่สุดก่อนจุดเริ่มต้น</string>
+    <string name="video_no_track">%1$s ไม่มีแทร็กวิดีโอ</string>
+    <string name="video_format_mismatch">%1$s มีรูปแบบต่างกัน คลิปที่ต่อกันโดยไม่เข้ารหัสใหม่ต้องตรงกัน</string>
 </resources>

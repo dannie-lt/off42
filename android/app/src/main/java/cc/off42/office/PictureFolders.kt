@@ -98,7 +98,7 @@ class PictureFolderAccess(private val context: Context) {
             // the granted folder down.
             val id = documentId(source)?.let { PictureFolders.childId(treeId, it, segments) } ?: find(tree, treeId, segments)
                 ?: return null
-            context.contentResolver.openInputStream(DocumentsContract.buildDocumentUriUsingTree(tree, id))?.use { it.readBytes() }
+            context.contentResolver.openInputStream(DocumentsContract.buildDocumentUriUsingTree(tree, id))?.use { it.readBounded(providerLimit(), "Unreadable picture") }
         } catch (_: Exception) {
             null
         }

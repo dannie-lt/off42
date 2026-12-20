@@ -11,60 +11,59 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 
 /*
- * The approved mobile palette (mobile v2, 2026-12-08, the mockups' renderVals): white screens with
- * pale grey-blue surfaces, accent #2b6cdf, a pale blue FAB with a dark blue icon (a solid blue FAB with a white icon
- * in the dark theme). Pages and slides stay white in both themes.
+ * The cross-platform system on Android (approved 2026-12-20): the web kit's neutrals, the DOC accent #1659D6 by
+ * default, FABs in the soft accent container in both themes. Pages and slides stay white in both themes.
  */
-private val Accent = Color(0xFF2B6CDF)
+private val Accent = Color(0xFF1659D6)
 
 private val Light = lightColorScheme(
     primary = Accent,
     onPrimary = Color.White,
     primaryContainer = Color(0xFFD6E3FB),
-    onPrimaryContainer = Color(0xFF173B80),
-    secondary = Color(0xFF2160CF),
+    onPrimaryContainer = Color(0xFF0B2F6B),
+    secondary = Color(0xFF1659D6),
     onSecondary = Color.White,
     secondaryContainer = Color(0xFFD6E3FB),
-    onSecondaryContainer = Color(0xFF173B80),
-    tertiary = Color(0xFF2160CF),
+    onSecondaryContainer = Color(0xFF0B2F6B),
+    tertiary = Color(0xFF1659D6),
     background = Color.White,
-    onBackground = Color(0xFF1B1C1F),
+    onBackground = Color(0xFF1D1D1F),
     surface = Color.White,
-    onSurface = Color(0xFF1B1C1F),
-    surfaceVariant = Color(0xFFEEF1F6),
-    onSurfaceVariant = Color(0xFF5C6170),
+    onSurface = Color(0xFF1D1D1F),
+    surfaceVariant = Color(0xFFEEF1F5),
+    onSurfaceVariant = Color(0xFF6E6E73),
     surfaceContainerLowest = Color.White,
-    surfaceContainerLow = Color(0xFFF6F7FA),
-    surfaceContainer = Color(0xFFF6F7FA),
-    surfaceContainerHigh = Color(0xFFEEF1F6),
-    surfaceContainerHighest = Color(0xFFE4E7ED),
-    outline = Color(0xFFB9BEC8),
-    outlineVariant = Color(0xFFDFE3EA),
+    surfaceContainerLow = Color(0xFFF6F6F7),
+    surfaceContainer = Color(0xFFF6F6F7),
+    surfaceContainerHigh = Color(0xFFF2F2F4),
+    surfaceContainerHighest = Color(0xFFE2E2E5),
+    outline = Color(0xFFD2D2D7),
+    outlineVariant = Color(0xFFE2E2E5),
 )
 
 private val Dark = darkColorScheme(
-    primary = Color(0xFF8FB4FF),
+    primary = Color(0xFF8AB4F8),
     onPrimary = Color(0xFF0B2A66),
-    primaryContainer = Color(0xFF3B6FD8),
-    onPrimaryContainer = Color.White,
-    secondary = Color(0xFF8FB4FF),
+    primaryContainer = Color(0xFF33415A),
+    onPrimaryContainer = Color(0xFFDCE7FF),
+    secondary = Color(0xFF8AB4F8),
     onSecondary = Color(0xFF0B2A66),
-    secondaryContainer = Color(0xFF2C4373),
+    secondaryContainer = Color(0xFF33415A),
     onSecondaryContainer = Color(0xFFDCE7FF),
-    tertiary = Color(0xFF8FB4FF),
-    background = Color(0xFF131418),
-    onBackground = Color(0xFFE9EAEE),
-    surface = Color(0xFF131418),
-    onSurface = Color(0xFFE9EAEE),
-    surfaceVariant = Color(0xFF22252C),
-    onSurfaceVariant = Color(0xFFA7ACB8),
-    surfaceContainerLowest = Color(0xFF0D0E11),
-    surfaceContainerLow = Color(0xFF1B1D22),
-    surfaceContainer = Color(0xFF1B1D22),
-    surfaceContainerHigh = Color(0xFF22252C),
-    surfaceContainerHighest = Color(0xFF2A2D35),
-    outline = Color(0xFF4A4E58),
-    outlineVariant = Color(0xFF343842),
+    tertiary = Color(0xFF8AB4F8),
+    background = Color(0xFF1F1F21),
+    onBackground = Color(0xFFF2F2F4),
+    surface = Color(0xFF1F1F21),
+    onSurface = Color(0xFFF2F2F4),
+    surfaceVariant = Color(0xFF2F2F32),
+    onSurfaceVariant = Color(0xFFA1A1A6),
+    surfaceContainerLowest = Color(0xFF161618),
+    surfaceContainerLow = Color(0xFF262628),
+    surfaceContainer = Color(0xFF262628),
+    surfaceContainerHigh = Color(0xFF2C2C2E),
+    surfaceContainerHighest = Color(0xFF3A3A3D),
+    outline = Color(0xFF4A4A4E),
+    outlineVariant = Color(0xFF3A3A3D),
 )
 
 /**
@@ -73,15 +72,15 @@ private val Dark = darkColorScheme(
 @Immutable
 data class PaperColors(val desk: Color, val page: Color, val ink: Color, val pageLine: Color)
 
-private val LightPaper = PaperColors(desk = Color(0xFFE4E7ED), page = Color.White, ink = Color(0xFF1B1C1F), pageLine = Color(0x1F000000))
-private val DarkPaper = PaperColors(desk = Color(0xFF0D0E11), page = Color.White, ink = Color(0xFF1B1C1F), pageLine = Color(0x33000000))
+private val LightPaper = PaperColors(desk = Color(0xFFECECEE), page = Color.White, ink = Color(0xFF1D1D1F), pageLine = Color(0x1F000000))
+private val DarkPaper = PaperColors(desk = Color(0xFF161618), page = Color.White, ink = Color(0xFF1D1D1F), pageLine = Color(0x33000000))
 
 val LocalPaper = staticCompositionLocalOf { LightPaper }
 
 /** Colours of the approved mobile screens that Material has no role for. */
 @Immutable
 data class MobileColors(
-    /** The round FAB (pencil, "+"): pale blue with a dark icon, solid blue with a white icon in the dark theme. */
+    /** The FAB: the soft accent container with on-container text, in both themes. */
     val fab: Color, val onFab: Color,
     /** Links and accent text ("All templates", "New"). */
     val accentText: Color,
@@ -96,14 +95,14 @@ data class MobileColors(
 )
 
 private val LightMobile = MobileColors(
-    fab = Color(0xFFD6E3FB), onFab = Color(0xFF173B80), accentText = Color(0xFF2160CF),
-    selection = Color(0xFFCFE0FB), rangeFill = Color(0xFFE8F0FD), chip = Color(0xFF3A3D44), onChip = Color.White,
-    on = Color(0xFFD6E3FB), onText = Color(0xFF173B80), bar = Color(0xFFF6F7FA), line = Color(0xFFDFE3EA),
+    fab = Color(0xFFD6E3FB), onFab = Color(0xFF0B2F6B), accentText = Color(0xFF1659D6),
+    selection = Color(0xFFD3E3FD), rangeFill = Color(0xFFE8F0FD), chip = Color(0xFF30333A), onChip = Color.White,
+    on = Color(0xFFD6E3FB), onText = Color(0xFF0B2F6B), bar = Color(0xFFF6F6F7), line = Color(0xFFE2E2E5),
 )
 private val DarkMobile = MobileColors(
-    fab = Color(0xFF3B6FD8), onFab = Color.White, accentText = Color(0xFF8FB4FF),
-    selection = Color(0xFF2C4373), rangeFill = Color(0xFF1F2C47), chip = Color(0xFF2A2D35), onChip = Color(0xFFE9EAEE),
-    on = Color(0xFF2C4373), onText = Color(0xFFDCE7FF), bar = Color(0xFF1B1D22), line = Color(0xFF343842),
+    fab = Color(0xFF33415A), onFab = Color(0xFFDCE7FF), accentText = Color(0xFF8AB4F8),
+    selection = Color(0xFF33415A), rangeFill = Color(0xFF243048), chip = Color(0xFF3A3A3D), onChip = Color(0xFFF2F2F4),
+    on = Color(0xFF33415A), onText = Color(0xFFDCE7FF), bar = Color(0xFF262628), line = Color(0xFF3A3A3D),
 )
 
 val LocalMobile = staticCompositionLocalOf { LightMobile }

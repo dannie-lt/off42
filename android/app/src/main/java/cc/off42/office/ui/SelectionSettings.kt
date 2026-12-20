@@ -108,7 +108,7 @@ fun ColumnScope.CellSettings(viewModel: Off42ViewModel, file: OpenedFile, workbo
     // Tablet (mobile v3 TabXls): Number / Cell / Sheet tabs; the phone sheet lists every section.
     if (LocalWideLayout.current) {
         var tab by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableIntStateOf(0) }
-        KitSegmented(listOf(stringResource(R.string.fmt_number), stringResource(R.string.cell_tab), stringResource(R.string.sheet_name)), tab,
+        KitTabs(listOf(stringResource(R.string.fmt_number), stringResource(R.string.cell_tab), stringResource(R.string.sheet_name)), tab,
             listOf("cell-tab-number", "cell-tab-cell", "cell-tab-sheet"), { tab = it })
         when (tab) {
             0 -> CellFormatSettings(viewModel, file, sheet, address, readOnly, number = true, cell = false)

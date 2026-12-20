@@ -597,4 +597,27 @@
     <string name="prov_act_published">Közzétéve</string>
     <string name="prov_act_removed">Eltávolítva</string>
     <string name="prov_act_orientation">Elforgatva</string>
+    <string name="video_subtitle">Videó · %1$s</string>
+    <string name="video_save">Videó mentése…</string>
+    <string name="video_saved">Videó mentve</string>
+    <string name="video_export_failed">A videót nem sikerült menteni.</string>
+    <string name="video_back10">Vissza 10 másodpercet</string>
+    <string name="video_forward10">Előre 10 másodpercet</string>
+    <string name="video_play">Lejátszás</string>
+    <string name="video_pause">Szünet</string>
+    <string name="video_trim">Vágás</string>
+    <string name="video_clips">Klipek</string>
+    <string name="video_export">Exportálás</string>
+    <string name="video_fragment">Megtartva: %1$s</string>
+    <string name="video_set_start">Kezdet itt</string>
+    <string name="video_set_end">Vége itt</string>
+    <string name="video_split">Szétvágás itt</string>
+    <string name="video_remove_clip">Klip eltávolítása</string>
+    <string name="video_add_clip">Klip hozzáadása…</string>
+    <string name="video_join_note">A klipek újrakódolás nélkül kapcsolódnak össze, ezért azonos formátum kell (például ugyanarról a kameráról).</string>
+    <string name="video_keep_audio">Hang megtartása</string>
+    <string name="video_export_info">MP4 · %1$s</string>
+    <string name="video_keyframe_note">Újrakódolás nélkül mentve, minőségvesztés nélkül. Minden klip a kezdete előtti legközelebbi kulcskockától indul.</string>
+    <string name="video_no_track">A(z) %1$s fájlban nincs videósáv.</string>
+    <string name="video_format_mismatch">A(z) %1$s formátuma eltér. Az újrakódolás nélkül összefűzött klipeknek egyezniük kell.</string>
 </resources>

@@ -597,4 +597,27 @@
     <string name="prov_act_published">发布</string>
     <string name="prov_act_removed">删除</string>
     <string name="prov_act_orientation">旋转</string>
+    <string name="video_subtitle">视频 · %1$s</string>
+    <string name="video_save">保存视频…</string>
+    <string name="video_saved">视频已保存</string>
+    <string name="video_export_failed">无法保存视频。</string>
+    <string name="video_back10">后退 10 秒</string>
+    <string name="video_forward10">前进 10 秒</string>
+    <string name="video_play">播放</string>
+    <string name="video_pause">暂停</string>
+    <string name="video_trim">剪裁</string>
+    <string name="video_clips">片段</string>
+    <string name="video_export">导出</string>
+    <string name="video_fragment">保留：%1$s</string>
+    <string name="video_set_start">从这里开始</string>
+    <string name="video_set_end">到这里结束</string>
+    <string name="video_split">在这里拆分</string>
+    <string name="video_remove_clip">移除片段</string>
+    <string name="video_add_clip">添加片段…</string>
+    <string name="video_join_note">片段不经重新编码直接拼接，因此需要相同的格式（例如来自同一台相机）。</string>
+    <string name="video_keep_audio">保留声音</string>
+    <string name="video_export_info">MP4 · %1$s</string>
+    <string name="video_keyframe_note">不经重新编码保存，画质无损。每个片段从其开始位置之前最近的关键帧开始。</string>
+    <string name="video_no_track">%1$s 没有视频轨道。</string>
+    <string name="video_format_mismatch">%1$s 的格式不同。不经重新编码拼接的片段必须一致。</string>
 </resources>

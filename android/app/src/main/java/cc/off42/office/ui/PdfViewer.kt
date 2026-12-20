@@ -203,17 +203,18 @@ fun PdfViewer(viewModel: Off42ViewModel, file: OpenedFile, info: PdfInfo, busy: 
     // Phones (mobile v3 PdfRead): the page count is a pill over the pages; the tools are a kit strip while editing.
     if (phone) {
         if (tools) KitToolStrip(tag = "pdf-tools") {
-            if (markup.active) { KitTool("check", stringResource(R.string.done), "pdf-markup-done") { markup.finish() }; KitToolDivider() }
-            if (info.editable) {
-                PdfTool.entries.forEach { tool ->
-                    KitTool(tool.icon, stringResource(tool.label), tool.tag, active = markup.tool == tool, enabled = !busy) {
-                        markup.choose(tool, if (markup.active) markup.page else page)
+            if (markup.active) KitToolGroup { KitTool("check", stringResource(R.string.done), "pdf-markup-done") { markup.finish() } }
+            KitToolGroup {
+                if (info.editable) {
+                    PdfTool.entries.forEach { tool ->
+                        KitTool(tool.icon, stringResource(tool.label), tool.tag, active = markup.tool == tool, enabled = !busy) {
+                            markup.choose(tool, if (markup.active) markup.page else page)
+                        }
                     }
                 }
+                KitTool("sign", stringResource(R.string.section_marks), "pdf-artwork", onClick = onArtwork)
             }
-            KitTool("sign", stringResource(R.string.section_marks), "pdf-artwork", onClick = onArtwork)
-            if (info.editable) {
-                KitToolDivider()
+            if (info.editable) KitToolGroup {
                 KitTool("rotate", stringResource(R.string.image_rotate), "pdf-rotate-$page", enabled = !busy && !markup.active) {
                     viewModel.editPdfPage(file, page, false)
                 }

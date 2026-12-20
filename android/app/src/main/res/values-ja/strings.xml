@@ -597,4 +597,27 @@
     <string name="prov_act_published">公開</string>
     <string name="prov_act_removed">削除</string>
     <string name="prov_act_orientation">回転</string>
+    <string name="video_subtitle">ビデオ · %1$s</string>
+    <string name="video_save">ビデオを保存…</string>
+    <string name="video_saved">ビデオを保存しました</string>
+    <string name="video_export_failed">ビデオを保存できませんでした。</string>
+    <string name="video_back10">10 秒戻る</string>
+    <string name="video_forward10">10 秒進む</string>
+    <string name="video_play">再生</string>
+    <string name="video_pause">一時停止</string>
+    <string name="video_trim">トリム</string>
+    <string name="video_clips">クリップ</string>
+    <string name="video_export">書き出し</string>
+    <string name="video_fragment">残す部分：%1$s</string>
+    <string name="video_set_start">ここから開始</string>
+    <string name="video_set_end">ここで終了</string>
+    <string name="video_split">ここで分割</string>
+    <string name="video_remove_clip">クリップを削除</string>
+    <string name="video_add_clip">クリップを追加…</string>
+    <string name="video_join_note">クリップは再エンコードせずに結合するため、同じ形式（同じカメラなど）である必要があります。</string>
+    <string name="video_keep_audio">音声を残す</string>
+    <string name="video_export_info">MP4 · %1$s</string>
+    <string name="video_keyframe_note">再エンコードせずに保存するため画質は劣化しません。各クリップは開始位置の直前のキーフレームから始まります。</string>
+    <string name="video_no_track">%1$s にはビデオトラックがありません。</string>
+    <string name="video_format_mismatch">%1$s は形式が異なります。再エンコードせずに結合するクリップは同じ形式である必要があります。</string>
 </resources>

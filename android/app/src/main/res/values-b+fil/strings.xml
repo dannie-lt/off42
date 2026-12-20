@@ -597,4 +597,27 @@
     <string name="prov_act_published">Inilathala</string>
     <string name="prov_act_removed">Inalis</string>
     <string name="prov_act_orientation">Inikot</string>
+    <string name="video_subtitle">Video · %1$s</string>
+    <string name="video_save">I-save ang video…</string>
+    <string name="video_saved">Na-save ang video</string>
+    <string name="video_export_failed">Hindi ma-save ang video.</string>
+    <string name="video_back10">Bumalik nang 10 segundo</string>
+    <string name="video_forward10">Sumulong nang 10 segundo</string>
+    <string name="video_play">I-play</string>
+    <string name="video_pause">I-pause</string>
+    <string name="video_trim">I-trim</string>
+    <string name="video_clips">Mga clip</string>
+    <string name="video_export">I-export</string>
+    <string name="video_fragment">Itinira: %1$s</string>
+    <string name="video_set_start">Simula dito</string>
+    <string name="video_set_end">Wakas dito</string>
+    <string name="video_split">Hatiin dito</string>
+    <string name="video_remove_clip">Alisin ang clip</string>
+    <string name="video_add_clip">Magdagdag ng clip…</string>
+    <string name="video_join_note">Pinagsasama ang mga clip nang walang re-encoding, kaya kailangan nila ng parehong format (halimbawa, mula sa iisang camera).</string>
+    <string name="video_keep_audio">Panatilihin ang tunog</string>
+    <string name="video_export_info">MP4 · %1$s</string>
+    <string name="video_keyframe_note">Naise-save nang walang re-encoding at walang bawas sa kalidad. Nagsisimula ang bawat clip sa pinakamalapit na key frame bago ang simula nito.</string>
+    <string name="video_no_track">Walang video track ang %1$s.</string>
+    <string name="video_format_mismatch">Iba ang format ng %1$s. Dapat magkapareho ang mga clip na pinagsasama nang walang re-encoding.</string>
 </resources>

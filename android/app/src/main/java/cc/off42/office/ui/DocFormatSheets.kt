@@ -1,5 +1,7 @@
 package cc.off42.office.ui
 
+import cc.off42.office.readPickedFile
+
 import cc.off42.office.ui.theme.LocalKit
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -142,19 +144,24 @@ fun KeyboardBar(viewModel: Off42ViewModel, file: OpenedFile, typing: PageTypingS
     val range = formatRange(typing)
     // The kit's tool strip above the keyboard: A (format) and + (insert) first, then marks and lists.
     KitToolStrip(tag = "page-format-bar") {
-        KitTool("textColor", stringResource(R.string.cell_format), "page-format", enabled = block != null) { sheet = "format" }
-        KitTool("plus", stringResource(R.string.text_insert), "page-insert", enabled = block != null) { sheet = "insert" }
-        KitToolDivider()
-        MarkToggle(typing, range, "bold", "bold", R.string.text_bold, { it.bold }, run)
-        MarkToggle(typing, range, "italic", "italic", R.string.text_italic, { it.italic }, run)
-        MarkToggle(typing, range, "underline", "underline", R.string.text_underline, { it.underline }, run)
-        ListToggle(typing, "bullet_list", "bulletList", R.string.style_bullet_list, "page-bullets", run)
-        ListToggle(typing, "numbered_list", "numberedList", R.string.style_numbered_list, "page-numbered", run)
-        KitTool("indentLess", stringResource(R.string.indent_less), "page-outdent", enabled = (block?.leftIndent ?: 0.0) > 0) {
-            run { listOfNotNull(typing.block()?.let { DocCommand.indent(it.id, it.leftIndent - 36.0) }) }
+        KitToolGroup {
+            KitTool("textColor", stringResource(R.string.cell_format), "page-format", enabled = block != null) { sheet = "format" }
+            KitTool("plus", stringResource(R.string.text_insert), "page-insert", enabled = block != null) { sheet = "insert" }
         }
-        KitTool("indentMore", stringResource(R.string.indent_more), "page-indent", enabled = block != null) {
-            run { listOfNotNull(typing.block()?.let { DocCommand.indent(it.id, it.leftIndent + 36.0) }) }
+        KitToolGroup {
+            MarkToggle(typing, range, "bold", "bold", R.string.text_bold, { it.bold }, run)
+            MarkToggle(typing, range, "italic", "italic", R.string.text_italic, { it.italic }, run)
+            MarkToggle(typing, range, "underline", "underline", R.string.text_underline, { it.underline }, run)
+        }
+        KitToolGroup {
+            ListToggle(typing, "bullet_list", "bulletList", R.string.style_bullet_list, "page-bullets", run)
+            ListToggle(typing, "numbered_list", "numberedList", R.string.style_numbered_list, "page-numbered", run)
+            KitTool("indentLess", stringResource(R.string.indent_less), "page-outdent", enabled = (block?.leftIndent ?: 0.0) > 0) {
+                run { listOfNotNull(typing.block()?.let { DocCommand.indent(it.id, it.leftIndent - 36.0) }) }
+            }
+            KitTool("indentMore", stringResource(R.string.indent_more), "page-indent", enabled = block != null) {
+                run { listOfNotNull(typing.block()?.let { DocCommand.indent(it.id, it.leftIndent + 36.0) }) }
+            }
         }
     }
     when (sheet) {
@@ -191,7 +198,7 @@ fun ToolSheet(title: String, tag: String, onDismiss: () -> Unit, content: @Compo
 private fun FormatSheet(typing: PageTypingState, run: ((DocSnapshot) -> List<String>) -> Unit, onDismiss: () -> Unit) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     ToolSheet(stringResource(R.string.cell_format), "format-sheet", onDismiss) {
-        KitSegmented(listOf(stringResource(R.string.fmt_text), stringResource(R.string.paragraph)), tab,
+        KitTabs(listOf(stringResource(R.string.fmt_text), stringResource(R.string.paragraph)), tab,
             listOf("format-tab-text", "format-tab-paragraph"), { tab = it })
         FormatContents(typing, run, tab)
     }
@@ -359,6 +366,7 @@ private fun Swatches(colours: List<String>, current: String, tag: String, automa
 private fun InsertSheet(viewModel: Off42ViewModel, file: OpenedFile, typing: PageTypingState, run: ((DocSnapshot) -> List<String>) -> Unit,
                         onDismiss: () -> Unit) {
     val context = LocalContext.current
+    val unreadable = stringResource(R.string.file_unreadable)
     val scope = rememberCoroutineScope()
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
         if (uri == null) return@rememberLauncherForActivityResult
@@ -366,7 +374,7 @@ private fun InsertSheet(viewModel: Off42ViewModel, file: OpenedFile, typing: Pag
             val picture = withContext(Dispatchers.IO) {
                 runCatching {
                     val mime = context.contentResolver.getType(uri) ?: "image/png"
-                    val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return@runCatching null
+                    val bytes = context.readPickedFile(uri)
                     // PNG and JPEG are stored as they are; other pictures are converted to PNG.
                     if (mime == "image/png" || mime == "image/jpeg") mime to bytes
                     else "image/png" to (android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.let { bitmap ->
@@ -374,7 +382,7 @@ private fun InsertSheet(viewModel: Off42ViewModel, file: OpenedFile, typing: Pag
                     } ?: return@runCatching null)
                 }.getOrNull()
             }
-            if (picture == null) viewModel.notify(context.getString(R.string.file_unreadable), true)
+            if (picture == null) viewModel.notify(unreadable, true)
             else run { listOfNotNull(typing.block()?.id?.let { DocCommand.image(it, picture.first, picture.second, 360.0) }) }
             onDismiss()
         }

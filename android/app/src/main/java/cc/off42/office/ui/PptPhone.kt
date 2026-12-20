@@ -1,5 +1,7 @@
 package cc.off42.office.ui
 
+import cc.off42.office.readPickedFile
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -82,13 +84,17 @@ fun PptPhoneScreen(viewModel: Off42ViewModel, file: OpenedFile, state: UiState) 
     var sheet by rememberSaveable(file.id) { mutableStateOf<String?>(null) }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val context = androidx.compose.ui.platform.LocalContext.current
+    val unreadable = stringResource(R.string.file_unreadable)
     val deck: (String, ByteArray) -> Unit = { command, media -> scope.launch { viewModel.deckCommand(file.id, command, media) } }
     val picture = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
-            val bytes = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                runCatching { context.contentResolver.openInputStream(uri)?.use { it.readBytes() } }.getOrNull()
-            } ?: return@launch
+            val bytes = try { context.readPickedFile(uri) }
+            catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (_: Exception) {
+                viewModel.notify(unreadable, true)
+                return@launch
+            }
             // Half the slide wide, in the picture's proportions.
             val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
             android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
@@ -153,17 +159,23 @@ fun PptPhoneScreen(viewModel: Off42ViewModel, file: OpenedFile, state: UiState) 
             }
             // Tools: the slide's text and notes, and a new slide; objects, layouts and styles need engine support.
             KitToolStrip(tag = "ppt-tools") {
-                KitTool("text", stringResource(R.string.ppt_slide_text), "inspector") { textSheet = true }
-                KitTool("plus", stringResource(R.string.editor_add_slide), "toolbar-add-slide", enabled = !state.busy) {
-                    viewModel.edit(file.id, slides.size)
+                KitToolGroup { KitTool("text", stringResource(R.string.ppt_slide_text), "inspector") { textSheet = true } }
+                KitToolGroup {
+                    KitTool("plus", stringResource(R.string.editor_add_slide), "toolbar-add-slide", enabled = !state.busy) {
+                        viewModel.edit(file.id, slides.size)
+                    }
+                    KitTool("slides", stringResource(R.string.ppt_slide), "ppt-slide", enabled = !state.busy) { sheet = "slide" }
                 }
-                KitTool("slides", stringResource(R.string.ppt_slide), "ppt-slide", enabled = !state.busy) { sheet = "slide" }
-                KitTool("shapes", stringResource(R.string.ppt_shapes), "ppt-shapes", enabled = !state.busy) { sheet = "insert" }
-                KitTool("picture", stringResource(R.string.text_insert_image), "ppt-picture", enabled = !state.busy) {
-                    picture.launch(arrayOf("image/png", "image/jpeg", "image/webp", "image/gif", "image/bmp"))
+                KitToolGroup {
+                    KitTool("shapes", stringResource(R.string.ppt_shapes), "ppt-shapes", enabled = !state.busy) { sheet = "insert" }
+                    KitTool("picture", stringResource(R.string.text_insert_image), "ppt-picture", enabled = !state.busy) {
+                        picture.launch(arrayOf("image/png", "image/jpeg", "image/webp", "image/gif", "image/bmp"))
+                    }
                 }
-                KitTool("grid", stringResource(R.string.ppt_layout), "ppt-layout", enabled = !state.busy) { sheet = "layout" }
-                KitTool("palette", stringResource(R.string.ppt_style), "ppt-style", enabled = !state.busy) { sheet = "style" }
+                KitToolGroup {
+                    KitTool("grid", stringResource(R.string.ppt_layout), "ppt-layout", enabled = !state.busy) { sheet = "layout" }
+                    KitTool("palette", stringResource(R.string.ppt_style), "ppt-style", enabled = !state.busy) { sheet = "style" }
+                }
             }
             Row(Modifier.fillMaxWidth().background(kit.bar).horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp)
                 .testTag("ppt-strip"), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -272,7 +284,7 @@ internal fun SlideShow(file: OpenedFile, slides: List<cc.off42.mobile.Slide>, pa
                         }
                     }
                     val notes = slides[shown].notes
-                    if (notes.isNotBlank()) Text(notes, Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(kit.surf)
+                    if (notes.isNotBlank()) Text(notes, Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(kit.surf)
                         .padding(16.dp).testTag("ppt-notes"), color = kit.text, fontSize = 17.sp)
                 }
             }

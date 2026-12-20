@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -70,13 +71,19 @@ fun XlsPhoneTools(viewModel: Off42ViewModel, file: OpenedFile, workbook: Workboo
     val sum = if (position != null) autoSumFormula(sheet.cells, position.first, position.second) else null
 
     if (editable) KitToolStrip(tag = "xls-tools") {
-        KitTool("textFormat", stringResource(R.string.cell_format), "inspector", onClick = openFormat)
-        KitTool("plus", stringResource(R.string.xls_insert), "xls-insert") { tool = "insert" }
-        KitTool("sum", stringResource(R.string.sheet_autosum), "autosum", enabled = sum != null) { if (sum != null) viewModel.setCell(file, current, cell, sum) }
-        KitTool("sortAsc", stringResource(R.string.xls_sort), "xls-sort") { tool = "sort" }
-        KitTool("filter", stringResource(R.string.xls_filter), "xls-filter") { tool = "filter" }
-        KitTool("table", stringResource(R.string.xls_freeze), "xls-freeze") { tool = "freeze" }
-        KitTool("chart", stringResource(R.string.xls_chart), "xls-chart") { tool = "chart" }
+        KitToolGroup {
+            KitTool("textFormat", stringResource(R.string.cell_format), "inspector", onClick = openFormat)
+            KitTool("plus", stringResource(R.string.xls_insert), "xls-insert") { tool = "insert" }
+        }
+        KitToolGroup {
+            KitTool("sum", stringResource(R.string.sheet_autosum), "autosum", enabled = sum != null) { if (sum != null) viewModel.setCell(file, current, cell, sum) }
+        }
+        KitToolGroup {
+            KitTool("sortAsc", stringResource(R.string.xls_sort), "xls-sort") { tool = "sort" }
+            KitTool("filter", stringResource(R.string.xls_filter), "xls-filter") { tool = "filter" }
+            KitTool("table", stringResource(R.string.xls_freeze), "xls-freeze") { tool = "freeze" }
+        }
+        KitToolGroup { KitTool("chart", stringResource(R.string.xls_chart), "xls-chart") { tool = "chart" } }
     }
     // The status line: average, sum and count of a range (with Clear), or the cell's value.
     Row(Modifier.fillMaxWidth().background(kit.bar).heightIn(min = 40.dp).padding(horizontal = 16.dp).testTag("range-strip-line"),
@@ -196,16 +203,17 @@ fun XlsSheetChips(viewModel: Off42ViewModel, file: OpenedFile, workbook: Workboo
     val kit = LocalKit.current
     val editable = !workbook.readOnly
     var menu by remember { mutableStateOf<Int?>(null) }
-    Row(Modifier.fillMaxWidth().background(kit.bar).horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 8.dp)
-        .testTag("sheet-tabs"), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (editable) KitIconButton("plus", stringResource(R.string.new_sheet), "sheet-add", add, size = 40.dp)
+    // Worksheets are underline tabs (cross-platform system on Android), "+" first.
+    Row(Modifier.fillMaxWidth().background(kit.bar).horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp)
+        .testTag("sheet-tabs"), verticalAlignment = Alignment.CenterVertically) {
+        if (editable) KitIconButton("plus", stringResource(R.string.new_sheet), "sheet-add", add, size = 44.dp)
         workbook.sheets.forEachIndexed { index, s ->
             val on = index == current
-            Box(Modifier.heightIn(min = 36.dp).clip(RoundedCornerShape(18.dp)).background(if (on) kit.on else kit.bg)
-                .then(if (on) Modifier else Modifier.border(1.dp, kit.line2, RoundedCornerShape(18.dp)))
+            Box(Modifier.height(44.dp).underline(on, kit.accent)
                 .combinedClickable(role = Role.Tab, onClick = { select(index) }, onLongClick = if (editable) { { menu = index } } else null)
-                .semantics { selected = on }.padding(horizontal = 16.dp).testTag("sheet-tab-$index"), contentAlignment = Alignment.Center) {
-                Text(s.name, color = if (on) kit.onText else kit.text, fontSize = 14.sp, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1)
+                .semantics { selected = on }.testTag("sheet-tab-$index")) {
+                Text(s.name, color = if (on) kit.accentText else kit.sub, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1,
+                    modifier = Modifier.align(Alignment.Center).padding(horizontal = 16.dp))
             }
         }
     }

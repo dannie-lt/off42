@@ -226,9 +226,12 @@ fun DocumentBrowser(
     onTemplate: (Template) -> Unit = {},
 ) {
     val context = LocalContext.current
+    val unreadable = stringResource(R.string.file_unreadable)
     val kit = LocalKit.current
     val kinds = section.recentKinds()
-    val types = section.fileKind()?.let(::pickerTypes) ?: pickerTypes(if (section == Section.LABELS) FileKind.PDF else FileKind.IMAGE)
+    // IMG42 also opens videos (its player); the scanner and other apps keep their own types.
+    val types = (section.fileKind()?.let(::pickerTypes) ?: pickerTypes(if (section == Section.LABELS) FileKind.PDF else FileKind.IMAGE))
+        .let { if (section == Section.IMAGES) it + "video/*" else it }
     val picker = rememberLauncherForActivityResult(OpenDocumentAt()) { uri -> if (uri != null) viewModel.open(uri) }
     var query by rememberSaveable { mutableStateOf("") }
     var showAbout by rememberSaveable { mutableStateOf(false) }
@@ -353,7 +356,7 @@ fun DocumentBrowser(
                                     }
                                 }
                                 if (!searching && !files && place == "recent" && onNew != null && (templates.isNotEmpty() || onTemplates != null)) {
-                                    TemplateStrip(viewModel, templates, onNew, newTag, onTemplates, onTemplate)
+                                    TemplateStrip(viewModel, section, templates, onNew, newTag, onTemplates, onTemplate)
                                 }
                                 if (!files) Row(Modifier.fillMaxWidth().padding(top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                                     Text(stringResource(when {
@@ -406,7 +409,7 @@ fun DocumentBrowser(
                                 val click = {
                                     if (selected.isNotEmpty()) toggle(entry)
                                     else if (entry.kind == ARCHIVE_KIND) viewElsewhere(context, shareableUri(context, entry.uri)) {
-                                        viewModel.notify(context.getString(R.string.file_unreadable), true)
+                                        viewModel.notify(unreadable, true)
                                     }
                                     else onOpenRecent(entry)
                                 }
@@ -438,6 +441,18 @@ fun DocumentBrowser(
                     action = FileAction.Delete(chosen)
                 },
             ))
+            // Phones: the places as a bottom navigation (accent icon and bold label, no indicator); wide screens keep the permanent drawer.
+            else if (!wide) KitActionBar(listOf(
+                KitAction("history", stringResource(R.string.chip_recent), "home-nav-recent", active = place == "recent") {
+                    place = "recent"; folderPath = ""; tree = null; treePath = emptyList()
+                },
+                KitAction("star", stringResource(R.string.place_starred), "home-nav-starred", active = place == "starred") {
+                    place = "starred"; folderPath = ""; tree = null; treePath = emptyList()
+                },
+                KitAction("phone", stringResource(R.string.place_device), "home-nav-device", active = place == "files") {
+                    place = "files"; folderPath = ""; tree = null; treePath = emptyList()
+                },
+            ), Modifier.testTag("home-nav"))
         }
         sheetFor?.let { entry ->
             FileSheet(viewModel, entry, section, inRecent = !files, onDismiss = { sheetFor = null }, onAction = { action = it }, share = share)
@@ -492,6 +507,7 @@ private fun HomeDrawer(section: Section, place: String, starred: Int, drive: Boo
                 NavigationDrawerItem(label = { Text(label, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal) }, selected = on,
                     icon = { Icon(SuiteIcons.named(icon), null) }, badge = badge?.let { { Text(it, fontSize = 12.sp, color = kit.sub) } },
                     onClick = onClick, modifier = Modifier.heightIn(min = 52.dp).testTag(tag),
+                    shape = RoundedCornerShape(8.dp),
                     colors = NavigationDrawerItemDefaults.colors(selectedContainerColor = kit.on, selectedTextColor = kit.onText,
                         selectedIconColor = kit.onText, unselectedContainerColor = Color.Transparent, unselectedTextColor = kit.text,
                         unselectedIconColor = kit.text))
@@ -510,7 +526,8 @@ private fun HomeDrawer(section: Section, place: String, starred: Int, drive: Boo
                         icon = { ProductIcon(other, Modifier.size(24.dp)) },
                         badge = { Text(other.code, fontSize = 11.sp, color = kit.sub) },
                         onClick = { onSection(other) }, modifier = Modifier.testTag("nav-${other.name}"),
-                        colors = NavigationDrawerItemDefaults.colors(selectedContainerColor = kit.on, selectedTextColor = kit.onText,
+                        shape = RoundedCornerShape(8.dp),
+                    colors = NavigationDrawerItemDefaults.colors(selectedContainerColor = kit.on, selectedTextColor = kit.onText,
                             unselectedContainerColor = Color.Transparent, unselectedTextColor = kit.text))
                 }
             }
@@ -542,7 +559,7 @@ private fun SearchPill(query: String, onQuery: (String) -> Unit, onMenu: (() -> 
 
 /** "Create": Blank (creates at once), the app's templates drawn by the engine, and "All templates". */
 @Composable
-private fun TemplateStrip(viewModel: Off42ViewModel, templates: List<Template>, onNew: () -> Unit, newTag: String,
+private fun TemplateStrip(viewModel: Off42ViewModel, section: Section, templates: List<Template>, onNew: () -> Unit, newTag: String,
                           onTemplates: (() -> Unit)?, onTemplate: (Template) -> Unit) {
     val kit = LocalKit.current
     Row(Modifier.fillMaxWidth().padding(top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -552,9 +569,14 @@ private fun TemplateStrip(viewModel: Off42ViewModel, templates: List<Template>, 
                 .padding(horizontal = 4.dp, vertical = 10.dp).testTag("from-template"))
     }
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        // Blank: the app's mark on its soft colour with a "+" badge (cross-platform system), creates at once.
         TemplateCard(stringResource(R.string.template_blank), Modifier.testTag(newTag), onClick = onNew) {
-            Box(Modifier.fillMaxSize().background(Color.White), contentAlignment = Alignment.Center) {
-                Icon(SuiteIcons.named("plus"), null, Modifier.size(36.dp), tint = kit.accent)
+            Box(Modifier.fillMaxSize().background(kit.on), contentAlignment = Alignment.Center) {
+                ProductIcon(section, Modifier.size(40.dp))
+                Box(Modifier.align(Alignment.TopEnd).padding(6.dp).size(22.dp).clip(RoundedCornerShape(11.dp)).background(Color.White),
+                    contentAlignment = Alignment.Center) {
+                    Icon(SuiteIcons.named("plus"), null, Modifier.size(14.dp), tint = kit.accent)
+                }
             }
         }
         templates.forEach { template ->
@@ -571,7 +593,7 @@ private fun TemplateCard(name: String, modifier: Modifier, onClick: () -> Unit, 
     val kit = LocalKit.current
     Column(modifier.width(86.dp).clip(RoundedCornerShape(8.dp)).clickable(onClick = onClick, role = Role.Button),
         horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.fillMaxWidth().height(112.dp).border(1.dp, kit.line, RoundedCornerShape(4.dp)).clip(RoundedCornerShape(4.dp))) { preview() }
+        Box(Modifier.fillMaxWidth().height(112.dp).border(1.dp, kit.line, RoundedCornerShape(8.dp)).clip(RoundedCornerShape(8.dp))) { preview() }
         Text(name, Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp), fontSize = 12.sp, color = kit.text,
             textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }

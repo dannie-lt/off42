@@ -11,6 +11,11 @@
                 <data android:mimeType="image/bmp" />
                 <data android:mimeType="image/webp" />
                 <data android:mimeType="image/gif" />
+                <data android:mimeType="video/mp4" />
+                <data android:mimeType="video/quicktime" />
+                <data android:mimeType="video/webm" />
+                <data android:mimeType="video/3gpp" />
+                <data android:mimeType="video/x-matroska" />
             </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
@@ -20,6 +25,11 @@
                 <data android:mimeType="image/bmp" />
                 <data android:mimeType="image/webp" />
                 <data android:mimeType="image/gif" />
+                <data android:mimeType="video/mp4" />
+                <data android:mimeType="video/quicktime" />
+                <data android:mimeType="video/webm" />
+                <data android:mimeType="video/3gpp" />
+                <data android:mimeType="video/x-matroska" />
             </intent-filter>
         </activity>
     </application>

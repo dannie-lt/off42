@@ -64,6 +64,9 @@ def check(product, manifest, bundle):
                   'application/vnd.ms-excel', 'text/csv', 'text/comma-separated-values'},
         'ppt42': {'application/vnd.openxmlformats-officedocument.presentationml.presentation', 'application/vnd.oasis.opendocument.presentation'},
         'pdf42': {'application/pdf'}, 'lbl42': set(),
+        # IMG42 also plays and cuts videos (ui/VideoScreen.kt).
+        'img42': {'image/png', 'image/jpeg', 'image/bmp', 'image/webp', 'image/gif', 'video/mp4', 'video/quicktime',
+                  'video/webm', 'video/3gpp', 'video/x-matroska'},
     }.get(product, {'image/png', 'image/jpeg', 'image/bmp', 'image/webp', 'image/gif'})
     for action in ('VIEW', 'SEND'):
         require(handlers.get('android.intent.action.' + action, set()) == allowed, 'Unexpected ' + action + ' file associations')
@@ -72,20 +75,29 @@ def check(product, manifest, bundle):
     with ZipFile(bundle) as archive:
         require(archive.testzip() is None, 'AAB CRC check failed')
         libraries = [entry for entry in archive.namelist() if entry.startswith('base/lib/') and entry.endswith('.so')]
-        for abi in ('armeabi-v7a', 'arm64-v8a', 'x86_64'):
+        # ELF class and e_machine must match the install directory even for 32-bit ARM.
+        machines = {'armeabi-v7a': (1, 40), 'arm64-v8a': (2, 183), 'x86_64': (2, 62)}
+        for abi in machines:
             require('base/lib/' + abi + '/liboff42_mobile.so' in libraries, 'Missing engine for ' + abi)
         for entry in libraries:
-            if entry.split('/')[2] not in ('arm64-v8a', 'x86_64'):
-                continue
+            abi = entry.split('/')[2]
+            require(abi in machines, 'Unexpected architecture: ' + entry)
+            elf_class, machine = machines[abi]
             data = archive.read(entry)
-            require(data[:6] == b'\x7fELF\x02\x01', 'Invalid ELF64: ' + entry)
+            require(len(data) >= 64 and data[:6] == b'\x7fELF' + bytes([elf_class, 1]), 'Invalid ELF: ' + entry)
+            require(struct.unpack_from('<HH', data, 16) == (3, machine), 'Wrong ELF type or CPU: ' + entry)
+            if elf_class == 1:
+                continue
             first, = struct.unpack_from('<Q', data, 32)
             size, count = struct.unpack_from('<HH', data, 54)
+            require(size >= 56 and first + size * count <= len(data), 'Invalid program headers: ' + entry)
             loads = [first + size * i for i in range(count) if struct.unpack_from('<I', data, first + size * i)[0] == 1]
             require(bool(loads), 'Missing ELF load segments: ' + entry)
             for segment in loads:
                 align, = struct.unpack_from('<Q', data, segment + 48)
-                require(align >= 16384, '64-bit library lacks 16 KB alignment: ' + entry)
+                offset, address = struct.unpack_from('<QQ', data, segment + 8)
+                require((address - offset) % 16384 == 0, 'Incompatible 16 KB load offset: ' + entry)
+                require(align >= 16384 and align & (align - 1) == 0, '64-bit library lacks 16 KB alignment: ' + entry)
     print(f'{package}: {bundle.stat().st_size:,} bytes, {len(libraries)} native libraries, manifest and ELF checks passed')
 
 

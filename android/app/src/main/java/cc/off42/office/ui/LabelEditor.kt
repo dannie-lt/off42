@@ -240,8 +240,7 @@ private fun LabelEditor(viewModel: Off42ViewModel, stocks: List<LabelStock>, ini
             revision = history.revision, onBack = ::leave, onUndo = { undo(it) }, onInspector = { inspector = true }, onTool = { tool = it },
             onSave = { current?.let { viewModel.output("labels.pdf", it.bytes); saved = it.input } },
             onShare = { current?.let { share("labels.pdf", "application/pdf", it.bytes) } })
-    } else
-    Column(Modifier.fillMaxSize().testTag("label-editor")) {
+    } else Column(Modifier.fillMaxSize().testTag("label-editor")) {
         // Title bar: back, the sheet with its state, Undo, Redo, Share (Share / Save As…), inspector.
         Surface(tonalElevation = 2.dp, modifier = Modifier.testTag("editor-top-bar")) {
             Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {

@@ -592,7 +592,7 @@ private fun ColumnScope.InspectorContent(viewModel: Off42ViewModel, file: Opened
             var picked by rememberSaveable(file.id) { mutableStateOf(0) }
             val tab = if (wideFrame) picked else 2
             if (wideFrame) {
-                KitSegmented(listOf(stringResource(R.string.fmt_text), stringResource(R.string.paragraph), stringResource(R.string.inspector_document)),
+                KitTabs(listOf(stringResource(R.string.fmt_text), stringResource(R.string.paragraph), stringResource(R.string.inspector_document)),
                     tab, listOf("inspector-tab-text", "inspector-tab-paragraph", "inspector-tab-document"), { picked = it })
             }
             if (tab < 2) {

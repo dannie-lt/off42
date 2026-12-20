@@ -597,4 +597,27 @@
     <string name="prov_act_published">Pubblicato</string>
     <string name="prov_act_removed">Rimosso</string>
     <string name="prov_act_orientation">Ruotato</string>
+    <string name="video_subtitle">Video · %1$s</string>
+    <string name="video_save">Salva video…</string>
+    <string name="video_saved">Video salvato</string>
+    <string name="video_export_failed">Impossibile salvare il video.</string>
+    <string name="video_back10">Indietro di 10 secondi</string>
+    <string name="video_forward10">Avanti di 10 secondi</string>
+    <string name="video_play">Riproduci</string>
+    <string name="video_pause">Pausa</string>
+    <string name="video_trim">Taglia</string>
+    <string name="video_clips">Clip</string>
+    <string name="video_export">Esporta</string>
+    <string name="video_fragment">Conservato: %1$s</string>
+    <string name="video_set_start">Inizia qui</string>
+    <string name="video_set_end">Finisci qui</string>
+    <string name="video_split">Dividi qui</string>
+    <string name="video_remove_clip">Rimuovi clip</string>
+    <string name="video_add_clip">Aggiungi clip…</string>
+    <string name="video_join_note">Le clip vengono unite senza ricodifica, quindi devono avere lo stesso formato (ad esempio, dalla stessa fotocamera).</string>
+    <string name="video_keep_audio">Mantieni l’audio</string>
+    <string name="video_export_info">MP4 · %1$s</string>
+    <string name="video_keyframe_note">Salvato senza ricodifica, senza perdita di qualità. Ogni clip inizia dal fotogramma chiave più vicino prima del suo inizio.</string>
+    <string name="video_no_track">%1$s non ha una traccia video.</string>
+    <string name="video_format_mismatch">%1$s ha un formato diverso. Le clip unite senza ricodifica devono corrispondere.</string>
 </resources>

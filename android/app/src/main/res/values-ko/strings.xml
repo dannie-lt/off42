@@ -597,4 +597,27 @@
     <string name="prov_act_published">게시</string>
     <string name="prov_act_removed">제거</string>
     <string name="prov_act_orientation">회전</string>
+    <string name="video_subtitle">동영상 · %1$s</string>
+    <string name="video_save">동영상 저장…</string>
+    <string name="video_saved">동영상을 저장했습니다</string>
+    <string name="video_export_failed">동영상을 저장할 수 없습니다.</string>
+    <string name="video_back10">10초 뒤로</string>
+    <string name="video_forward10">10초 앞으로</string>
+    <string name="video_play">재생</string>
+    <string name="video_pause">일시정지</string>
+    <string name="video_trim">자르기</string>
+    <string name="video_clips">클립</string>
+    <string name="video_export">내보내기</string>
+    <string name="video_fragment">유지: %1$s</string>
+    <string name="video_set_start">여기서 시작</string>
+    <string name="video_set_end">여기서 끝</string>
+    <string name="video_split">여기서 분할</string>
+    <string name="video_remove_clip">클립 삭제</string>
+    <string name="video_add_clip">클립 추가…</string>
+    <string name="video_join_note">클립은 다시 인코딩하지 않고 이어 붙이므로 형식이 같아야 합니다(예: 같은 카메라).</string>
+    <string name="video_keep_audio">소리 유지</string>
+    <string name="video_export_info">MP4 · %1$s</string>
+    <string name="video_keyframe_note">다시 인코딩하지 않고 저장하므로 화질 손실이 없습니다. 각 클립은 시작 지점 앞의 가장 가까운 키 프레임에서 시작합니다.</string>
+    <string name="video_no_track">%1$s에 동영상 트랙이 없습니다.</string>
+    <string name="video_format_mismatch">%1$s의 형식이 다릅니다. 다시 인코딩하지 않고 이어 붙이는 클립은 형식이 같아야 합니다.</string>
 </resources>

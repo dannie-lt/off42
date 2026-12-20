@@ -300,8 +300,13 @@ fun Off42App(viewModel: Off42ViewModel, windowSize: WindowSizeClass) {
                             selected = section == item,
                             onClick = { viewModel.show(item) },
                             icon = { ProductIcon(item) },
-                            label = { Text(stringResource(item.shortTitle), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            label = { Text(stringResource(item.shortTitle), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                fontWeight = if (section == item) FontWeight.Bold else FontWeight.Medium) },
                             modifier = Modifier.testTag("nav-${item.name}"),
+                            // No indicator pill: the chosen app is its accent icon and bold label.
+                            colors = androidx.compose.material3.NavigationRailItemDefaults.colors(
+                                indicatorColor = androidx.compose.ui.graphics.Color.Transparent,
+                                selectedTextColor = cc.off42.office.ui.theme.LocalKit.current.accentText),
                         )
                     }
                 }
@@ -312,7 +317,10 @@ fun Off42App(viewModel: Off42ViewModel, windowSize: WindowSizeClass) {
                     Section.SCANS -> ScanScreen(viewModel, state, state.filesOf(FileKind.IMAGE), state.busy)
                     else -> {
                         val kind = checkNotNull(section.fileKind())
-                        if (openFile != null) {
+                        val video = viewModel.video.collectAsStateWithLifecycle().value
+                        if (section == Section.IMAGES && video != null) {
+                            VideoScreen(viewModel)
+                        } else if (openFile != null) {
                             key(openFile.id) { EditorScreen(viewModel, openFile, state, wide) }
                         } else {
                             val canCreate = kind in setOf(FileKind.DOCUMENT, FileKind.SPREADSHEET, FileKind.PRESENTATION, FileKind.PDF, FileKind.IMAGE)

@@ -597,4 +597,27 @@
     <string name="prov_act_published">Опубликовано</string>
     <string name="prov_act_removed">Удалено</string>
     <string name="prov_act_orientation">Повёрнуто</string>
+    <string name="video_subtitle">Видео · %1$s</string>
+    <string name="video_save">Сохранить видео…</string>
+    <string name="video_saved">Видео сохранено</string>
+    <string name="video_export_failed">Не удалось сохранить видео.</string>
+    <string name="video_back10">Назад на 10 секунд</string>
+    <string name="video_forward10">Вперёд на 10 секунд</string>
+    <string name="video_play">Воспроизвести</string>
+    <string name="video_pause">Пауза</string>
+    <string name="video_trim">Обрезка</string>
+    <string name="video_clips">Клипы</string>
+    <string name="video_export">Экспорт</string>
+    <string name="video_fragment">Фрагмент: %1$s</string>
+    <string name="video_set_start">Начало здесь</string>
+    <string name="video_set_end">Конец здесь</string>
+    <string name="video_split">Разрезать здесь</string>
+    <string name="video_remove_clip">Удалить клип</string>
+    <string name="video_add_clip">Добавить клип…</string>
+    <string name="video_join_note">Клипы склеиваются без перекодирования, поэтому нужен одинаковый формат (например, с одной камеры).</string>
+    <string name="video_keep_audio">Сохранить звук</string>
+    <string name="video_export_info">MP4 · %1$s</string>
+    <string name="video_keyframe_note">Сохраняется без перекодирования, без потери качества. Каждый клип начинается с ближайшего ключевого кадра перед его началом.</string>
+    <string name="video_no_track">В файле %1$s нет видеодорожки.</string>
+    <string name="video_format_mismatch">У файла %1$s другой формат. Для склейки без перекодирования форматы должны совпадать.</string>
 </resources>

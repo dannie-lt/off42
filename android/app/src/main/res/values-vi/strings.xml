@@ -597,4 +597,27 @@
     <string name="prov_act_published">Xuất bản</string>
     <string name="prov_act_removed">Xóa</string>
     <string name="prov_act_orientation">Xoay</string>
+    <string name="video_subtitle">Video · %1$s</string>
+    <string name="video_save">Lưu video…</string>
+    <string name="video_saved">Đã lưu video</string>
+    <string name="video_export_failed">Không thể lưu video.</string>
+    <string name="video_back10">Lùi 10 giây</string>
+    <string name="video_forward10">Tới 10 giây</string>
+    <string name="video_play">Phát</string>
+    <string name="video_pause">Tạm dừng</string>
+    <string name="video_trim">Cắt</string>
+    <string name="video_clips">Đoạn</string>
+    <string name="video_export">Xuất</string>
+    <string name="video_fragment">Giữ lại: %1$s</string>
+    <string name="video_set_start">Bắt đầu ở đây</string>
+    <string name="video_set_end">Kết thúc ở đây</string>
+    <string name="video_split">Tách ở đây</string>
+    <string name="video_remove_clip">Xóa đoạn</string>
+    <string name="video_add_clip">Thêm đoạn…</string>
+    <string name="video_join_note">Các đoạn được ghép không mã hóa lại nên cần cùng định dạng (ví dụ từ cùng một máy quay).</string>
+    <string name="video_keep_audio">Giữ âm thanh</string>
+    <string name="video_export_info">MP4 · %1$s</string>
+    <string name="video_keyframe_note">Lưu không mã hóa lại, không giảm chất lượng. Mỗi đoạn bắt đầu tại khung hình chính gần nhất trước điểm bắt đầu.</string>
+    <string name="video_no_track">%1$s không có rãnh video.</string>
+    <string name="video_format_mismatch">%1$s có định dạng khác. Các đoạn ghép không mã hóa lại phải giống nhau.</string>
 </resources>

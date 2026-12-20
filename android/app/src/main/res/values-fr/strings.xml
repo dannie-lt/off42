@@ -597,4 +597,27 @@
     <string name="prov_act_published">Publié</string>
     <string name="prov_act_removed">Supprimé</string>
     <string name="prov_act_orientation">Pivoté</string>
+    <string name="video_subtitle">Vidéo · %1$s</string>
+    <string name="video_save">Enregistrer la vidéo…</string>
+    <string name="video_saved">Vidéo enregistrée</string>
+    <string name="video_export_failed">Impossible d’enregistrer la vidéo.</string>
+    <string name="video_back10">Reculer de 10 secondes</string>
+    <string name="video_forward10">Avancer de 10 secondes</string>
+    <string name="video_play">Lire</string>
+    <string name="video_pause">Pause</string>
+    <string name="video_trim">Découper</string>
+    <string name="video_clips">Clips</string>
+    <string name="video_export">Exporter</string>
+    <string name="video_fragment">Conservé : %1$s</string>
+    <string name="video_set_start">Début ici</string>
+    <string name="video_set_end">Fin ici</string>
+    <string name="video_split">Couper ici</string>
+    <string name="video_remove_clip">Retirer le clip</string>
+    <string name="video_add_clip">Ajouter un clip…</string>
+    <string name="video_join_note">Les clips sont assemblés sans réencodage : ils doivent avoir le même format (par exemple, la même caméra).</string>
+    <string name="video_keep_audio">Garder le son</string>
+    <string name="video_export_info">MP4 · %1$s</string>
+    <string name="video_keyframe_note">Enregistré sans réencodage, sans perte de qualité. Chaque clip commence à l’image clé la plus proche avant son début.</string>
+    <string name="video_no_track">%1$s n’a pas de piste vidéo.</string>
+    <string name="video_format_mismatch">%1$s a un autre format. Les clips assemblés sans réencodage doivent correspondre.</string>
 </resources>

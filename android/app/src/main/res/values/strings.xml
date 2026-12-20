@@ -600,4 +600,27 @@
     <string name="prov_act_published">Published</string>
     <string name="prov_act_removed">Removed</string>
     <string name="prov_act_orientation">Rotated</string>
+    <string name="video_subtitle">Video · %1$s</string>
+    <string name="video_save">Save video…</string>
+    <string name="video_saved">Video saved</string>
+    <string name="video_export_failed">Couldn\'t save the video.</string>
+    <string name="video_back10">Back 10 seconds</string>
+    <string name="video_forward10">Forward 10 seconds</string>
+    <string name="video_play">Play</string>
+    <string name="video_pause">Pause</string>
+    <string name="video_trim">Trim</string>
+    <string name="video_clips">Clips</string>
+    <string name="video_export">Export</string>
+    <string name="video_fragment">Kept: %1$s</string>
+    <string name="video_set_start">Start here</string>
+    <string name="video_set_end">End here</string>
+    <string name="video_split">Split here</string>
+    <string name="video_remove_clip">Remove clip</string>
+    <string name="video_add_clip">Add clip…</string>
+    <string name="video_join_note">Clips are joined without re-encoding, so they need the same format (for example, from the same camera).</string>
+    <string name="video_keep_audio">Keep sound</string>
+    <string name="video_export_info">MP4 · %1$s</string>
+    <string name="video_keyframe_note">Saved without re-encoding: no quality loss. Each clip starts at the nearest key frame before its start.</string>
+    <string name="video_no_track">%1$s has no video track.</string>
+    <string name="video_format_mismatch">%1$s has a different format. Clips joined without re-encoding must match.</string>
 </resources>

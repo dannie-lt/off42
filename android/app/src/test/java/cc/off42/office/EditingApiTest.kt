@@ -44,6 +44,25 @@ class EditingApiTest {
     }
 
     @Test
+    fun fileHistoryKeepsThePreviewWithItsOwnRevision() {
+        EditSession.open(officeBlank(FileKind.DOCUMENT), "docx").use { doc ->
+            doc.useFileHistory()
+            val first = parseDocSnapshot(doc.snapshot("")).blocks.first { it.isParagraph }
+            doc.apply("[" + DocCommand.replace(first.id, 0, 0, "Первый") + "]")
+            val a = doc.saveDocumentWithPreview("docx")
+            doc.apply("[" + DocCommand.replace(first.id, 0, 0, "Второй ") + "]")
+            val b = doc.saveDocumentWithPreview("docx")
+            assertTrue(!a.preview.html.contains("Второй"))
+            for ((snapshot, expected) in listOf(a to "Первый", b to "Второй Первый")) {
+                assertTrue(snapshot.preview.html.contains(expected))
+                EditSession.open(snapshot.bytes, "docx").use { reopened ->
+                    assertEquals(expected, parseDocSnapshot(reopened.snapshot("")).blocks.first { it.isParagraph }.text)
+                }
+            }
+        }
+    }
+
+    @Test
     fun typingCommandsChangeTheDocumentAndSurviveSaving() {
         val session = EditSession.open(officeBlank(FileKind.DOCUMENT), "docx")
         val first = parseDocSnapshot(session.snapshot("")).blocks.first { it.isParagraph }

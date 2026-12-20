@@ -597,4 +597,27 @@
     <string name="prov_act_published">Diterbitkan</string>
     <string name="prov_act_removed">Dibuang</string>
     <string name="prov_act_orientation">Diputar</string>
+    <string name="video_subtitle">Video · %1$s</string>
+    <string name="video_save">Simpan video…</string>
+    <string name="video_saved">Video disimpan</string>
+    <string name="video_export_failed">Video tidak dapat disimpan.</string>
+    <string name="video_back10">Undur 10 saat</string>
+    <string name="video_forward10">Maju 10 saat</string>
+    <string name="video_play">Main</string>
+    <string name="video_pause">Jeda</string>
+    <string name="video_trim">Pangkas</string>
+    <string name="video_clips">Klip</string>
+    <string name="video_export">Eksport</string>
+    <string name="video_fragment">Dikekalkan: %1$s</string>
+    <string name="video_set_start">Mula di sini</string>
+    <string name="video_set_end">Tamat di sini</string>
+    <string name="video_split">Belah di sini</string>
+    <string name="video_remove_clip">Alih keluar klip</string>
+    <string name="video_add_clip">Tambah klip…</string>
+    <string name="video_join_note">Klip dicantum tanpa pengekodan semula, jadi formatnya mesti sama (contohnya dari kamera yang sama).</string>
+    <string name="video_keep_audio">Kekalkan bunyi</string>
+    <string name="video_export_info">MP4 · %1$s</string>
+    <string name="video_keyframe_note">Disimpan tanpa pengekodan semula, tanpa kehilangan kualiti. Setiap klip bermula pada bingkai kunci terdekat sebelum permulaannya.</string>
+    <string name="video_no_track">%1$s tiada trek video.</string>
+    <string name="video_format_mismatch">Format %1$s berbeza. Klip yang dicantum tanpa pengekodan semula mesti sepadan.</string>
 </resources>

@@ -597,4 +597,27 @@
     <string name="prov_act_published">Yayımlandı</string>
     <string name="prov_act_removed">Kaldırıldı</string>
     <string name="prov_act_orientation">Döndürüldü</string>
+    <string name="video_subtitle">Video · %1$s</string>
+    <string name="video_save">Videoyu kaydet…</string>
+    <string name="video_saved">Video kaydedildi</string>
+    <string name="video_export_failed">Video kaydedilemedi.</string>
+    <string name="video_back10">10 saniye geri</string>
+    <string name="video_forward10">10 saniye ileri</string>
+    <string name="video_play">Oynat</string>
+    <string name="video_pause">Duraklat</string>
+    <string name="video_trim">Kırp</string>
+    <string name="video_clips">Klipler</string>
+    <string name="video_export">Dışa aktar</string>
+    <string name="video_fragment">Kalan: %1$s</string>
+    <string name="video_set_start">Buradan başla</string>
+    <string name="video_set_end">Burada bitir</string>
+    <string name="video_split">Burada böl</string>
+    <string name="video_remove_clip">Klibi kaldır</string>
+    <string name="video_add_clip">Klip ekle…</string>
+    <string name="video_join_note">Klipler yeniden kodlanmadan birleştirilir, bu yüzden aynı biçimde olmalıdır (ör. aynı kameradan).</string>
+    <string name="video_keep_audio">Sesi koru</string>
+    <string name="video_export_info">MP4 · %1$s</string>
+    <string name="video_keyframe_note">Yeniden kodlanmadan, kalite kaybı olmadan kaydedilir. Her klip, başlangıcından önceki en yakın ana karede başlar.</string>
+    <string name="video_no_track">%1$s dosyasında video izi yok.</string>
+    <string name="video_format_mismatch">%1$s farklı biçimde. Yeniden kodlanmadan birleştirilen klipler aynı olmalıdır.</string>
 </resources>

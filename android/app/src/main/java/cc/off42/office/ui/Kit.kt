@@ -50,6 +50,9 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -95,26 +98,26 @@ fun KitIconButton(icon: String, label: String, tag: String, onClick: () -> Unit,
     }
 }
 
-/** Filled accent pill, 52 high (the one primary action of a sheet or step screen). */
+/** The primary action: a capsule in the app's soft container, 48 high (capsules are only for actions and search). */
 @Composable
 fun KitPrimaryButton(label: String, tag: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
     val kit = LocalKit.current
-    Box(modifier.heightIn(min = 52.dp).clip(RoundedCornerShape(26.dp))
-        .background(if (enabled) kit.accent else kit.surf2)
+    Box(modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp))
+        .background(if (enabled) kit.on else kit.surf2)
         .clickable(enabled = enabled, role = Role.Button, onClick = onClick).padding(horizontal = 22.dp).testTag(tag),
         contentAlignment = Alignment.Center) {
-        Text(label, color = if (enabled) Color.White else kit.dim, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, maxLines = 1)
+        Text(label, color = if (enabled) kit.onText else kit.dim, fontWeight = FontWeight.Medium, fontSize = 15.sp, maxLines = 1)
     }
 }
 
-/** Outlined pill, 52 high. */
+/** Outlined capsule, 48 high. */
 @Composable
 fun KitSecondaryButton(label: String, tag: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
     val kit = LocalKit.current
-    Box(modifier.heightIn(min = 52.dp).clip(RoundedCornerShape(26.dp)).border(1.dp, kit.line2, RoundedCornerShape(26.dp))
+    Box(modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp)).border(1.dp, kit.line2, RoundedCornerShape(24.dp))
         .clickable(enabled = enabled, role = Role.Button, onClick = onClick).padding(horizontal = 22.dp).testTag(tag),
         contentAlignment = Alignment.Center) {
-        Text(label, color = if (enabled) kit.accentText else kit.dim, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, maxLines = 1)
+        Text(label, color = if (enabled) kit.text else kit.dim, fontWeight = FontWeight.Medium, fontSize = 15.sp, maxLines = 1)
     }
 }
 
@@ -133,11 +136,11 @@ fun KitFooter(content: @Composable RowScope.() -> Unit) {
 @Composable
 fun KitFab(icon: String, label: String, tag: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val kit = LocalKit.current
-    Row(modifier.shadow(6.dp, RoundedCornerShape(18.dp)).clip(RoundedCornerShape(18.dp)).background(kit.fab)
+    Row(modifier.shadow(6.dp, RoundedCornerShape(16.dp)).clip(RoundedCornerShape(16.dp)).background(kit.fab)
         .clickable(role = Role.Button, onClick = onClick).heightIn(min = 56.dp).padding(start = 18.dp, end = 22.dp).testTag(tag),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Icon(SuiteIcons.named(icon), null, Modifier.size(24.dp), tint = kit.onFab)
-        Text(label, color = kit.onFab, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+        Text(label, color = kit.onFab, fontWeight = FontWeight.Medium, fontSize = 15.sp)
     }
 }
 
@@ -249,36 +252,47 @@ fun KitSearchBar(
     }
 }
 
-/** The tool strip above the keyboard (52 high); "A" and "+" first where they exist. */
+/** The tool strip (52 high) of tool groups, as in the web kit; scrolls sideways; "A" and "+" first where they exist. */
 @Composable
 fun KitToolStrip(modifier: Modifier = Modifier, tag: String = "tool-strip", content: @Composable RowScope.() -> Unit) {
     val kit = LocalKit.current
     Column(modifier.fillMaxWidth().background(kit.bar)) {
         HorizontalDivider(color = kit.line)
-        Row(Modifier.fillMaxWidth().height(52.dp).horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp).testTag(tag),
+        Row(Modifier.fillMaxWidth().height(52.dp).horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp).testTag(tag),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp), content = content)
+        HorizontalDivider(color = kit.line)
     }
 }
 
-/** A 44 tool of the strip (radius 12; active = accent container). */
+/** A group of related tools: a faint fill and hairline, radius 8 (the web kit's tool group). */
+@Composable
+fun KitToolGroup(content: @Composable RowScope.() -> Unit) {
+    val kit = LocalKit.current
+    val shape = RoundedCornerShape(8.dp)
+    Row(Modifier.padding(horizontal = 3.dp).clip(shape).background(kit.text.copy(alpha = 0.045f))
+        .border(1.dp, kit.text.copy(alpha = 0.08f), shape).padding(horizontal = 3.dp, vertical = 3.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp), content = content)
+}
+
+/** A 40×36 tool (radius 6; on = the app's soft container with the icon in the accent); 48 touch height in its group. */
 @Composable
 fun KitTool(icon: String, label: String, tag: String, active: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
     val kit = LocalKit.current
-    Box(Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(if (active) kit.on else Color.Transparent)
+    Box(Modifier.width(40.dp).height(36.dp).clip(RoundedCornerShape(6.dp)).background(if (active) kit.on else Color.Transparent)
         .selectable(selected = active, enabled = enabled, role = Role.Button, onClick = onClick)
         .semantics { contentDescription = label }.testTag(tag), contentAlignment = Alignment.Center) {
-        Icon(SuiteIcons.named(icon), null, Modifier.size(22.dp), tint = when {
+        Icon(SuiteIcons.named(icon), null, Modifier.size(20.dp), tint = when {
             !enabled -> kit.dim
-            active -> kit.onText
+            active -> kit.accentText
             else -> kit.text
         })
     }
 }
 
+/** A gap between tools outside groups. */
 @Composable
 fun KitToolDivider() {
-    val kit = LocalKit.current
-    Box(Modifier.padding(horizontal = 4.dp).width(1.dp).height(24.dp).background(kit.line))
+    Spacer(Modifier.width(8.dp))
 }
 
 /** One item of the bottom action bar. */
@@ -288,7 +302,7 @@ data class KitAction(val icon: String, val label: String, val tag: String, val d
 /** How far app messages (snackbars) sit above the bottom of the screen: the height of a bottom action bar showing. */
 val LocalSnackbarLift = androidx.compose.runtime.staticCompositionLocalOf<androidx.compose.runtime.MutableState<androidx.compose.ui.unit.Dp>?> { null }
 
-/** The bottom action bar, 80 high: icon 22 in a 56×32 pill + 11 label; at most five; Delete red and last. */
+/** The bottom action bar, 80 high: icon 22 over a 12 label, the active item in the accent (no indicator); at most five; Delete red and last. */
 @Composable
 fun KitActionBar(items: List<KitAction>, modifier: Modifier = Modifier) {
     val kit = LocalKit.current
@@ -310,11 +324,11 @@ fun KitActionBar(items: List<KitAction>, modifier: Modifier = Modifier) {
                 Column(Modifier.weight(1f).clip(RoundedCornerShape(12.dp))
                     .clickable(enabled = item.enabled, role = Role.Button, onClick = item.onClick).testTag(item.tag),
                     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Box(Modifier.width(56.dp).height(32.dp).clip(RoundedCornerShape(16.dp)).background(if (item.active) kit.on else Color.Transparent),
-                        contentAlignment = Alignment.Center) {
-                        Icon(SuiteIcons.named(item.icon), null, Modifier.size(22.dp), tint = if (item.active) kit.onText else color)
+                    Box(Modifier.width(56.dp).height(32.dp), contentAlignment = Alignment.Center) {
+                        Icon(SuiteIcons.named(item.icon), null, Modifier.size(22.dp), tint = color)
                     }
-                    Text(item.label, fontSize = 11.sp, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(item.label, fontSize = 12.sp, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        fontWeight = if (item.active) FontWeight.Bold else FontWeight.Medium)
                 }
             }
         }
@@ -387,7 +401,7 @@ fun KitQuickActions(items: List<KitAction>) {
             Column(Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).clickable(enabled = item.enabled, role = Role.Button, onClick = item.onClick)
                 .padding(vertical = 4.dp).testTag(item.tag), horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Box(Modifier.size(52.dp).clip(CircleShape).background(kit.surf), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(52.dp).clip(RoundedCornerShape(12.dp)).background(kit.surf), contentAlignment = Alignment.Center) {
                     Icon(SuiteIcons.named(item.icon), null, Modifier.size(22.dp), tint = if (item.enabled) kit.text else kit.dim)
                 }
                 Text(item.label, fontSize = 12.sp, color = if (item.enabled) kit.text else kit.dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -400,7 +414,7 @@ fun KitQuickActions(items: List<KitAction>) {
 @Composable
 fun KitMenu(expanded: Boolean, onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     val kit = LocalKit.current
-    DropdownMenu(expanded, onDismiss, shape = RoundedCornerShape(14.dp), containerColor = kit.sheet,
+    DropdownMenu(expanded, onDismiss, shape = RoundedCornerShape(8.dp), containerColor = kit.sheet,
         modifier = Modifier.widthIn(min = 220.dp), content = content)
 }
 
@@ -426,7 +440,7 @@ fun KitMenuDivider() = HorizontalDivider(Modifier.padding(vertical = 6.dp), colo
 @Composable
 fun KitContextBar(items: List<Pair<String, () -> Unit>>, modifier: Modifier = Modifier, tags: List<String> = emptyList()) {
     val kit = LocalKit.current
-    Row(modifier.shadow(8.dp, RoundedCornerShape(12.dp)).clip(RoundedCornerShape(12.dp)).background(kit.toast)
+    Row(modifier.shadow(8.dp, RoundedCornerShape(8.dp)).clip(RoundedCornerShape(8.dp)).background(kit.toast)
         .horizontalScroll(rememberScrollState()).height(44.dp).padding(horizontal = 4.dp).testTag("context-bar"),
         verticalAlignment = Alignment.CenterVertically) {
         items.forEachIndexed { i, (label, action) ->
@@ -442,7 +456,7 @@ fun KitContextBar(items: List<Pair<String, () -> Unit>>, modifier: Modifier = Mo
 @Composable
 fun KitPageHint(text: String, modifier: Modifier = Modifier) {
     val kit = LocalKit.current
-    Box(modifier.height(30.dp).clip(RoundedCornerShape(15.dp)).background(kit.toast).padding(horizontal = 12.dp).testTag("page-hint"),
+    Box(modifier.height(30.dp).clip(RoundedCornerShape(8.dp)).background(kit.toast).padding(horizontal = 12.dp).testTag("page-hint"),
         contentAlignment = Alignment.Center) {
         Text(text, color = kit.toastText, fontSize = 13.sp)
     }
@@ -452,7 +466,7 @@ fun KitPageHint(text: String, modifier: Modifier = Modifier) {
 @Composable
 fun KitToast(text: String, action: Pair<String, () -> Unit>? = null, modifier: Modifier = Modifier) {
     val kit = LocalKit.current
-    Row(modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(kit.toast).heightIn(min = 48.dp).padding(start = 16.dp, end = 4.dp),
+    Row(modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(kit.toast).heightIn(min = 48.dp).padding(start = 16.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Text(text, Modifier.weight(1f).padding(vertical = 10.dp), color = kit.toastText, fontSize = 14.sp, fontWeight = FontWeight.Medium)
         if (action != null) Box(Modifier.height(44.dp).clickable(role = Role.Button, onClick = action.second).padding(horizontal = 12.dp),
@@ -466,7 +480,7 @@ fun KitToast(text: String, action: Pair<String, () -> Unit>? = null, modifier: M
 @Composable
 fun KitBanner(text: String, actions: List<Pair<String, () -> Unit>> = emptyList(), tag: String = "banner") {
     val kit = LocalKit.current
-    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp).clip(RoundedCornerShape(16.dp)).background(kit.on)
+    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp).clip(RoundedCornerShape(12.dp)).background(kit.on)
         .padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 6.dp).testTag(tag)) {
         Text(text, color = kit.onText, fontSize = 14.sp, lineHeight = 20.sp)
         if (actions.isNotEmpty()) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
@@ -485,11 +499,11 @@ fun KitBanner(text: String, actions: List<Pair<String, () -> Unit>> = emptyList(
 @Composable
 fun KitChip(text: String, selected: Boolean, tag: String, trailingIcon: String? = null, onClick: () -> Unit) {
     val kit = LocalKit.current
-    Row(Modifier.heightIn(min = 36.dp).clip(RoundedCornerShape(18.dp))
-        .then(if (selected) Modifier.background(kit.on) else Modifier.border(1.dp, kit.line2, RoundedCornerShape(18.dp)))
-        .selectable(selected = selected, role = Role.Tab, onClick = onClick).padding(horizontal = 14.dp).testTag(tag),
+    Row(Modifier.heightIn(min = 36.dp).clip(RoundedCornerShape(8.dp))
+        .then(if (selected) Modifier.background(kit.on) else Modifier.border(1.dp, kit.line2, RoundedCornerShape(8.dp)))
+        .selectable(selected = selected, role = Role.Tab, onClick = onClick).padding(horizontal = 12.dp).testTag(tag),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(text, fontSize = 14.sp, color = if (selected) kit.onText else kit.text, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
+        Text(text, fontSize = 14.sp, color = if (selected) kit.onText else kit.text, fontWeight = FontWeight.Medium)
         if (trailingIcon != null) Icon(SuiteIcons.named(trailingIcon), null, Modifier.size(18.dp), tint = if (selected) kit.onText else kit.sub)
     }
 }
@@ -510,20 +524,46 @@ fun KitChipRow(content: @Composable RowScope.() -> Unit) {
         horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically, content = content)
 }
 
-/** A segmented control for view modes (Preview/Text, Text/Paragraph). */
+/** A toggle between view modes (Preview/Text): radius 8, the chosen segment in the soft container (radius 6). */
 @Composable
 fun KitSegmented(options: List<String>, selected: Int, tags: List<String>, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
     val kit = LocalKit.current
-    Row(modifier.fillMaxWidth().height(44.dp).clip(RoundedCornerShape(22.dp)).background(kit.surf).padding(3.dp).selectableGroup()) {
+    Row(modifier.fillMaxWidth().height(44.dp).clip(RoundedCornerShape(8.dp)).background(kit.surf).padding(3.dp).selectableGroup()) {
         options.forEachIndexed { i, label ->
             val on = i == selected
-            Box(Modifier.weight(1f).fillMaxWidth().height(38.dp).clip(RoundedCornerShape(19.dp))
-                .then(if (on) Modifier.shadow(1.dp, RoundedCornerShape(19.dp)).background(if (kit.dark) kit.surf2 else Color.White) else Modifier)
+            Box(Modifier.weight(1f).fillMaxWidth().height(38.dp).clip(RoundedCornerShape(6.dp))
+                .then(if (on) Modifier.background(kit.on) else Modifier)
                 .selectable(selected = on, role = Role.Tab) { onSelect(i) }.testTag(tags[i]), contentAlignment = Alignment.Center) {
-                Text(label, fontSize = 14.sp, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal, color = if (on) kit.text else kit.sub)
+                Text(label, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = if (on) kit.onText else kit.sub)
             }
         }
     }
+}
+
+/** Sections of a sheet or panel (Text/Paragraph, worksheets): underline tabs, the current one in the accent. */
+@Composable
+fun KitTabs(options: List<String>, selected: Int, tags: List<String>, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
+    val kit = LocalKit.current
+    Column(modifier.fillMaxWidth()) {
+        // Fixed, equal-width tabs (2–3 per bar): a sideways-scrolling row would also take scroll requests meant for
+        // the panel around it.
+        Row(Modifier.fillMaxWidth().selectableGroup()) {
+            options.forEachIndexed { i, label ->
+                val on = i == selected
+                Box(Modifier.weight(1f).height(44.dp).underline(on, kit.accent).selectable(selected = on, role = Role.Tab) { onSelect(i) }.testTag(tags[i])) {
+                    Text(label, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = if (on) kit.accentText else kit.sub,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.align(Alignment.Center).padding(horizontal = 8.dp))
+                }
+            }
+        }
+        HorizontalDivider(color = kit.line)
+    }
+}
+
+/** The 3 dp accent bar under a selected underline tab, drawn behind the tab so it works inside scrolling rows. */
+fun Modifier.underline(on: Boolean, color: Color): Modifier = if (!on) this else drawBehind {
+    val h = 3.dp.toPx()
+    drawRect(color, topLeft = Offset(0f, size.height - h), size = Size(size.width, h))
 }
 
 /** A setting row: title, optional subtitle, a control at the end (a switch by default). */
@@ -568,7 +608,7 @@ fun KitSlider(name: String, value: String, fraction: Float, tag: String, onChang
 fun KitField(value: String, onValue: (String) -> Unit, tag: String, label: String, suffix: String = "", singleLine: Boolean = true,
              keyboard: KeyboardOptions = KeyboardOptions.Default) {
     val kit = LocalKit.current
-    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(RoundedCornerShape(12.dp)).background(kit.surf).padding(horizontal = 16.dp),
+    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(RoundedCornerShape(6.dp)).background(kit.surf).padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically) {
         BasicTextField(value, onValue, singleLine = singleLine, keyboardOptions = keyboard,
             textStyle = TextStyle(color = kit.text, fontSize = 16.sp), cursorBrush = SolidColor(kit.accent),
@@ -581,7 +621,7 @@ fun KitField(value: String, onValue: (String) -> Unit, tag: String, label: Strin
 @Composable
 fun KitNavRow(icon: String, title: String, value: String, tag: String, onClick: () -> Unit) {
     val kit = LocalKit.current
-    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(RoundedCornerShape(14.dp)).background(kit.surf)
+    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(RoundedCornerShape(12.dp)).background(kit.surf)
         .clickable(role = Role.Button, onClick = onClick).padding(start = 14.dp, end = 8.dp).testTag(tag),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         Icon(SuiteIcons.named(icon), null, Modifier.size(24.dp), tint = kit.accentText)

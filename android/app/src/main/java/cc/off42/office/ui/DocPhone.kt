@@ -1,5 +1,6 @@
 package cc.off42.office.ui
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cc.off42.office.typesOnPage
 import cc.off42.office.DocCommand
 import cc.off42.office.DocMatch
@@ -111,7 +112,8 @@ fun PhoneMenu(viewModel: Off42ViewModel, file: OpenedFile, onSaveAs: () -> Unit,
     var sending by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
-    if (sending) viewModel.state.value.files.firstOrNull { it.id == file.id }?.let { SendSheet(viewModel, it) { sending = false } }
+    val files = viewModel.state.collectAsStateWithLifecycle().value.files
+    if (sending) files.firstOrNull { it.id == file.id }?.let { SendSheet(viewModel, it) { sending = false } }
     Box {
         KitIconButton("more", stringResource(R.string.more_options), "share", { open = true })
         KitMenu(open, { open = false }) {

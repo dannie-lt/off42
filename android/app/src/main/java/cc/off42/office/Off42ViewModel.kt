@@ -826,17 +826,36 @@ class Off42ViewModel(application: Application, private val savedState: SavedStat
         else readdress(entry, renamed, if (renamed.scheme == "file") renamed.lastPathSegment ?: name else displayNameOf(renamed) ?: name)
     }
 
+    /** Reserve a new file and finish writing it before a move may remove its source. */
+    private fun streamCopy(uri: Uri, target: File) {
+        val source = app.contentResolver.openInputStream(uri) ?: error(app.getString(R.string.file_unreadable))
+        var created = false
+        try {
+            source.use { input ->
+                created = target.createNewFile()
+                if (!created) error(app.getString(R.string.file_unwritable))
+                target.outputStream().use { output ->
+                    input.copyTo(output, 64 * 1024)
+                    output.fd.sync()
+                }
+            }
+        } catch (e: Exception) {
+            if (created) target.delete()
+            throw e
+        }
+    }
+
     /** "Make a copy": a new file next to the app's own files (or in its folder), added to Recent. */
     fun copy(entry: RecentFile) = viewModelScope.launch {
         try {
             val uri = Uri.parse(entry.uri)
             val target = withContext(Dispatchers.IO) {
-                val bytes = app.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: error(app.getString(R.string.file_unreadable))
+                require(File(entry.name).name == entry.name)
                 val folder = if (uri.scheme == "file") File(uri.path!!).parentFile!! else createFolder.takeIf { it.isDirectory } ?: documentsFolder
                 folder.mkdirs()
                 val stem = entry.name.substringBeforeLast('.', entry.name) + " " + app.getString(R.string.copy_suffix)
                 val extension = entry.name.substringAfterLast('.', "bin")
-                File(folder, freeName(stem, extension) { File(folder, it).exists() }).also { it.writeBytes(bytes) }
+                File(folder, freeName(stem, extension) { File(folder, it).exists() }).also { streamCopy(uri, it) }
             }
             val copyUri = Uri.fromFile(target)
             withContext(Dispatchers.IO) { thumbnails.fileFor(entry.uri).takeIf { it.exists() }?.copyTo(thumbnails.fileFor(copyUri.toString()), true) }
@@ -853,7 +872,7 @@ class Off42ViewModel(application: Application, private val savedState: SavedStat
         val uri = Uri.parse(entry.uri)
         val target: File? = withContext(Dispatchers.IO) {
             try {
-                if (!folder.path.startsWith(documentsFolder.path)) return@withContext null
+                if (File(entry.name).name != entry.name || !folder.canonicalFile.startsWith(documentsFolder.canonicalFile)) return@withContext null
                 folder.mkdirs()
                 val target = File(folder, freeName(entry.name.substringBeforeLast('.', entry.name), entry.name.substringAfterLast('.', "bin")) {
                     File(folder, it).exists() })
@@ -862,8 +881,7 @@ class Off42ViewModel(application: Application, private val savedState: SavedStat
                     if (file.parentFile == folder) return@withContext null
                     if (!file.renameTo(target)) return@withContext null
                 } else {
-                    val bytes = app.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return@withContext null
-                    target.writeBytes(bytes)
+                    streamCopy(uri, target)
                     if (!android.provider.DocumentsContract.deleteDocument(app.contentResolver, uri)) { target.delete(); return@withContext null }
                 }
                 target
@@ -898,13 +916,6 @@ class Off42ViewModel(application: Application, private val savedState: SavedStat
     fun deleteFolder(folder: File) = viewModelScope.launch {
         val ok = withContext(Dispatchers.IO) { folder.path.startsWith(documentsFolder.path) && folder != documentsFolder && folder.delete() }
         if (ok) filesVersion++ else notify(app.getString(R.string.folder_not_empty), true)
-    }
-
-    /** The bytes of recent files for sharing (read from their addresses). */
-    suspend fun readEntries(entries: List<RecentFile>): List<Pair<RecentFile, ByteArray>> = withContext(Dispatchers.IO) {
-        entries.mapNotNull { entry ->
-            runCatching { app.contentResolver.openInputStream(Uri.parse(entry.uri))?.use { it.readBytes() } }.getOrNull()?.let { entry to it }
-        }
     }
 
     private fun release(uri: Uri) {
@@ -960,6 +971,9 @@ class Off42ViewModel(application: Application, private val savedState: SavedStat
         }
     }
 
+    // Do not decode a screenful of independent documents simultaneously.
+    private val thumbnailLock = Mutex()
+
     /** Draws the thumbnail of a recent file that has none yet (read from its address; once per session). */
     fun ensureThumbnail(entry: RecentFile) {
         if (thumbnails.has(entry.uri) || !thumbnailJobs.add(entry.uri)) return
@@ -967,10 +981,12 @@ class Off42ViewModel(application: Application, private val savedState: SavedStat
         viewModelScope.launch {
             val stored = withContext(Dispatchers.Default) {
                 runCatching {
-                    val uri = Uri.parse(entry.uri)
-                    val bytes = app.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return@runCatching false
-                    val extension = extensionFor(entry.name, null)
-                    thumbnails.store(entry.uri, load(-1, entry.name, extension, kind, bytes))
+                    thumbnailLock.withLock {
+                        if (thumbnails.has(entry.uri)) return@withLock false
+                        val bytes = app.readPickedFile(Uri.parse(entry.uri))
+                        val extension = extensionFor(entry.name, null)
+                        thumbnails.store(entry.uri, load(-1, entry.name, extension, kind, bytes))
+                    }
                 }.getOrDefault(false)
             }
             if (stored) thumbnailsVersion++
@@ -1112,7 +1128,12 @@ class Off42ViewModel(application: Application, private val savedState: SavedStat
     private fun push(stacks: HashMap<Long, ArrayDeque<OpenedFile>>, id: Long, file: OpenedFile) {
         val stack = stacks.getOrPut(id) { ArrayDeque() }
         stack.addLast(file)
-        while (stack.size > undoLimit(file)) stack.removeFirst()
+        val depth = undoLimit(file)
+        val budget = minOf(96L * 1024 * 1024, Runtime.getRuntime().maxMemory() / 8)
+        var bytes = stack.sumOf { it.bytes.size.toLong() }
+        while (stack.size > 1 && (stack.size > depth || bytes > budget)) {
+            bytes -= stack.removeFirst().bytes.size
+        }
     }
 
     private fun pop(stacks: HashMap<Long, ArrayDeque<OpenedFile>>, id: Long): OpenedFile? = stacks[id]?.removeLastOrNull()
@@ -1194,7 +1215,10 @@ class Off42ViewModel(application: Application, private val savedState: SavedStat
     private fun docSession(file: OpenedFile): cc.off42.mobile.EditSession {
         docSessions[file.id]?.let { (version, session) -> if (version == file.version) return session }
         docSessions.remove(file.id)?.second?.close()
-        return cc.off42.mobile.EditSession.open(file.bytes, file.extension).also { docSessions[file.id] = file.version to it }
+        return cc.off42.mobile.EditSession.open(file.bytes, file.extension).also {
+            it.useFileHistory()
+            docSessions[file.id] = file.version to it
+        }
     }
 
     /** The paragraphs of the current version of document [fileId], or null when it cannot be typed on. */
@@ -1221,8 +1245,9 @@ class Off42ViewModel(application: Application, private val savedState: SavedStat
         try {
             val caret = parseCaret(session.apply(commands))
             val snapshot = parseDocSnapshot(session.snapshot(""))
-            val bytes = session.save(file.extension, false)
-            val preview = cc.off42.mobile.documentPreview(bytes, file.extension)
+            val saved = session.saveDocumentWithPreview(file.extension)
+            val bytes = saved.bytes
+            val preview = saved.preview
             val version = UUID.randomUUID().toString()
             docSessions[file.id] = version to session
             file.copy(bytes = bytes, content = FileContent.Document(preview.html, preview.info), version = version) to (caret to snapshot)
@@ -1323,9 +1348,9 @@ class Off42ViewModel(application: Application, private val savedState: SavedStat
      */
     suspend fun pickPicture(fileId: Long, uri: Uri): String {
         val reference = imageReference(displayName(uri))
-        val bytes = withContext(Dispatchers.IO) {
-            try { app.contentResolver.openInputStream(uri)?.use { it.readBytes() } } catch (_: Exception) { null }
-        }
+        val bytes = try { app.readPickedFile(uri) }
+        catch (e: CancellationException) { throw e }
+        catch (_: Exception) { null }
         if (bytes != null) {
             pictures.merge(fileId, mapOf(reference to bytes)) { old, new -> old + new }
             _state.update { it.copy(picturesVersion = it.picturesVersion + 1) }
@@ -1381,6 +1406,56 @@ class Off42ViewModel(application: Application, private val savedState: SavedStat
         viewModelScope.launch { for (uri in uris) openNow(uri, mimeHint) }
     }
 
+    private val _video = MutableStateFlow<List<VideoClip>?>(null)
+    /** The montage open in IMG42's video player (its clips in order), or null. */
+    val video: StateFlow<List<VideoClip>?> = _video.asStateFlow()
+
+    private suspend fun openVideoNow(uri: Uri, name: String) {
+        val clip = clipOf(uri, name) ?: return
+        _video.value = listOf(clip)
+        show(Section.IMAGES)
+    }
+
+    private suspend fun clipOf(uri: Uri, name: String): VideoClip? = try {
+        val info = withContext(Dispatchers.IO) { keepGrant(uri); videoInfo(app, uri) }
+        if (info.durationUs <= 0) { notify(app.getString(R.string.file_unreadable), error = true); null }
+        else VideoClip(uri, name, info.durationUs)
+    } catch (e: CancellationException) { throw e } catch (e: Exception) {
+        notify(app.getString(R.string.file_unreadable), error = true); null
+    }
+
+    /** Adds a clip at the end of the open montage (Clips ▸ Add). */
+    fun addVideoClip(uri: Uri) {
+        viewModelScope.launch {
+            val name = withContext(Dispatchers.IO) {
+                app.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+            } ?: uri.lastPathSegment?.substringAfterLast('/') ?: "video"
+            val clip = clipOf(uri, name) ?: return@launch
+            _video.value = (_video.value ?: emptyList()) + clip
+        }
+    }
+
+    fun setVideoClips(clips: List<VideoClip>) { _video.value = clips.ifEmpty { null } }
+
+    fun closeVideo() { _video.value = null }
+
+    /** Writes the montage to [out] (an MP4 the user chose), without re-encoding. */
+    fun exportVideo(out: Uri, keepAudio: Boolean, onProgress: (Float) -> Unit, done: (Boolean) -> Unit) {
+        val clips = _video.value ?: return
+        viewModelScope.launch {
+            val ok = try {
+                withContext(Dispatchers.IO) {
+                    app.contentResolver.openFileDescriptor(out, "rwt")!!.use { writeMontage(app, clips, it.fileDescriptor, keepAudio, onProgress) }
+                }
+                notify(app.getString(R.string.video_saved)); true
+            } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                runCatching { android.provider.DocumentsContract.deleteDocument(app.contentResolver, out) }
+                notify((e as? VideoEditException)?.let { app.getString(it.reason, it.clip) } ?: app.getString(R.string.video_export_failed), error = true); false
+            }
+            done(ok)
+        }
+    }
+
     /** Opens a file chosen in the system picker or received through "Open with"/share. */
     fun open(uri: Uri, mimeHint: String? = null, afterRead: () -> Unit = {}) {
         viewModelScope.launch { openNow(uri, mimeHint, afterRead) }
@@ -1389,17 +1464,25 @@ class Off42ViewModel(application: Application, private val savedState: SavedStat
     private suspend fun openNow(uri: Uri, mimeHint: String?, afterRead: () -> Unit = {}) {
         busy(true)
         try {
-            val (name, bytes) = withContext(Dispatchers.IO) {
+            // Videos open in IMG42's player straight from their address (never read into memory).
+            if (Section.IMAGES in productSections) {
+                val (name, mime) = withContext(Dispatchers.IO) {
+                    val resolver = app.contentResolver
+                    (resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+                        ?: uri.lastPathSegment?.substringAfterLast('/') ?: "video") to (mimeHint ?: resolver.getType(uri))
+                }
+                if (isVideo(name, mime)) { openVideoNow(uri, name); return }
+            }
+            val (name, bytes, mime) = withContext(Dispatchers.IO) {
                 val resolver = app.contentResolver
                 val name = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
                     if (c.moveToFirst()) c.getString(0) else null
                 } ?: uri.lastPathSegment?.substringAfterLast('/') ?: "file"
-                val bytes = resolver.openInputStream(uri)?.use { it.readBytes() }
-                    ?: throw java.io.IOException(app.getString(R.string.file_unreadable))
+                val bytes = app.readPickedFile(uri)
                 keepGrant(uri)
-                name to bytes
+                Triple(name, bytes, mimeHint ?: resolver.getType(uri))
             }
-            openBytes(name, mimeHint ?: app.contentResolver.getType(uri), bytes, source = uri)?.let { remember(it) }
+            openBytes(name, mime, bytes, source = uri)?.let { remember(it) }
         } catch (e: CancellationException) { throw e }
         catch (e: Exception) {
             notify(e.message ?: e.toString(), error = true)

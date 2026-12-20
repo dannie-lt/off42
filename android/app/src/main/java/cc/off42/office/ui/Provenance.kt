@@ -75,8 +75,17 @@ fun rememberEntryProvenance(entry: RecentFile): ImageProvenance? {
         val read = withContext(Dispatchers.IO) {
             runCatching {
                 context.contentResolver.openInputStream(android.net.Uri.parse(entry.uri))?.use { stream ->
-                    val bytes = stream.readNBytes(64 shl 20)
-                    if (stream.read() >= 0) null else bytes
+                    // At most 64 MB; larger files have no badge (readNBytes needs API 33).
+                    val limit = 64 shl 20
+                    val out = java.io.ByteArrayOutputStream()
+                    val buf = ByteArray(64 shl 10)
+                    var total = 0
+                    while (total <= limit) {
+                        val n = stream.read(buf)
+                        if (n < 0) break
+                        out.write(buf, 0, n); total += n
+                    }
+                    if (total > limit) null else out.toByteArray()
                 }
             }.getOrNull()
         }?.let { bytes -> engine { cc.off42.mobile.imageProvenance(bytes) } }
@@ -143,7 +152,7 @@ fun ProvenanceBadge(p: ImageProvenance?, onClick: () -> Unit, modifier: Modifier
     val verified = p?.signature == ProvenanceSignature.VALID
     val signer = p?.signer.orEmpty()
     val verifiedLabel = if (verified) stringResource(R.string.prov_signature_valid_by, signer.ifBlank { p?.organisation.orEmpty() }) else null
-    Row(modifier.clip(RoundedCornerShape(16.dp)).background(fill).clickable(onClick = onClick)
+    Row(modifier.clip(RoundedCornerShape(12.dp)).background(fill).clickable(onClick = onClick)
         .heightIn(min = 32.dp).padding(horizontal = 12.dp, vertical = 6.dp).testTag(tag),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Icon(SuiteIcons.named(look.icon), null, Modifier.size(16.dp), tint = ink)

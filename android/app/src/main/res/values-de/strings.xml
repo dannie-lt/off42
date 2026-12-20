@@ -597,4 +597,27 @@
     <string name="prov_act_published">Veröffentlicht</string>
     <string name="prov_act_removed">Entfernt</string>
     <string name="prov_act_orientation">Gedreht</string>
+    <string name="video_subtitle">Video · %1$s</string>
+    <string name="video_save">Video speichern…</string>
+    <string name="video_saved">Video gespeichert</string>
+    <string name="video_export_failed">Das Video konnte nicht gespeichert werden.</string>
+    <string name="video_back10">10 Sekunden zurück</string>
+    <string name="video_forward10">10 Sekunden vor</string>
+    <string name="video_play">Abspielen</string>
+    <string name="video_pause">Pause</string>
+    <string name="video_trim">Kürzen</string>
+    <string name="video_clips">Clips</string>
+    <string name="video_export">Export</string>
+    <string name="video_fragment">Behalten: %1$s</string>
+    <string name="video_set_start">Hier beginnen</string>
+    <string name="video_set_end">Hier enden</string>
+    <string name="video_split">Hier teilen</string>
+    <string name="video_remove_clip">Clip entfernen</string>
+    <string name="video_add_clip">Clip hinzufügen…</string>
+    <string name="video_join_note">Clips werden ohne Neukodierung verbunden und brauchen daher dasselbe Format (z. B. von derselben Kamera).</string>
+    <string name="video_keep_audio">Ton behalten</string>
+    <string name="video_export_info">MP4 · %1$s</string>
+    <string name="video_keyframe_note">Ohne Neukodierung gespeichert, ohne Qualitätsverlust. Jeder Clip beginnt am nächsten Schlüsselbild vor seinem Anfang.</string>
+    <string name="video_no_track">%1$s hat keine Videospur.</string>
+    <string name="video_format_mismatch">%1$s hat ein anderes Format. Ohne Neukodierung verbundene Clips müssen übereinstimmen.</string>
 </resources>

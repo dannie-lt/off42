@@ -597,4 +597,27 @@
     <string name="prov_act_published">Opublikowano</string>
     <string name="prov_act_removed">Usunięto</string>
     <string name="prov_act_orientation">Obrócono</string>
+    <string name="video_subtitle">Wideo · %1$s</string>
+    <string name="video_save">Zapisz wideo…</string>
+    <string name="video_saved">Zapisano wideo</string>
+    <string name="video_export_failed">Nie udało się zapisać wideo.</string>
+    <string name="video_back10">10 sekund wstecz</string>
+    <string name="video_forward10">10 sekund do przodu</string>
+    <string name="video_play">Odtwórz</string>
+    <string name="video_pause">Pauza</string>
+    <string name="video_trim">Przytnij</string>
+    <string name="video_clips">Klipy</string>
+    <string name="video_export">Eksport</string>
+    <string name="video_fragment">Zachowane: %1$s</string>
+    <string name="video_set_start">Początek tutaj</string>
+    <string name="video_set_end">Koniec tutaj</string>
+    <string name="video_split">Podziel tutaj</string>
+    <string name="video_remove_clip">Usuń klip</string>
+    <string name="video_add_clip">Dodaj klip…</string>
+    <string name="video_join_note">Klipy są łączone bez ponownego kodowania, więc muszą mieć ten sam format (np. z tej samej kamery).</string>
+    <string name="video_keep_audio">Zachowaj dźwięk</string>
+    <string name="video_export_info">MP4 · %1$s</string>
+    <string name="video_keyframe_note">Zapisywane bez ponownego kodowania, bez utraty jakości. Każdy klip zaczyna się od najbliższej klatki kluczowej przed jego początkiem.</string>
+    <string name="video_no_track">%1$s nie ma ścieżki wideo.</string>
+    <string name="video_format_mismatch">%1$s ma inny format. Klipy łączone bez ponownego kodowania muszą być zgodne.</string>
 </resources>
