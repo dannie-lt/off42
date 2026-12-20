@@ -187,3 +187,28 @@ PDF42 batch signing into a bookmarked folder; TSA/OCSP/CSC network calls; scanne
 network; Continuity Camera; printing; CryptoTokenKit smart cards; `openssl` for self-signed certificates and the
 language-switch relaunch inside the sandbox; Quick Look extensions with the App Store entitlements; App Store
 Connect validation; the notarized DMG.
+
+## Check local candidates without launching an app
+
+Use a fresh output directory for each candidate. Set `APP_STORE_BUILD_NUMBER` and `IOS_BUILD_NUMBER` for Apple
+and `OFF42_VERSION_CODE` for Android after checking the latest uploaded build for each product.
+`OFF42_BUILD_JOBS=1` limits SwiftPM jobs for the Mac store build and Xcode jobs for iOS archives.
+Set `CARGO_BUILD_JOBS=1` separately for Rust. `OFF42_STORE_SCRATCH` selects a separate Mac SwiftPM build directory.
+Preserve dSYMs and Gradle mappings outside the applications.
+
+Supply the actual build number used for each platform. The examples assume local builds 5 and 4.
+
+```sh
+python3 scripts/check-store-candidates.py macos build/app-store --build 5 --version 1.0 --report build/mac-candidates.json
+python3 scripts/check-store-candidates.py ios build/store-ios/archives --build 5 --version 1.0 --report build/ios-candidates.json
+python3 scripts/check-store-candidates.py android android/app/build --build 4 --version 0.1.0 --report build/android-candidates.json
+```
+
+The checker expects all seven editions. It fails on a missing product, a build mismatch or a failed platform check.
+On Mac it verifies the signed apps, Quick Look extensions, bundled resources and all files extracted from each installer.
+On iOS it checks the device archive, privacy manifest, localizations and symbol UUID. On Android it checks the
+merged release manifest, archive CRCs, native CPU types, library alignment and engine methods for all three ABIs.
+A pass covers local structure only. An ad hoc Mac signature, unsigned iOS archive or unsigned AAB can pass.
+Before uploading, verify distribution certificates and provisioning, use `ios/scripts/check-store-ipa.sh` on exported IPAs
+and `android/scripts/check-product.py --certificate` with the Play upload certificate on signed bundles.
+Keep the private review links, device identifiers, keys and local build logs out of review attachments.

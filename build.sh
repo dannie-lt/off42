@@ -11,7 +11,10 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-ALL=($(for a in PDF42 DOC42 XLS42 IMG42 PPT42 SCN42 LBL42; do [[ -d Sources/$a ]] && echo $a; done))
+# The Mac App Store variant ships the seven editors only; mail, calendar, notes and calls are direct-distribution.
+SUITE=(PDF42 DOC42 XLS42 IMG42 PPT42 SCN42 LBL42)
+[[ "${SUITE42_APP_STORE:-}" == "1" ]] || SUITE+=(EML42 CAL42 NOT42 COM42)
+ALL=($(for a in $SUITE; do [[ -d Sources/$a ]] && echo $a; done))
 
 # App icons are drawn in code (scripts/make_icon.swift) and committed; redrawn when the script changes.
 make_icon() {
@@ -43,11 +46,17 @@ QL_TYPES=(
 
 if [[ "${SUITE42_APP_STORE:-}" == "1" ]]; then
   [[ "$INSTALL" == "install" ]] && { echo "The App Store variant is not installed by build.sh" >&2; exit 1; }
-  PRODUCTS=.build/app-store/release
+  store_scratch=${OFF42_STORE_SCRATCH:-.build/app-store}
+  PRODUCTS="$store_scratch/release"
+  store_jobs=()
+  if [[ -n "${OFF42_BUILD_JOBS:-}" ]]; then
+    store_jobs=(-j "$OFF42_BUILD_JOBS" -Xswiftc "-j$OFF42_BUILD_JOBS")
+  fi
   store_sdk=$(xcrun --sdk macosx --show-sdk-version)
   store_minimum=$(/usr/libexec/PlistBuddy -c "Print :LSMinimumSystemVersion" Resources/DOC42/Info.plist)
   # SwiftPM otherwise records the deployment target as the SDK version in LC_BUILD_VERSION.
-  sh scripts/build-mac.sh -c release --scratch-path .build/app-store -Xswiftc -DAPP_STORE \
+  sh scripts/build-mac.sh -c release --scratch-path "$store_scratch" "${store_jobs[@]}" -Xswiftc -DAPP_STORE \
+    -Xswiftc -file-prefix-map -Xswiftc "$(pwd -P)/Sources=/off42/Sources" \
     -Xlinker -platform_version -Xlinker macos -Xlinker "$store_minimum" -Xlinker "$store_sdk"
 else
   PRODUCTS=${SUITE42_SWIFT_PRODUCTS_DIR:-.build/release}
@@ -68,6 +77,15 @@ if [[ "${SUITE42_APP_STORE:-}" != "1" ]]; then
   done
   lipo -create "$P11_DIR/P11Bridge42-arm64" "$P11_DIR/P11Bridge42-x86_64" -output "$P11_DIR/P11Bridge42"
 fi
+
+# Strip the linker debug map only from the packaged copy, keeping symbols outside the app.
+copy_executable() {
+  local name="$1" dest="$2/$1"
+  cp "$PRODUCTS/$name" "$dest"
+  if [[ "${SUITE42_APP_STORE:-}" == 1 ]]; then
+    xcrun strip -S "$dest"
+  fi
+}
 
 # make_appex <App.app> <host> <kind: preview|thumbnail>
 make_appex() {
@@ -90,7 +108,7 @@ make_appex() {
   local LOCALIZATIONS=$(/usr/libexec/PlistBuddy -x -c "Print :CFBundleLocalizations" "Resources/$HOST/Info.plist" | sed -n '/<array>/,/<\/array>/p')
   local X="$APP/Contents/PlugIns/$BIN.appex"
   mkdir -p "$X/Contents/MacOS" "$X/Contents/Resources"
-  cp "$PRODUCTS/$BIN" "$X/Contents/MacOS/"
+  copy_executable "$BIN" "$X/Contents/MacOS"
   cp -R "$PRODUCTS/Suite42_Shared.bundle" "$X/Contents/Resources/"
   cat > "$X/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -132,10 +150,12 @@ for APP_NAME in $APPS; do
   APP="$OUTPUT_DIR/$APP_NAME.app"
   rm -rf "$APP"
   mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-  cp "$PRODUCTS/$APP_NAME" "$APP/Contents/MacOS/"
+  copy_executable "$APP_NAME" "$APP/Contents/MacOS"
   cp "$RES/Info.plist" "$APP/Contents/"
   cp -R Resources/DesktopAbout/. "$APP/Contents/Resources/"
   cp "$RES/AppIcon.icns" "$APP/Contents/Resources/"
+  # Pages an app serves itself (COM42's guest call page).
+  for extra in "$RES"/*.html(N); do cp "$extra" "$APP/Contents/Resources/"; done
   cp -R "$PRODUCTS/Suite42_Shared.bundle" "$APP/Contents/Resources/"
   [[ -d $PRODUCTS/Suite42_$APP_NAME.bundle ]] && cp -R "$PRODUCTS/Suite42_$APP_NAME.bundle" "$APP/Contents/Resources/"
   if [[ -n "${P11_HOSTS[$APP_NAME]:-}" ]]; then
@@ -148,7 +168,11 @@ for APP_NAME in $APPS; do
     make_appex "$APP" $APP_NAME thumbnail
   fi
   # Not --deep: that would re-sign the extensions without their sandbox entitlements.
-  codesign --force -s - "$APP"
+  if [[ -f "$RES/$APP_NAME.entitlements" ]]; then
+    codesign --force -s - --entitlements "$RES/$APP_NAME.entitlements" "$APP"
+  else
+    codesign --force -s - "$APP"
+  fi
   echo "Built $APP"
 
   if [[ "$INSTALL" == "install" ]]; then

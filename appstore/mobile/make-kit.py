@@ -118,7 +118,7 @@ def build(app, options, locales, missing):
         mac_fields.update({"support-url": mac["supportURL"], "marketing-url": mac["marketingURL"],
                            "privacy-policy-url": mac["privacyPolicyURL"]})
         write_fields(folder, mac_fields)
-        shot = ROOT / "website/dist/assets/shots" / f"{MAC_SHOTS[app]}-{lang}-1600.webp"
+        shot = ROOT / "appstore/mac/fallback-shots" / f"{MAC_SHOTS[app]}-{lang}-1600.webp"
         fresh = options.mac / app / f"{lang}.png"
         if fresh.is_file():
             shot = fresh
