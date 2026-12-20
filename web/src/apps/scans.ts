@@ -1,6 +1,6 @@
 import { el } from '../dom';
 import { surfaceAssistant } from '../assistant';
-import { call, json } from '../engine';
+import { call, callTransferring, json } from '../engine';
 import { t } from '../i18n';
 import { appLogo, icon } from '../icons';
 import { bindDrawerTrigger, openDrawer } from '../shell/app';
@@ -55,7 +55,7 @@ async function readPages(file: File): Promise<ScanPage[]> {
   const blob = await new Promise<Blob>((resolve, reject) => canvas.toBlob(b => b ? resolve(b) : reject(new Error(file.name)), 'image/jpeg', 0.94));
   const jpeg = new Uint8Array(await blob.arrayBuffer());
   const page = { width: canvas.width, height: canvas.height, length: jpeg.length };
-  const pdf = await call<Uint8Array>('deckImagesPdf', page.width * 0.75, page.height * 0.75, jpeg, JSON.stringify([page]));
+  const pdf = await callTransferring<Uint8Array>('deckImagesPdf', page.width * 0.75, page.height * 0.75, jpeg, JSON.stringify([page]));
   return [{ title: file.name, pdf, index: 0, preview: URL.createObjectURL(blob) }];
 }
 

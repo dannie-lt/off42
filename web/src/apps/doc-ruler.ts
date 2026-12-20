@@ -106,13 +106,19 @@ export function docRulers(options: { canvas: HTMLElement; pageWrap: HTMLElement;
       indents.right.style.left = px(page.widthMm - page.marginRightMm - para.right * PT_MM);
     }
     // Tab marks are redrawn only between drags (the dragged mark keeps its pointer capture).
+    // The same stops keep their marks (only moved), so a pointer over a mark is not lost when the selection is re-read.
     if (!dragging) {
-      tabLayer.replaceChildren(...(para?.tabs ?? []).map((pos) => {
-        const m = tabMarker();
-        m.style.left = px(page!.marginLeftMm + pos * PT_MM);
-        m.dataset.pos = String(pos);
-        return m;
-      }));
+      const stops = para?.tabs ?? [];
+      const marks = [...tabLayer.children] as HTMLElement[];
+      const same = marks.length === stops.length && marks.every((m, i) => !m.classList.contains('new') && Number(m.dataset.pos) === stops[i]);
+      if (!same) {
+        tabLayer.replaceChildren(...stops.map((pos) => {
+          const m = tabMarker();
+          m.dataset.pos = String(pos);
+          return m;
+        }));
+      }
+      ([...tabLayer.children] as HTMLElement[]).forEach((m, i) => { m.style.left = px(page!.marginLeftMm + stops[i] * PT_MM); });
     }
     position();
   };

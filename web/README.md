@@ -1,5 +1,7 @@
 # off42 web
 
+The web editors are the reference of OFF42's cross-platform design system, which Windows, Linux and Android follow. The Mac and iPhone/iPad apps use a separate Apple design system. See [DESIGN.md](../DESIGN.md#two-design-systems--decided-2026-12-19).
+
 A build served at `/app/` over HTTPS or localhost offers seven separate Chrome installations. For example, open `/app/en/scans/`, choose **Install SCN42** in Chrome and open SCN42 from the installed apps. DOC42, XLS42, PPT42, IMG42, PDF42 and LBL42 each have their own icon and launch directly into their editor. The installed app uses the language of its installation page. After the service worker has downloaded the editor, it can reopen offline. Optional fonts are cached when used.
 
 SCN42 accepts pages from images and unencrypted PDFs. **Add files** opens the file picker. On a supported phone, **Take a photo** offers the device camera. Move or remove pages in the list, then choose **Save PDF** to download the current order. Pages stay in the tab until saved; direct access to a desktop scanner and OCR are available in the native scanner where supported.
@@ -322,6 +324,13 @@ npm run build        # type-check and bundle into dist/
 npm test             # Node smoke test + self-contained build check + text-file checks
 npx playwright install --only-shell chromium && npm run test:ui   # headless browser test
 ```
+
+`npm run test:levels` checks in levels to keep the usual run short: `npm test` first, then one browser step per area
+(shell, phone, doc, xls, ppt, pdf, image, label, scan, assistant, i18n, frame — about a minute); only if one fails,
+every step of the failed areas (a smoke failure that passes there is reported as flaky); if that still fails, the whole
+of `test/ui.mjs`. `--level smoke|area|full`, `--areas xls,doc`, `--list` and `--build` are passed after `--`. Steps
+that share the main page run after the loading step; `npm run test:ui` stays the complete check before a release, and
+`test/ui.mjs --keep-going` reports every failed step instead of stopping at the first.
 
 `npm run dev` serves the page with hot reload (without the Content Security Policy, which the dev server's
 inline scripts would break); `npm run preview` serves `dist/`. Any static file server works for `dist/`; it must

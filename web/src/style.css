@@ -116,20 +116,22 @@
 
 /* App colours: the accent, the soft pill behind "Download" and the text on it. */
 /* App accents follow the app icons (scripts/make_icon.swift, the darker end of each gradient). */
-.app-doc { --app: #1659d6; --app-soft: #cfe0fb; --app-on: #0b2f6b; }
-.app-xls { --app: #0e8a4a; --app-soft: #c4ebd3; --app-on: #0b3d20; }
-.app-ppt { --app: #e5671a; --app-soft: #fcd9c0; --app-on: #4a2200; }
-.app-pdf { --app: #d81e35; --app-soft: #f9d0d4; --app-on: #5c0c16; }
-.app-img { --app: #6a2bd9; --app-soft: #e2d4fa; --app-on: #2b0f63; }
-.app-labels { --app: #e2522c; --app-soft: #fcd8cb; --app-on: #5a1b08; }
+.app-doc { --app: #1659d6; --app-soft: #d6e3fb; --app-on: #0b2f6b; }
+.app-xls { --app: #0e8a4a; --app-soft: #cdebd9; --app-on: #073d21; }
+.app-ppt { --app: #e5671a; --app-soft: #fbddc9; --app-on: #5c2606; }
+.app-pdf { --app: #d81e35; --app-soft: #f8d3d8; --app-on: #5e0a15; }
+.app-img { --app: #6a2bd9; --app-soft: #e2d5f8; --app-on: #2c0f66; }
+.app-scan { --app: #0f7c86; --app-soft: #cbe9ec; --app-on: #053a3f; }
+.app-labels { --app: #e2522c; --app-soft: #f9d8ce; --app-on: #5a1c0b; }
 @media (prefers-color-scheme: dark) {
   .app-doc { --app: #7aa7f5; }
   .app-xls { --app: #5cc28a; }
   .app-ppt { --app: #f0a948; }
   .app-pdf { --app: #f07a6c; }
   .app-img { --app: #b48cf6; }
+  .app-scan { --app: #5cc6cf; }
   .app-labels { --app: #ff8a66; }
-  .app-doc, .app-xls, .app-ppt, .app-pdf, .app-img, .app-labels {
+  .app-doc, .app-xls, .app-ppt, .app-pdf, .app-img, .app-scan, .app-labels {
     --app-soft: color-mix(in srgb, var(--app) 30%, #1f2023);
     --app-on: color-mix(in srgb, var(--app) 25%, #ffffff);
   }
@@ -2148,3 +2150,150 @@ body:has(#spreadsheets:not([hidden]) .sheet-bar) .snackbar { bottom: 84px; }
 .show-slide-clock { color: #8ec5ff; font-variant-numeric: tabular-nums; }
 /* A tab character of a paragraph with custom tab stops: its width is set to reach the next stop (layoutTabs). */
 .doc-tab { display: inline-block; white-space: pre; }
+
+/* MARK: - Cross-platform kit: shape and navigation rules (2026-12-20; design/desktop/gen.py, WebDoc/WebEml sketches)
+   One rule set with Windows, Linux and Android. Capsules only for action buttons and search fields; radius 8 for chips,
+   toggles, badges, tool groups, menus, popovers, context bars and toasts; segmented 8 outside, 6 inside; cards and
+   dialogs 12; text fields 6; bottom sheets 20 at the top; FAB 16. Section switches are underline tabs (accent label,
+   3 px accent bar, 1 px divider under the row). Navigation lists carry no indicator pill. Selected states use the
+   app's own accent (soft container, accent icon/label), not the system blue. */
+.app-doc, .app-xls, .app-ppt, .app-pdf, .app-img, .app-scan, .app-labels {
+  --accent: var(--app); --pressed: var(--app-soft); --pressed-text: var(--app-on);
+}
+@media (prefers-color-scheme: dark) {
+  .app-doc, .app-xls, .app-ppt, .app-pdf, .app-img, .app-scan, .app-labels { --accent-text: #1d1d1f; }
+  /* Popovers and dialogs outside an app screen (settings, the drawer) use the neutral suite blue, dark-adapted. */
+  :root { --app: #7aa7f5; --app-soft: color-mix(in srgb, #7aa7f5 30%, #1f2023); --app-on: color-mix(in srgb, #7aa7f5 25%, #ffffff); }
+}
+
+/* Action buttons and search fields: capsules. Primary = the app's soft container with its on-colour; secondary = outlined. */
+.pill-button, .outline-button, .text-button, .download-pill { border-radius: 999px; }
+.pill-button { background: var(--app-soft); color: var(--app-on); padding: 0 16px 0 14px; }
+.pill-button:hover:not(:disabled) { background: color-mix(in srgb, var(--app-soft) 85%, var(--app)); }
+.outline-button { padding: 0 16px; background: transparent; border: 1px solid var(--line-strong); }
+.outline-button:hover:not(:disabled) { background: var(--hover); }
+.text-button { color: var(--app); }
+.pdf-dialog-form .pill-button.danger { color: #fff; background: #c62828; }
+.home-actions button, .home-install { border-radius: 999px; padding: 0 14px; }
+.home-actions .outline-button { background: transparent; border: 1px solid var(--line-strong); }
+.home-actions .outline-button:hover { background: var(--hover); }
+.save-as-where.outline-button { border-radius: 6px; padding: 0 10px; } /* a folder picker drawn as a field */
+.search-field, .home-search { border-radius: 999px; background: var(--field); border: 0; }
+.home-search { padding: 0 12px; }
+.home-search:focus-within { background: var(--surface); box-shadow: 0 0 0 1px var(--line-strong); }
+.find-bar input[type="search"], .pdf-search { border-radius: 999px; padding: 0 12px; }
+.command-query input { border-radius: 999px; padding: 10px 14px; }
+.play-split { border-radius: 999px; }
+.play-split .play-main { padding-inline-start: 11px; }
+.play-split .play-more { padding-inline-end: 9px; }
+
+/* Text fields: 6. */
+.file-name, .title-block .file-name, .text-dialog-row input, .text-dialog-row select, .find-bar input[type="text"], .sheet-tab-input,
+.xls-field input, .xls-field select, .fn-filters input, .fn-filters select, .fn-list, .xls-text, .xls-select, .slide-table-grid input,
+.pdf-goto, .pdf-inspector .kit-text, .pdf-inspector .kit-textarea, .sheet-row input, .sheet-row select, .assistant-dialog textarea,
+.home-language { border-radius: 6px; }
+
+/* Radius 8: chips, toggles, badges, menus, popovers, context bars, toasts. Chips select with the soft accent. */
+.menu, .menu.arrowed { border-radius: 8px; }
+dialog.attached-popover, .settings-popover, .strip-popover { border-radius: 8px; }
+.chips button, .tpl-cat, .lbl-chip, .lbl-cat, .status-chip, .lbl-problems-button, .image-provenance, .image-pending,
+.snackbar, .doc-ruler-tip { border-radius: 8px; }
+.tpl-cat { border: 1px solid var(--line-strong); background: transparent; font-weight: 500; }
+.tpl-cat:hover { background: var(--hover); }
+.tpl-cat[aria-checked="true"] { background: var(--app-soft); color: var(--app-on); border-color: transparent; }
+.chips button[aria-checked="true"] { background: var(--app-soft); color: var(--app-on); }
+
+/* Icon buttons are square-cornered tools (6), never circles; only colour swatches and avatars stay round. */
+.icon-button, .snack-close, .recent-more { border-radius: 6px; }
+.logo-button { border-radius: 8px; }
+.show-controls .tool { border-radius: 8px; }
+
+/* Cards and dialogs: 12. Bottom sheets: 20 at the top. FAB: 16. */
+.marks-dialog, .pdf-dialog, .assistant-dialog, .drop-overlay > div { border-radius: 12px; }
+.editor.phone .workspace.with-sidebar .workspace-sidebar, .editor.phone .workspace.with-inspector .workspace-inspector,
+.editor.phone .workspace.with-assistant .workspace-assistant { border-radius: 20px 20px 0 0; }
+@media (max-width: 600px) {
+  .scan-home.with-assistant .scan-assistant-slot { border-radius: 20px 20px 0 0; }
+  dialog.sheet { border-radius: 12px; }
+}
+.assistant-launcher:not(.bar-tool) { border-radius: 16px; }
+.workspace-assistant .assistant-message.user p { background: var(--app-soft); color: var(--app-on); }
+
+/* Segmented control: outer 8, the selected segment 6 in the soft accent. */
+.kit-segmented { border-radius: 8px; }
+.kit-segmented button { border-radius: 6px; }
+.kit-segmented button[aria-checked="true"] { background: var(--app-soft); color: var(--app-on); box-shadow: none; font-weight: 500; }
+.shell-status .doc-view-switch { border-radius: 8px; }
+.shell-status .doc-view-button { border-radius: 6px; }
+.shell-status .doc-view-button[aria-checked="true"] { background: var(--app-soft); color: var(--app-on); box-shadow: none; }
+
+/* The tool strip: the toolbar tint, tools in groups (4.5 % fill, 8 % hairline, radius 8), 30 px tools at radius 6;
+   an active tool shows its icon in the accent on the soft accent container. */
+.toolbar.strip { height: 44px; min-height: 44px; padding: 0 12px; gap: 8px; background: var(--toolbar); align-items: center; }
+.toolbar.strip .tool-group, .strip-popover .tool-group {
+  padding: 3px 4px; gap: 2px; border-radius: 8px; background: color-mix(in srgb, var(--text) 4.5%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 8%, transparent);
+}
+.toolbar.strip .tool-group + .tool-group, .strip-popover .tool-group + .tool-group { padding-inline-start: 4px; border-inline-start: 0; }
+.toolbar.strip .tool, .strip-popover .tool { height: 30px; min-width: 30px; border-radius: 6px; }
+.strip-popover .strip-overflow { gap: 8px; }
+.tool, .tool.bar-tool, .bar-tools .tool, .tool.bar-tool.assistant-launcher { border-radius: 6px; }
+.tool:hover, .tool.open { background: color-mix(in srgb, var(--text) 7%, transparent); }
+.tool[aria-pressed="true"], .tool[aria-checked="true"], .tool.bar-tool[aria-pressed="true"],
+.tool.bar-tool.assistant-launcher[aria-pressed="true"] { background: var(--app-soft); color: var(--app); }
+.toolbar.strip .kit-number-field { height: 26px; }
+.editor.phone .toolbar.strip { height: 54px; min-height: 54px; padding: 0 8px; background: var(--toolbar); }
+.editor.phone .toolbar.strip .tool { height: 40px; min-width: 40px; }
+.editor.phone .toolbar.strip .tool-group { padding: 2px 3px; }
+
+/* Underline tabs for section switches: the inspector's parts, panel tabs, the start window's tabs, worksheet tabs. */
+.workspace-inspector { padding-top: 0; }
+.inspector-tabs, .inspector-tabs.kit-segmented {
+  display: flex; flex-wrap: wrap; gap: 0 2px; margin: 0 0 10px; padding: 0 6px; border-radius: 0; background: none;
+  border-bottom: 1px solid var(--line);
+}
+.inspector-tabs button, .inspector-tabs.kit-segmented button {
+  flex: 0 0 auto; height: 32px; min-height: 32px; padding: 0 8px; border-radius: 0; background: none; color: var(--muted);
+  font-size: 12.5px; font-weight: 500; box-shadow: inset 0 -3px 0 transparent;
+}
+.inspector-tabs button:hover { color: var(--text); }
+.inspector-tabs button[aria-checked="true"], .inspector-tabs.kit-segmented button[aria-checked="true"] {
+  background: none; color: var(--app); font-weight: 500; box-shadow: inset 0 -3px 0 var(--app);
+}
+.inspector:not(.tabbed) { padding-top: 12px; }
+.panel-tabs { gap: 0 2px; padding: 0 12px; }
+.panel-tab { height: 40px; border-radius: 0; padding: 0 10px; color: var(--muted); font-weight: 500; box-shadow: inset 0 -3px 0 transparent; }
+.panel-tab:hover { background: none; color: var(--text); }
+.panel-tab[aria-selected="true"] { background: none; color: var(--app); font-weight: 500; box-shadow: inset 0 -3px 0 var(--app); }
+.tabs [role="tab"]:hover { background: none; }
+.home-tabs { gap: 0 2px; padding: 0; border-radius: 0; background: none; border-bottom: 1px solid var(--line); }
+.home-tabs button { height: 36px; padding: 0 12px; border-radius: 0; background: none; color: var(--muted); box-shadow: inset 0 -3px 0 transparent; }
+.home-tabs button[aria-selected="true"] { background: none; color: var(--app); box-shadow: inset 0 -3px 0 var(--app); }
+/* Worksheet tabs: labels on the sheet bar, the current sheet in the accent with a 3 px bar under it; the bar's top
+   border is the divider between the grid and the tabs. */
+.sheet-tab { height: 30px; border: 0; border-radius: 0; padding: 0 14px; color: var(--muted); font-weight: 500; background: none;
+  box-shadow: inset 0 -3px 0 transparent; }
+.sheet-tab:hover { background: none; color: var(--text); }
+.sheet-tab[aria-selected="true"], .sheet-tab[aria-selected="true"]:hover {
+  margin-top: 0; padding-top: 0; border: 0; background: none; color: var(--app); font-weight: 500; box-shadow: inset 0 -3px 0 var(--app);
+}
+
+/* Navigation lists: no indicator pill. The current item has its label in bold and the accent; list rows round at 8. */
+.drawer-apps { padding: 8px; }
+.drawer-app { width: 100%; padding: 0 16px; border-radius: 8px; }
+.drawer-link { width: calc(100% - 16px); margin-inline: 8px; padding: 0 16px; border-radius: 8px; }
+.drawer-app[aria-current="page"] { background: none; font-weight: 700; color: var(--app-current, #1659d6); }
+.drawer-app[data-app="documents"] { --app-current: #1659d6; }
+.drawer-app[data-app="spreadsheets"] { --app-current: #0e8a4a; }
+.drawer-app[data-app="presentations"] { --app-current: #e5671a; }
+.drawer-app[data-app="pdf"] { --app-current: #d81e35; }
+.drawer-app[data-app="images"] { --app-current: #6a2bd9; }
+.drawer-app[data-app="scans"] { --app-current: #0f7c86; }
+.drawer-app[data-app="lbl42"] { --app-current: #e2522c; }
+@media (prefers-color-scheme: dark) {
+  .drawer-app[aria-current="page"] { color: color-mix(in srgb, var(--app-current, #1659d6) 55%, #ffffff); }
+}
+.category-list button { border-radius: 8px; }
+.category-list button[aria-checked="true"] { background: var(--app-soft); color: var(--app-on); }
+.recent-row, .recent-open { border-radius: 8px; }
+.recent-list.thumbs .recent-row, .recent-list.thumbs .recent-open, .recent-grid .recent-row, .recent-grid .recent-open { border-radius: 12px; }

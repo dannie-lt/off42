@@ -102,10 +102,23 @@ const slidePixels = async (page, selector) => {
 };
 // --only <regex>: run only the steps whose names match (steps that build on earlier ones may then fail).
 const only = arg('--only') ? new RegExp(arg('--only')) : undefined;
+// --keep-going: a failed step is reported and the next ones still run (for test/levels.mjs; a step that shares the
+// page with the failed one may then fail too). Without it the first failure ends the run.
+const keepGoing = process.argv.includes('--keep-going');
 const step = async (name, fn) => {
   if (only && !only.test(name)) return;
-  await fn();
-  console.log(`ok   ${name}`);
+  if (!keepGoing) {
+    await fn();
+    console.log(`ok   ${name}`);
+    return;
+  }
+  try {
+    await fn();
+    console.log(`ok   ${name}`);
+  } catch (error) {
+    failed = true;
+    console.log(`FAIL ${name}\n${error?.stack ?? error}`);
+  }
 };
 
 /** Helpers bound to one page. */

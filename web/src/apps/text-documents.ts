@@ -10,7 +10,7 @@
 // - Text and source files (`viewTextFile`): the text editor only (no other view).
 // Save As… (File menu) writes every format DOC42 writes here; another format becomes the open file (shell `saveAs`).
 import { el } from '../dom';
-import { call, json } from '../engine';
+import { call, callTransferring, json } from '../engine';
 import { language, t } from '../i18n';
 import { icon } from '../icons';
 import { type Context, type Editor, fullScreenItem, isMod, toggleTool, zoomControl } from '../shell/app';
@@ -1184,7 +1184,7 @@ export async function viewMarkup(ctx: Context): Promise<Editor> {
       for (const src of paths) {
         const picked = pickedPictures.get(src);
         if (!picked) continue;
-        await call<void>('addPdfResource', src, new Uint8Array(await picked.file.arrayBuffer()));
+        await callTransferring<void>('addPdfResource', src, new Uint8Array(await picked.file.arrayBuffer()));
         added = true;
       }
       return await convertText(utf8(source), convertFrom, 'pdf', ctx.stem(), utf8(convertibleSource(source, blocks, html)));

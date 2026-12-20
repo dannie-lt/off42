@@ -133,6 +133,8 @@ export async function checkRulerIndents(page, { app, ready }) {
   const ruler = '#documents .doc-ruler.h';
   const style = (i, prop) => page.evaluate(([i, p]) => parseFloat(getComputedStyle(document.querySelectorAll('#documents .doc-page [data-para]')[i])[p]) || 0, [i, prop]);
   const drag = async (selector, dx, dy = 0, check) => {
+    // The ruler is drawn again after each change: wait for the mark of the new drawing before taking its box.
+    await page.locator(selector).waitFor({ state: 'visible' });
     const box = await page.locator(selector).boundingBox();
     const x = box.x + box.width / 2, y = box.y + box.height / 2;
     await page.mouse.move(x, y);

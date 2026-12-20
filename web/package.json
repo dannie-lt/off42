@@ -11,6 +11,7 @@
     "preview": "vite preview",
     "test": "node test/smoke.mjs && node test/offline.mjs && node test/text-files.mjs",
     "test:ui": "node test/ui.mjs",
+    "test:levels": "node test/levels.mjs",
     "package": "sh scripts/package.sh",
     "check:package": "node scripts/site-build.mjs check release"
   },
