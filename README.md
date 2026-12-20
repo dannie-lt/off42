@@ -21,6 +21,8 @@ OFF42 is an open-source office toolkit for documents, spreadsheets, presentation
 
 On Android, iPhone and iPad, use DOC42 to edit a paragraph, XLS42 to change a formula, PPT42 to update slide notes, PDF42 to extract pages, IMG42 to rotate a photo, SCN42 to turn page images into a PDF and LBL42 to make codes and label sheets. To create a signature or stamp image, open a document in PDF42. [Store materials and product IDs](appstore/mobile/README.md) · [Compare features across platforms](PARITY.md)
 
+In the Android source build, sharing files from different folders keeps both attachments even when they have the same name. The app copies one file at a time into temporary storage. When you send a converted copy from an editor, the file is prepared before the sharing sheet opens.
+
 The Windows and Linux release workflows also build a download for each individual editor. A Windows ZIP contains the editor and the runtime files it uses. On Linux, extract one editor's archive and run `./install.sh` inside it to add just that editor to your applications menu. The preview links above are the existing suite downloads.
 
 On iPhone the editor uses the full width in either orientation. On iPad the file list can stay beside the editor, and slide thumbnails move below the slide when the editor is narrow. On Android a narrow editor groups export formats under **Save as**. A wide tablet window can show the file list and the editor together. [iPhone and iPad guide](ios/README.md#screens) · [Android guide](android/README.md#screens)

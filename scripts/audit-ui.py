@@ -26,7 +26,11 @@ parser.add_argument('--app', choices=APPS)
 parser.add_argument('--case', action='append', default=[], help='Run only named behavioral cases; requires --mode tests')
 parser.add_argument('--binary', type=Path, help='Use this executable for the selected --app, including a packaged release')
 parser.add_argument('--output', type=Path, default=REPO / 'build/ui-audit', help='Directory for isolated audit apps, logs and screenshots')
+parser.add_argument('--manual-printer', action='store_true',
+                    help='Allow five minutes to open sample.zpl by hand in the focused PDF42 printer case')
 args = parser.parse_args()
+if args.manual_printer and (args.app != 'PDF42' or args.case != ['pdf-printer']):
+    parser.error('--manual-printer requires --app PDF42 --mode tests --case pdf-printer')
 if args.case and args.mode != "tests":
     parser.error("--case requires --mode tests")
 if args.binary:
@@ -131,12 +135,23 @@ def run(app, name, arguments=(), settings=None, marker=None, snapshot=False, tim
     env = {k: v for k, v in os.environ.items() if not k.startswith('K42_')}
     env.update(K42_APPEARANCE='light', K42_UI_TEST_DIR=str(shots), K42_SCAN_DIR=str(out / 'saved-scans'))
     env.update(settings or {})
+    if args.manual_printer:
+        folder = out / 'ZPL'
+        if folder.exists():
+            folder = Path(tempfile.mkdtemp(prefix='ZPL-', dir=out))
+        else:
+            folder.mkdir(mode=0o700)
+        env['K42_PRINTER_MANUAL_DIR'] = str(folder)
+        print(f'Open {folder / "sample.zpl"} in the printer import panel within five minutes.', flush=True)
+        timeout = 425
     target = shots / (name + '.png')
-    dialog_target = shots / (name + '-dialog.png') if app == 'XLS42' and env.get('K42_ACTION') else None
+    detail_target = shots / (name + '-dialog.png') if app == 'XLS42' and env.get('K42_ACTION') else None
+    if name == 'xls-format':
+        detail_target = shots / 'xls-format-inspector.png'
     if snapshot:
         target.unlink(missing_ok=True)
-        if dialog_target:
-            dialog_target.unlink(missing_ok=True)
+        if detail_target:
+            detail_target.unlink(missing_ok=True)
         env['K42_SNAPSHOT'] = str(target)
     log = out / (name + '.log')
     # LaunchServices gives PDFKit a real foreground application and key window.
@@ -160,7 +175,17 @@ def run(app, name, arguments=(), settings=None, marker=None, snapshot=False, tim
             # fixture and request Save As on quit. Ignore recovery for this process.
             command.extend(['-ApplePersistenceIgnoreState', 'YES'])
     try:
-        result = subprocess.run(command, env=env, cwd=REPO, capture_output=True, timeout=timeout)
+        selector = None
+        if name == 'pdf-printer' and not args.manual_printer:
+            selector = subprocess.Popen(['swift', str(REPO / 'scripts/select-printer-fixture.swift'),
+                                         str(binaries[app]), str(log)], cwd=REPO)
+        try:
+            result = subprocess.run(command, env=env, cwd=REPO, capture_output=True, timeout=timeout)
+        finally:
+            if selector is not None:
+                if selector.poll() is None:
+                    selector.terminate()
+                selector.wait()
         text = (result.stdout + result.stderr).decode(errors='replace')
         if foreground:
             text = log.read_text(errors='replace') + stderr_log.read_text(errors='replace') + text
@@ -170,8 +195,8 @@ def run(app, name, arguments=(), settings=None, marker=None, snapshot=False, tim
             ok = ok and marker in text
         if snapshot:
             ok = ok and target.is_file() and target.stat().st_size > 1000
-            if dialog_target:
-                ok = ok and dialog_target.is_file() and dialog_target.stat().st_size > 1000
+            if detail_target:
+                ok = ok and detail_target.is_file() and detail_target.stat().st_size > 1000
         print(f'{"PASS" if ok else "FAIL"} {name} (exit {result.returncode})', flush=True)
         run_records.append({'name': name, 'app': app, 'kind': 'behavioral' if marker else 'screenshot', 'passed': ok, 'launcher_exit_code': result.returncode})
         if not ok:
@@ -194,10 +219,10 @@ def run(app, name, arguments=(), settings=None, marker=None, snapshot=False, tim
         return False
 
 
-def fixture(app, arguments):
+def fixture(app, arguments, timeout=30):
     executable = args.binary if app == args.app and args.binary else REPO / '.build/debug' / app
     result = subprocess.run([str(executable), *map(str, arguments)],
-                            capture_output=True, timeout=30)
+                            capture_output=True, timeout=timeout)
     if result.returncode:
         raise RuntimeError(result.stderr.decode(errors='replace'))
 
@@ -244,9 +269,14 @@ def signed_fixtures():
     return {'K42_P12': str(pki / 'user.p12'), 'K42_P12_PASSWORD': 'test'}
 
 
+def format_case():
+    return ('XLS42', 'xls-format', (), {'K42_OPEN': str(out / 'sample.xlsx'), 'K42_FORMAT_AUDIT': '1',
+                                        'K42_SNAPSHOT_DELAY': '0.5'}, 'XLS format inspector: PASS', True)
+
+
 results = []
 if args.mode in ('all', 'tests'):
-    if 'PDF42' in binaries:
+    if 'PDF42' in binaries and (not args.case or 'page-marks' in args.case):
         simple_pdf(out / 'page-marks.pdf')
         shutil.rmtree(out / 'stamps', ignore_errors=True)   # seeded afresh by the page-marks run
     if 'DOC42' in binaries and not (out / 'sample.docx').exists():
@@ -254,7 +284,7 @@ if args.mode in ('all', 'tests'):
     if 'PDF42' in binaries and not (out / 'sample.pdf').exists():
         if not (out / 'sample.docx').exists(): fixture('DOC42', ['--demo', out / 'sample.docx'])
         fixture('DOC42', ['--pdf', out / 'sample.docx', out / 'sample.pdf'])
-    signing = signed_fixtures()
+    signing = signed_fixtures() if not args.case or {'doc-signature', 'xls-signature'}.intersection(args.case) else {}
     tests = [
         ('XLS42', 'xls-ui', ('--uitest',), {'K42_PASTEBOARD': '1'}, 'ALL PASSED', False),
         ('IMG42', 'img-ui', ('--uitest',), {}, 'IMG42 UI: 0 failures', False),
@@ -283,7 +313,7 @@ if args.mode in ('all', 'tests'):
         ('DOC42', 'doc-technical', (), {'K42_NEW': '1', 'K42_SCRIPT': 'audittechnical'}, 'DOC technical:', True),
         ('DOC42', 'doc-pagination', (out / 'sample.docx',), {'K42_SCRIPT': 'auditpagination'}, 'DOC pagination UI regressions:', True),
         ('PDF42', 'pdf-markup', (out / 'sample.pdf',), {'K42_AUDIT': 'markup'}, 'PDF markup UI regressions:', True),
-        ('PDF42', 'pdf-printer', (out / 'sample.pdf',), {'K42_AUDIT': 'printer'}, 'PDF printer UI regressions:', True),
+        ('PDF42', 'pdf-printer', (out / 'sample.pdf',), {'K42_AUDIT': 'printer', 'K42_SNAPSHOT_DELAY': '0.1'}, 'PDF printer UI regressions: 4/4 passed', True),
         ('PDF42', 'pdf-pages', (out / 'sample.pdf',), {'K42_AUDIT': 'pages'}, 'PDF pages UI regressions:', True),
         ('PDF42', 'pdf-scanned-copy', (out / 'sample.pdf',), {'K42_AUDIT': 'scanned-copy'}, 'PDF scanned copy UI regressions:', True),
         ('PDF42', 'pdf-core', (out / 'sample.pdf',), {'K42_AUDIT': 'core'}, 'PDF core UI regressions:', True),
@@ -305,6 +335,10 @@ if args.mode in ('all', 'tests'):
         ('PPT42', 'ppt-files', (), {'K42_NEW': '1', 'K42_DO': 'auditfiles', 'K42_KEY_FIXTURE': str(out / 'keynote-fixture.key')}, 'PPT document lifecycle regressions:', True),
         ('PPT42', 'ppt-inspector', (), {'K42_NEW': '1', 'K42_DO': 'auditinspector'}, 'PPT inspector UI regressions:', True),
     ]
+    if 'XLS42' in binaries and args.mode == 'tests':
+        if (not args.case or 'xls-format' in args.case) and not (out / 'sample.xlsx').exists():
+            fixture('XLS42', ['--feature-demo', out / 'sample.xlsx'])
+        tests.append(format_case())
     if 'PPT42' in binaries:
         runpy.run_path(str(REPO / 'scripts/keynote-fixture-audit.py'))['fixture'](out / 'keynote-fixture.key')
         package = out / 'keynote-package.key'
@@ -316,12 +350,12 @@ if args.mode in ('all', 'tests'):
         parser.error("Unknown or unselected cases: " + ", ".join(sorted(set(args.case) - available)))
     for app, name, arguments, settings, marker, snapshot in tests:
         if app in binaries and name == 'pdf-printer' and not args.case:
-            print('SKIP pdf-printer: remote file-panel automation is unverified; run explicitly with --mode tests --case pdf-printer', flush=True)
-            run_records.append({'name': name, 'app': app, 'kind': 'behavioral', 'status': 'SKIP', 'reason': 'remote file-panel automation unverified'})
+            print('SKIP pdf-printer: requires macOS Accessibility access; run explicitly with --app PDF42 --mode tests --case pdf-printer', flush=True)
+            run_records.append({'name': name, 'app': app, 'kind': 'behavioral', 'status': 'SKIP', 'reason': 'requires macOS Accessibility access'})
             continue
         if app in binaries and (not args.case or name in args.case):
             # The mark sample sheet renders ~240 signatures and stamps in a debug build.
-            timeout = 300 if name in ('mark-samples', 'signature-fidelity') else 180 if name in ('img-vision', 'scn-vision', 'scn-scanner') else 60
+            timeout = 300 if name in ('mark-samples', 'signature-fidelity') else 180 if name in ('img-vision', 'scn-vision', 'scn-scanner', 'scn-editing', 'pdf-core') else 60
             results.append(run(app, name, arguments, settings, marker, snapshot, timeout=timeout))
 
 if args.mode in ('all', 'screenshots'):
@@ -330,7 +364,16 @@ if args.mode in ('all', 'screenshots'):
     if not (out / 'sample.pdf').exists(): fixture('DOC42', ['--pdf', out / 'sample.docx', out / 'sample.pdf'])
     if not (out / 'sample.pptx').exists(): fixture('PPT42', ['--demo', out / 'sample.pptx'])
     if not (out / 'sample.xlsx').exists(): fixture('XLS42', ['--feature-demo', out / 'sample.xlsx'])
-    if not (out / 'scans/feed-1.png').exists(): fixture('SCN42', ['--make-test-inputs', out / 'scans'])
+    # A timed-out generation can leave the first feeder page but no later inputs.
+    scans = out / 'scans'
+    inputs = ('glass-1-document', 'glass-2-photos', 'glass-3-receipt', 'feed-1', 'feed-2-blank',
+              'feed-3-skewed', 'feed-4-upside-down', 'feed-5-yellowed', 'feed-6-sideways')
+    def complete_scan_inputs():
+        return all(path.is_file() and path.stat().st_size > 0 for path in (scans / (name + '.png') for name in inputs))
+    if not complete_scan_inputs():
+        fixture('SCN42', ['--make-test-inputs', scans], timeout=180)
+        if not complete_scan_inputs():
+            raise RuntimeError('SCN42 did not generate the complete scanner fixture set')
     configs = {
         'PDF42': ([out / 'sample.pdf'], {'K42_MARKUP': '1'}, '900x650'),
         'DOC42': ([], {'K42_NEW': '1', 'K42_SCRIPT': 'type Interface audit — проверка интерфейса;findbar'}, '700x420'),
@@ -380,7 +423,7 @@ if args.mode in ('all', 'screenshots'):
             results.append(run('DOC42', name, [out / 'sample.docx'],
                                {'K42_SCRIPT': script, 'K42_APPEARANCE': appearance, 'K42_SIZE': '1180x780'}, snapshot=True))
     if 'XLS42' in binaries:
-        results.append(run('XLS42', 'xls-format', [], {'K42_OPEN': str(out / 'sample.xlsx'), 'K42_ACTION': 'formatCellsAction:'}, snapshot=True))
+        results.append(run(*format_case()))
 print(f'{sum(results)}/{len(results)} UI runs passed', flush=True)
 identities = []
 for app, path in sources.items():

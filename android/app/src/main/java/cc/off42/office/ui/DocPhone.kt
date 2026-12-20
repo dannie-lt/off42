@@ -148,7 +148,7 @@ fun PhoneMenu(viewModel: Off42ViewModel, file: OpenedFile, onSaveAs: () -> Unit,
 @Composable
 fun SendSheet(viewModel: Off42ViewModel, file: OpenedFile, onDismiss: () -> Unit) {
     val kit = cc.off42.office.ui.theme.LocalKit.current
-    val share = rememberShare()
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val own = file.extension.lowercase()
     val formats = buildList {
@@ -176,7 +176,10 @@ fun SendSheet(viewModel: Off42ViewModel, file: OpenedFile, onDismiss: () -> Unit
                         else -> converted
                     }
                 }
-                share("${file.stem}.$chosen", cc.off42.mobile.mimeType(chosen), bytes)
+                // Keep the sheet alive until the copy exists and the chooser has received it.
+                // A second launch in this sheet's scope would be cancelled by onDismiss.
+                val intent = shareIntent(context, "${file.stem}.$chosen", cc.off42.mobile.mimeType(chosen), bytes)
+                context.startActivity(android.content.Intent.createChooser(intent, null))
                 onDismiss()
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
             catch (e: Exception) { viewModel.notify(e.message ?: e.toString(), true) }

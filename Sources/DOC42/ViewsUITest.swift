@@ -82,9 +82,14 @@ extension DocWindowController {
         check(menu(docxEditor, pages) == (true, true, false) && menu(docxEditor, continuous) == (true, false, false)
               && menu(docxEditor, text) == (false, false, true), "DOCX View menu: Pages checked, Continuous shown, Text hidden")
         let bar = docxEditor.statusBar
-        if let right = bar.views.superview as? NSStackView {
+        if let right = bar.accessories.superview as? NSStackView {
+            bar.layoutSubtreeIfNeeded()
             let order = right.arrangedSubviews
-            check(order.firstIndex(of: bar.views).map { order.indices.contains($0 + 1) && order[$0 + 1] === bar.zoom } == true,
+            let viewFrame = bar.views.convert(bar.views.bounds, to: bar)
+            let zoomFrame = bar.zoom.convert(bar.zoom.bounds, to: bar)
+            check(bar.accessories.arrangedSubviews.last === bar.views
+                  && order.firstIndex(of: bar.accessories).map { order.indices.contains($0 + 1) && order[$0 + 1] === bar.zoom } == true
+                  && !viewFrame.isEmpty && !zoomFrame.isEmpty && viewFrame.maxX <= zoomFrame.minX,
                   "view buttons sit immediately left of the zoom control")
         } else { check(false, "view buttons are in the status bar's right group") }
         check(bar.views.button(.pages).toolTip == "\(L("Pages")) ⌘1" && bar.views.button(.continuous).toolTip == "\(L("Continuous")) ⌘2"

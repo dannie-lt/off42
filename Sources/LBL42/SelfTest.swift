@@ -128,6 +128,41 @@ enum LabelSelfTest {
             check(bad, "damaged file refused")
         } catch { failures.append("document: \(error.localizedDescription)") }
 
+        // A series of edits in one field is one undo step. Saving ends that series.
+        do {
+            let file = LabelFile(model: try LabelCore.template("blank", lang: "en"))
+            let undo = file.undoManager!
+            func setCopies(_ count: Int) {
+                file.change("Copies", coalesce: "copies") { $0.batch.copies = count }
+                // Let AppKit close the automatic group before the next edit.
+                let limit = Date(timeIntervalSinceNow: 0.25)
+                while undo.groupingLevel > 0 && Date() < limit {
+                    RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.005))
+                }
+                check(undo.groupingLevel == 0, "edit event completed")
+            }
+            let initial = file.model
+            setCopies(2)
+            setCopies(3)
+            let edited = file.model
+            check(edited.batch.copies == 3 && file.isDocumentEdited, "coalesced edits mark the document edited")
+            undo.undo()
+            check(file.model == initial && !file.isDocumentEdited, "one undo restores the original clean label")
+            undo.redo()
+            check(file.model == edited && file.isDocumentEdited, "redo restores the entire edit")
+            setCopies(4)
+            let saved = try file.data(ofType: LabelFile.typeName)
+            file.updateChangeCount(.changeCleared)
+            let copy = LabelFile()
+            try copy.read(from: saved, ofType: LabelFile.typeName)
+            setCopies(5)
+            check(file.model.batch.copies == 5 && file.isDocumentEdited, "editing the saved field starts a new change")
+            undo.undo()
+            check(file.model == copy.model && file.model.batch.copies == 4 && !file.isDocumentEdited, "undo stops at the saved version")
+            undo.redo()
+            check(file.model.batch.copies == 5 && file.isDocumentEdited, "redo restores the post-save change")
+        } catch { failures.append("coalesced edits: \(error.localizedDescription)") }
+
         // Graphics: a design using every new style field passes the core unchanged and draws without problems.
         do {
             var model = LabelModel(label: LabelSize(width: 60, height: 60, shape: "round"))

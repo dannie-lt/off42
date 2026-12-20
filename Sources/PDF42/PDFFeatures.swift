@@ -98,6 +98,7 @@ extension EditorWindowController {
     static func ocrPage(_ page: PDFPage) -> PDFPage? {
         let box = page.bounds(for: .mediaBox)
         guard let size = PDFOutput.imageSize(page, dpi: 180, box: .mediaBox, rotated: false),
+              canRecognizeText(width: Int(size.width), height: Int(size.height)),
               let source = page.pageRef,
               let bitmap = CGContext(data: nil, width: Int(size.width), height: Int(size.height), bitsPerComponent: 8, bytesPerRow: 0,
                                      space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
@@ -117,8 +118,16 @@ extension EditorWindowController {
         return newPage
     }
 
+    // Vision requires both dimensions to exceed two pixels. A valid tiny
+    // label has no OCR layer to add. Keep the original page at its actual size.
+    private static func canRecognizeText(width: Int, height: Int) -> Bool {
+        width > 2 && height > 2
+    }
+
     /// Text lines found by Vision in a page image.
     static func recognizeText(in image: CGImage) -> [VNRecognizedTextObservation] {
+        // Redaction also calls this directly with its own bitmap.
+        guard canRecognizeText(width: image.width, height: image.height) else { return [] }
         let request = VNRecognizeTextRequest()
         request.recognitionLevel = .accurate
         request.usesLanguageCorrection = true

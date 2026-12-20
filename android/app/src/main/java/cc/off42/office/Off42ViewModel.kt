@@ -774,10 +774,15 @@ class Off42ViewModel(application: Application, private val savedState: SavedStat
         if (ok) filesVersion++ else notify(app.getString(R.string.file_unwritable), true)
     }
 
-    /** Whether the provider lets this app rename/delete [entry] (files of the app's own folder always). */
-    suspend fun fileAbilities(entry: RecentFile): Pair<Boolean, Boolean> = withContext(Dispatchers.IO) {
-        val uri = Uri.parse(entry.uri)
-        if (uri.scheme == "file") return@withContext (uri.path?.startsWith(documentsFolder.path) == true).let { it to it }
+    /** Local permissions are known before the sheet opens. Only provider flags need a query. */
+    internal fun localFileAbilities(uri: Uri): Pair<Boolean, Boolean>? {
+        if (uri.scheme != "file") return null
+        val path = uri.path?.let { File(it).normalize() }
+        val own = path != null && path != documentsFolder && path.startsWith(documentsFolder)
+        return own to own
+    }
+
+    internal suspend fun providerFileAbilities(uri: Uri): Pair<Boolean, Boolean> = withContext(Dispatchers.IO) {
         try {
             if (!android.provider.DocumentsContract.isDocumentUri(app, uri)) return@withContext false to false
             app.contentResolver.query(uri, arrayOf(android.provider.DocumentsContract.Document.COLUMN_FLAGS), null, null, null)?.use { c ->
@@ -898,13 +903,6 @@ class Off42ViewModel(application: Application, private val savedState: SavedStat
     fun deleteFolder(folder: File) = viewModelScope.launch {
         val ok = withContext(Dispatchers.IO) { folder.path.startsWith(documentsFolder.path) && folder != documentsFolder && folder.delete() }
         if (ok) filesVersion++ else notify(app.getString(R.string.folder_not_empty), true)
-    }
-
-    /** The bytes of recent files for sharing (read from their addresses). */
-    suspend fun readEntries(entries: List<RecentFile>): List<Pair<RecentFile, ByteArray>> = withContext(Dispatchers.IO) {
-        entries.mapNotNull { entry ->
-            runCatching { app.contentResolver.openInputStream(Uri.parse(entry.uri))?.use { it.readBytes() } }.getOrNull()?.let { entry to it }
-        }
     }
 
     private fun release(uri: Uri) {

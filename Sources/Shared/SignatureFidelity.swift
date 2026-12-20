@@ -85,7 +85,23 @@ public enum SignatureFidelity {
     /// Symmetric mean nearest-point distance.
     static func distance(_ a: Shape, _ b: Shape) -> Double {
         func one(_ p: [CGPoint], _ q: [CGPoint]) -> Double {
-            p.reduce(0) { sum, x in sum + Double(q.map { hypot($0.x - x.x, $0.y - x.y) }.min() ?? 0) } / Double(max(1, p.count))
+            guard !p.isEmpty, !q.isEmpty else { return 0 }
+            var sum = 0.0
+            for x in p {
+                var best = CGFloat.infinity
+                for y in q {
+                    // Either coordinate alone bounds the distance. Keep the same
+                    // Euclidean metric without allocating a distance array per point.
+                    let dx = y.x - x.x
+                    if abs(dx) >= best { continue }
+                    let dy = y.y - x.y
+                    if abs(dy) >= best { continue }
+                    best = min(best, hypot(dx, dy))
+                    if best == 0 { break }
+                }
+                sum += Double(best)
+            }
+            return sum / Double(p.count)
         }
         return (one(a.points, b.points) + one(b.points, a.points)) / 2
     }

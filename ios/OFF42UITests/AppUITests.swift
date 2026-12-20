@@ -2,6 +2,22 @@ import PDFKit
 import UIKit
 import XCTest
 
+extension XCUIElement {
+    /// XCTest normally waits a second before its first existence probe. For stable
+    /// content we can return immediately. Menus may advertise an item before it
+    /// has an activation point, so let XCTest synchronize those as usual.
+    func waitForContent(_ identifier: String, timeout: TimeInterval) -> Bool {
+        switch identifier {
+        case "save-as", "ppt-reorder", "view-pages", "pdf-pages", "doc-save",
+             "inspector-toggle", "view-text", "view-continuous", "share-file":
+            break
+        default:
+            if exists && !frame.isEmpty { return true }
+        }
+        return waitForExistence(timeout: timeout)
+    }
+}
+
 /// End-to-end tests on an iPhone and an iPad simulator (CI only): every fixture format opens in its viewer, files are
 /// converted through the real Save as flow and the written bytes are checked with the engine, the generators draw
 /// and save, and the open file survives rotation, dark mode and Arabic (right to left). App Store screenshots are
@@ -41,8 +57,9 @@ final class AppUITests: XCTestCase {
     }
 
     private func launch(open files: [String] = [], additionalFiles: [URL] = [], start: String? = nil, language: String = "en", locale: String = "en_US",
-                        exportStub: Bool = true) {
+                        exportStub: Bool = true, disableAnimations: Bool = false) {
         app = XCUIApplication()
+        if disableAnimations { app.launchEnvironment["OFF42_UITEST_NO_ANIMATIONS"] = "1" }
         if exportStub { app.launchEnvironment["OFF42_UITEST_EXPORT_DIR"] = exports.path }
         // New writes its file here instead of the app's Documents, so each run starts from an empty folder.
         app.launchEnvironment["OFF42_UITEST_CREATE_DIR"] = created.path
@@ -63,7 +80,7 @@ final class AppUITests: XCTestCase {
     @discardableResult
     private func wait(_ identifier: String, timeout: TimeInterval = 30, file: StaticString = #filePath, line: UInt = #line) -> XCUIElement {
         let found = element(identifier)
-        XCTAssertTrue(found.waitForExistence(timeout: timeout), "\(identifier) did not appear", file: file, line: line)
+        XCTAssertTrue(found.waitForContent(identifier, timeout: timeout), "\(identifier) did not appear", file: file, line: line)
         return found
     }
 
@@ -86,7 +103,8 @@ final class AppUITests: XCTestCase {
     }
 
     private func waitForTitle(_ name: String, file: StaticString = #filePath, line: UInt = #line) {
-        XCTAssertTrue(titleElement(name).waitForExistence(timeout: 30), "\(name) is not the open file", file: file, line: line)
+        let title = titleElement(name)
+        XCTAssertTrue(title.exists || title.waitForExistence(timeout: 30), "\(name) is not the open file", file: file, line: line)
     }
 
     /// Back one level: from the editor to the document browser (the file is saved in place and closed), then on
@@ -152,7 +170,7 @@ final class AppUITests: XCTestCase {
             back()
             _ = row.waitForExistence(timeout: 3)
         }
-        XCTAssertTrue(row.waitForExistence(timeout: 10), "\(identifier) not in the list")
+        XCTAssertTrue(row.exists || row.waitForExistence(timeout: 10), "\(identifier) not in the list")
         row.tap()
     }
 
@@ -182,9 +200,13 @@ final class AppUITests: XCTestCase {
     private func select(file name: String) {
         if titleElement(name).exists { return }
         let row = element("recent-\(name)")
+        let destination = element("section-\(section(of: name))")
         for _ in 0..<2 {
             if row.exists && row.isHittable { break }
             back()
+            // Once the sidebar is usable, switch sections without waiting for an
+            // unrelated file to appear in the current section.
+            if destination.exists && destination.isHittable { break }
             _ = row.waitForExistence(timeout: 3)
         }
         if !(row.exists && row.isHittable) { showSection(section(of: name)) }
@@ -192,7 +214,7 @@ final class AppUITests: XCTestCase {
         for _ in 0..<8 where !(row.exists && row.isHittable) {
             app.swipeUp(velocity: .slow)
         }
-        XCTAssertTrue(row.waitForExistence(timeout: 10), "recent-\(name) not in the browser")
+        XCTAssertTrue(row.exists || row.waitForExistence(timeout: 10), "recent-\(name) not in the browser")
         row.tap()
         waitForTitle(name)
     }
@@ -289,23 +311,20 @@ final class AppUITests: XCTestCase {
     }
 
     /// A menu item, by identifier when SwiftUI passes it to the menu, else by its label.
-    private func menuItem(_ identifier: String, label: String) -> XCUIElement {
+    private func menuItem(_ identifier: String, label: String, idTimeout: TimeInterval = 3,
+                          labelTimeout: TimeInterval = 5) -> XCUIElement {
         let byID = app.buttons[identifier]
-        if byID.waitForExistence(timeout: 3) { return byID }
+        if byID.waitForExistence(timeout: idTimeout) { return byID }
         let byLabel = app.buttons[label]
-        XCTAssertTrue(byLabel.waitForExistence(timeout: 5), "menu item \(label) missing")
+        XCTAssertTrue(byLabel.waitForExistence(timeout: labelTimeout), "menu item \(label) missing")
         return byLabel
     }
 
     /// Share > Save As: documents open a format list with Save; the other editors list their formats in a submenu.
     private func saveAs(_ format: String) {
         wait("save-menu").tap()
-        let saveAs = app.buttons["save-as"].waitForExistence(timeout: 3) ? app.buttons["save-as"] : app.buttons["Save As…"]
-        XCTAssertTrue(saveAs.waitForExistence(timeout: 3), "Save As… missing from the Share menu")
-        saveAs.tap()
-        let row = app.buttons["save-\(format)"].waitForExistence(timeout: 5) ? app.buttons["save-\(format)"] : app.buttons[format.uppercased()]
-        XCTAssertTrue(row.waitForExistence(timeout: 10), "save-\(format) not offered")
-        row.tap()
+        menuItem("save-as", label: "Save As…").tap()
+        menuItem("save-\(format)", label: format.uppercased(), idTimeout: 5, labelTimeout: 10).tap()
         let confirm = app.buttons["save-confirm"]
         if confirm.waitForExistence(timeout: 2) { confirm.tap() }
     }
@@ -314,7 +333,7 @@ final class AppUITests: XCTestCase {
     private func written(_ name: String, file: StaticString = #filePath, line: UInt = #line) -> Data {
         let url = exports.appendingPathComponent(name)
         waitUntil(30, "\(name) was not written", { FileManager.default.fileExists(atPath: url.path) }, file: file, line: line)
-        RunLoop.current.run(until: Date().addingTimeInterval(0.3))
+        // AppModel.output publishes the test export atomically.
         return (try? Data(contentsOf: url)) ?? Data()
     }
 
@@ -325,11 +344,12 @@ final class AppUITests: XCTestCase {
                 .first { $0.lastPathComponent.hasPrefix(prefix) && $0.pathExtension == ext }
             return found != nil
         }
-        RunLoop.current.run(until: Date().addingTimeInterval(0.3))
-        return (found?.lastPathComponent ?? "", (try? Data(contentsOf: found!)) ?? Data())
+        guard let found else { return ("", Data()) }
+        return (found.lastPathComponent, (try? Data(contentsOf: found)) ?? Data())
     }
 
     private func screenshot(_ name: String) {
+        guard ProcessInfo.processInfo.environment["OFF42_UITEST_SKIP_GALLERY"] != "1" else { return }
         RunLoop.current.run(until: Date().addingTimeInterval(1))
         let image = upright(XCUIScreen.main.screenshot())
         let attachment = XCTAttachment(image: image)
@@ -575,7 +595,7 @@ final class AppUITests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: folder) }
         let url = folder.appendingPathComponent("tool.py")
         try Data("def f():\r\n    return 1\r\n".utf8).write(to: url)
-        launch(additionalFiles: [url])
+        launch(additionalFiles: [url], disableAnimations: true)
         let editor = app.textViews["code-editor"]
         XCTAssertTrue(editor.waitForExistence(timeout: 20))
         let facts = wait("code-facts").label
@@ -1078,7 +1098,7 @@ final class AppUITests: XCTestCase {
     }
 
     func testSaveAsConvertsThroughTheSaveFlow() {
-        launch(open: ["sample.md", "sample.docx", "sample.csv", "sample.pptx", "sample.xls"])
+        launch(open: ["sample.md", "sample.docx", "sample.csv", "sample.pptx", "sample.xls"], disableAnimations: true)
 
         // A Word file keeps package parts that ODT cannot carry: the app asks first. Save As converts: the screen
         // then shows the saved ODT file.
@@ -1301,7 +1321,7 @@ final class AppUITests: XCTestCase {
     }
 
     func testOpenFileSurvivesRotation() {
-        launch(open: ["sample.xlsx"])
+        launch(open: ["sample.xlsx"], disableAnimations: true)
         wait("cell-0-0")
         let turned: UIDeviceOrientation = isPad ? .portrait : .landscapeLeft
         XCUIDevice.shared.orientation = turned

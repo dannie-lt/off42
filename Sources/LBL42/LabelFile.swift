@@ -39,7 +39,9 @@ final class LabelFile: NSDocument {
     }
 
     override func data(ofType typeName: String) throws -> Data {
-        try LabelModel.encoder.encode(model)
+        // A subsequent edit must undo to this version even if it arrives within the typing interval.
+        breakCoalescing()
+        return try LabelModel.encoder.encode(model)
     }
 
     override func read(from data: Data, ofType typeName: String) throws {
@@ -63,7 +65,8 @@ final class LabelFile: NSDocument {
         if let coalesce, let last = coalescing, last.key == coalesce, Date().timeIntervalSince(last.time) < 1.5 {
             model = next
             coalescing = (coalesce, Date())
-            updateChangeCount(.changeDone)
+            // NSDocument counts the registered undo group once. An extra change here
+            // would keep the document dirty even after Undo restores the saved model.
             onChange?()
             return
         }

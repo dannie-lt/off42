@@ -35,6 +35,13 @@ enum UITestHooks {
     }
 
     static func apply(to model: AppModel, environment: [String: String] = ProcessInfo.processInfo.environment) async {
+        #if DEBUG && targetEnvironment(simulator)
+        // Opt in only for flows that have hit XCTest's minute-long animation waits.
+        // These tests still drive the controls and check orientation and saved files.
+        if environment["OFF42_UITEST_NO_ANIMATIONS"] == "1" {
+            UIView.setAnimationsEnabled(false)
+        }
+        #endif
         if let paths = environment["OFF42_UITEST_DOCUMENTS"] {
             for path in paths.split(separator: "\n") where !path.isEmpty {
                 let source = URL(fileURLWithPath: String(path))
@@ -55,7 +62,17 @@ enum UITestHooks {
         #endif
         if let paths = environment["OFF42_UITEST_OPEN"] {
             for path in paths.split(separator: "\n") where !path.isEmpty {
-                await model.open(url: testCopy(of: URL(fileURLWithPath: String(path))))
+                let url = URL(fileURLWithPath: String(path))
+                #if DEBUG && targetEnvironment(simulator)
+                // A test can generate a disposable input directly in its per-test creation folder
+                // to validate autosaved edits. Keep copying all bundled and external fixtures.
+                if let folder = model.testCreateDirectory,
+                   url.resolvingSymlinksInPath().deletingLastPathComponent().path == folder.resolvingSymlinksInPath().path {
+                    await model.open(url: url)
+                    continue
+                }
+                #endif
+                await model.open(url: testCopy(of: url))
             }
         }
     }

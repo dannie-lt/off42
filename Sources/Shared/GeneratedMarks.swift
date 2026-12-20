@@ -178,12 +178,16 @@ public enum MarkSamples {
         func failure(_ stage: String) -> NSError {
             NSError(domain: "MarkSamples", code: 1, userInfo: [NSLocalizedDescriptionKey: "Mark sample failed: \(stage)"])
         }
-        func save(_ image: CGImage?, _ name: String) throws {
-            guard let image else { throw failure("render \(name)") }
-            guard let data = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else {
-                throw failure("PNG encoding \(name)")
+        // This CLI batch runs without AppKit's event loop. Release temporary
+        // render and PNG objects after each sample instead of at process exit.
+        func save(_ render: @autoclosure () -> CGImage?, _ name: String) throws {
+            try autoreleasepool {
+                guard let image = render() else { throw failure("render \(name)") }
+                guard let data = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else {
+                    throw failure("PNG encoding \(name)")
+                }
+                try data.write(to: folder.appendingPathComponent(name + ".png"))
             }
-            try data.write(to: folder.appendingPathComponent(name + ".png"))
         }
         // Each name in every form (one style per form) and four copies of each style.
         let names = ["Sergey Zorin", "Иван Петров", "Ayşe Yılmaz", "John A. Smith"]

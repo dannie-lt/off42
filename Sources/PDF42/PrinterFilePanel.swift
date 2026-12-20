@@ -10,6 +10,18 @@ enum PrinterFilePanel {
         guard data.count <= 10_000_000 else { throw PrinterJobError.limit }
         return data
     }
+    @MainActor static func openDocument(at url: URL, format name: String, stock: String) throws -> PDFDoc {
+        let (format, profile) = try PDFPrinterFiles.settings(name, stock)
+        let data = try PDFPrinterFiles.toPDF(load(url), format: format, profile: profile)
+        guard let pdf = PDFDocument(data: data) else { throw PrinterJobError.invalid }
+        let doc = PDFDoc(pdf: pdf)
+        NSDocumentController.shared.addDocument(doc)
+        doc.makeWindowControllers()
+        doc.showWindows()
+        doc.updateChangeCount(.changeDone)
+        return doc
+    }
+
     static func choose() -> (String, String)? {
         let format = NSPopUpButton(frame: .zero, pullsDown: false)
         format.addItems(withTitles: ["ZPL — 8 dots/mm", "TSPL — 8 dots/mm", "EZPL — 8 dots/mm", "SBPL — 8 dots/mm", "Brother QL-800 — 300 dpi"])
@@ -25,16 +37,19 @@ enum PrinterFilePanel {
     }
 }
 extension AppDelegate {
-    @objc func importPrinterFileAction(_ sender: Any?) {
+    @MainActor @objc func importPrinterFileAction(_ sender: Any?) {
         guard let (name, stock) = PrinterFilePanel.choose() else { return }
         let panel = NSOpenPanel(); panel.allowsMultipleSelection = false
         panel.message = L("Choose a printer file to import as a new PDF")
-        guard panel.runModal() == .OK, let url = panel.url else { return }
+        let audit = sender as? PrinterFixtureSelection
+        if let audit { audit.configure(panel) }
+        let result = panel.runModal()
+        if audit != nil { print("PDF42 Open: response", result.rawValue, "files", panel.urls.count) }
+        guard result == .OK, let url = panel.url else { return }
+        if let audit, !audit.accept(url) { return }
         do {
-            let (format, profile) = try PDFPrinterFiles.settings(name, stock)
-            let data = try PDFPrinterFiles.toPDF(PrinterFilePanel.load(url), format: format, profile: profile)
-            guard let pdf = PDFDocument(data: data) else { throw PrinterJobError.invalid }
-            let doc = PDFDoc(pdf: pdf); NSDocumentController.shared.addDocument(doc); doc.makeWindowControllers(); doc.showWindows(); doc.updateChangeCount(.changeDone)
+            let doc = try PrinterFilePanel.openDocument(at: url, format: name, stock: stock)
+            audit?.importedDocument = doc
         } catch { NSApp.presentError(error) }
     }
 }
@@ -43,8 +58,15 @@ extension EditorWindowController {
         guard let (name, stock) = PrinterFilePanel.choose(), let window else { return }
         let panel = NSSavePanel(); panel.nameFieldStringValue = "label." + (name == "brother" ? "bin" : name)
         panel.message = L("Export flattened printer file at the selected printer resolution")
+        let audit = sender as? PrinterFixtureSelection
+        if let audit {
+            panel.directoryURL = audit.exportURL.deletingLastPathComponent()
+            panel.nameFieldStringValue = audit.exportURL.lastPathComponent
+        }
         panel.beginSheetModal(for: window) { [self] response in
+            if let audit { audit.exportCompleted = true }
             guard response == .OK, let url = panel.url else { return }
+            if let audit, !audit.acceptExport(url) { return }
             do {
                 if let source = pdfDoc?.fileURL, source.standardizedFileURL == url.standardizedFileURL { throw PrinterJobError.invalid }
                 prepareForSave(); let snapshot = try exportSnapshot()

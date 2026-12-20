@@ -226,14 +226,18 @@ class AppTest {
     }
 
     private fun awaitWritten(file: File): ByteArray {
-        // Written when the app has cleared its pending output and the file has stopped growing.
+        // writePending clears pendingOutput after closing the output stream. Require two
+        // matching nonempty sizes after that signal. Compose yields between probes.
         var last = -1L
         compose.waitUntil(30_000) {
+            if (activity.viewModel.state.value.pendingOutput != null) {
+                last = -1L
+                return@waitUntil false
+            }
             val now = file.length()
-            val done = now > 0 && now == last && activity.viewModel.state.value.pendingOutput == null
+            val stable = now > 0 && now == last
             last = now
-            if (!done) Thread.sleep(200)
-            done
+            stable
         }
         return file.readBytes()
     }
@@ -473,6 +477,29 @@ class AppTest {
         val saved = awaitWritten(dest)
         assertEquals("7", cc.off42.mobile.officeRead(saved, "csv", 0u, "B2").text)
         assertEquals("19", cc.off42.mobile.officeRead(saved, "csv", 0u, "B3").text)
+    }
+
+    @Test
+    fun multipleAttachmentsKeepBothFilesWithTheSameDisplayName() = runBlocking {
+        val contents = listOf("first", "second")
+        val entries = contents.map { text ->
+            val incoming = cc.off42.office.ui.shareIntent(target, "notes.txt", "text/plain", text.toByteArray())
+            val source = androidx.core.content.IntentCompat.getParcelableExtra(incoming, Intent.EXTRA_STREAM, Uri::class.java)!!
+            RecentFile(source.toString(), "notes.txt", "TEXT", Location(Place.APP), 0L)
+        }
+        val batch = File(File(target.cacheDir, "shared"), java.util.UUID.randomUUID().toString())
+        try {
+            val (intent, count) = cc.off42.office.ui.shareFiles(target, entries, batch)
+            assertEquals(2, count)
+            val sent = requireNotNull(intent)
+            assertEquals(Intent.ACTION_SEND_MULTIPLE, sent.action)
+            assertTrue((sent.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION) != 0)
+            val uris = androidx.core.content.IntentCompat.getParcelableArrayListExtra(sent, Intent.EXTRA_STREAM, Uri::class.java)!!
+            assertEquals(2, uris.distinct().size)
+            assertEquals(contents, uris.map { uri ->
+                target.contentResolver.openInputStream(uri)!!.bufferedReader().use { it.readText() }
+            })
+        } finally { batch.deleteRecursively() }
     }
 
     @Test
@@ -2269,22 +2296,21 @@ class AppTest {
         waitFor("send-sheet")
         node("send-pdf").performClick()
         compose.onNode(hasTestTag("send-name") and hasText("sample.pdf")).assertExists()
-        var sent: ByteArray? = null
-        var type: String? = null
+        val sent = java.util.concurrent.atomic.AtomicReference<Pair<String?, ByteArray>>()
         // Intents are recorded for every test (setUp); the chooser is answered here.
         run {
             intending(hasAction(Intent.ACTION_CHOOSER)).respondWithFunction { chooser ->
                 val inner = androidx.core.content.IntentCompat.getParcelableExtra(chooser, Intent.EXTRA_INTENT, Intent::class.java)!!
                 val uri = androidx.core.content.IntentCompat.getParcelableExtra(inner, Intent.EXTRA_STREAM, Uri::class.java)!!
-                type = inner.type
-                sent = target.contentResolver.openInputStream(uri)!!.use { it.readBytes() }
+                sent.set(inner.type to target.contentResolver.openInputStream(uri)!!.use { it.readBytes() })
                 Instrumentation.ActivityResult(Activity.RESULT_OK, null)
             }
             node("send-confirm").performClick()
-            compose.waitUntil(30_000) { sent != null }
+            compose.waitUntil(30_000) { sent.get() != null }
         }
+        val (type, bytes) = requireNotNull(sent.get())
         assertEquals("application/pdf", type)
-        assertTrue(cc.off42.mobile.pdfInfo(sent!!).pages >= 1u)
+        assertTrue(cc.off42.mobile.pdfInfo(bytes).pages >= 1u)
         compose.waitUntil(10_000) { !exists("send-sheet") }
     }
 

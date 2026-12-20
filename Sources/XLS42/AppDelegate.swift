@@ -68,6 +68,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if let xy = env["K42_SCROLL"]?.split(separator: ",").compactMap({ Double($0) }), xy.count == 2 {
                 editor.debugScroll(to: NSPoint(x: xy[0], y: xy[1]))
             }
+            if env["K42_FORMAT_AUDIT"] == "1", let path = env["K42_SNAPSHOT"] {
+                do { try UITest.auditFormatInspector(editor, snapshot: URL(fileURLWithPath: path)) }
+                catch { print("FAIL XLS format inspector:", error.localizedDescription); exit(1) }
+                return
+            }
             // K42_ACTION=insertFunctionAction: sends a command (non-modal dialogs: wizard, find panel).
             if let action = env["K42_ACTION"], let path = env["K42_SNAPSHOT"] {
                 // The dialog itself goes to <snapshot>-dialog.png; a sheet is closed and a modal alert
