@@ -10,6 +10,8 @@ public final class ToolStrip: NSTitlebarAccessoryViewController {
         case tool(Command)
         /// Any control: StripButton with a drop-down, ColorButton, SizeStepper, pop-up…
         case view(NSView)
+        /// Exclusive tool with its own short name under the icon in the dock.
+        case labeledTool(Command, String)
     }
 
     public enum Element {
@@ -23,8 +25,13 @@ public final class ToolStrip: NSTitlebarAccessoryViewController {
     private let stack = NSStackView()
     private var toolButtons: [StripButton] = []
     private var groups: [StripGroup] = []
+    /// Dock separators, keyed by the index of the group they precede.
+    private var separators: [Int: NSView] = [:]
     /// Shown when the window is too narrow: the groups that did not fit, as a menu.
     private let overflow = StripButton(symbol: "chevron.right.2", toolTip: L("More"))
+    /// Apple system: the strip's controls live in a dock floating at the bottom of the editor.
+    public private(set) var dock: FloatingDock?
+    private let floating = Stage42.floatingDock
 
     public init(_ elements: [Element]) {
         super.init(nibName: nil, bundle: nil)
@@ -41,8 +48,22 @@ public final class ToolStrip: NSTitlebarAccessoryViewController {
             case .view(let view): groups.append(group([.view(view)]))
             }
         }
+        if floating {
+            stack.spacing = 2
+            for b in toolButtons + groups.flatMap(\.items).compactMap({ $0 as? StripButton }) where b.dockLabel == nil {
+                b.dockLabel = Self.dockName(b.toolTip)
+            }
+            groups.forEach { $0.plain = true }
+            overflow.dockLabel = L("More")
+        }
         // Groups further right give way first when the window is narrow.
         for (i, g) in groups.enumerated() {
+            if floating, i > 0 {
+                let line = DockSeparator()
+                separators[i] = line
+                stack.addArrangedSubview(line)
+                stack.setVisibilityPriority(NSStackView.VisibilityPriority(rawValue: Float(900 - i)), for: line)
+            }
             stack.addArrangedSubview(g)
             stack.setVisibilityPriority(i == 0 ? .mustHold : NSStackView.VisibilityPriority(rawValue: Float(900 - i)), for: g)
         }
@@ -51,9 +72,27 @@ public final class ToolStrip: NSTitlebarAccessoryViewController {
         stack.addArrangedSubview(more)
         stack.setVisibilityPriority(.mustHold, for: more)
 
-        let container = StripContainer(frame: NSRect(x: 0, y: 0, width: 800, height: Theme42.stripHeight))
+        let container = StripContainer(frame: NSRect(x: 0, y: 0, width: 800, height: floating ? 0 : Theme42.stripHeight))
         container.onLayout = { [weak self] in self?.updateOverflow() }
         stack.translatesAutoresizingMaskIntoConstraints = false
+        if floating {
+            // The titlebar accessory keeps no height; the controls float over the editor.
+            fullScreenMinHeight = 0
+            let holder = StripContainer(frame: .zero)
+            holder.onLayout = { [weak self] in self?.updateOverflow() }
+            holder.addSubview(stack)
+            NSLayoutConstraint.activate([
+                stack.leadingAnchor.constraint(equalTo: holder.leadingAnchor),
+                stack.trailingAnchor.constraint(equalTo: holder.trailingAnchor),
+                stack.topAnchor.constraint(equalTo: holder.topAnchor),
+                stack.bottomAnchor.constraint(equalTo: holder.bottomAnchor),
+            ])
+            dock = FloatingDock(content: holder)
+            container.onWindow = { [weak self] window in self?.placeDock(in: window) }
+            container.heightAnchor.constraint(equalToConstant: 0).isActive = true
+            view = container
+            return
+        }
         container.addSubview(stack)
         let center = stack.centerXAnchor.constraint(equalTo: container.centerXAnchor)
         center.priority = .defaultLow
@@ -72,6 +111,31 @@ public final class ToolStrip: NSTitlebarAccessoryViewController {
     public var isShown: Bool {
         get { !isHidden }
         set { isHidden = !newValue }
+    }
+
+    public override var isHidden: Bool {
+        didSet { dock?.isHidden = isHidden }
+    }
+
+    private func placeDock(in window: NSWindow?) {
+        guard let dock, let window else { return }
+        // Wait for the window's content to be laid out so the editor pane can be found.
+        DispatchQueue.main.async {
+            guard let host = Stage42.stageHost(in: window), dock.superview !== host else { return }
+            dock.install(in: host)
+            dock.isHidden = self.isHidden
+            // The titlebar keeps no empty band for the strip.
+            if let index = window.titlebarAccessoryViewControllers.firstIndex(where: { $0 === self }) {
+                window.removeTitlebarAccessoryViewController(at: index)
+            }
+        }
+    }
+
+    /// The name under a dock icon: the tooltip without its shortcut or trailing explanation.
+    static func dockName(_ toolTip: String?) -> String {
+        var name = toolTip ?? ""
+        for sep in [" (", " — ", "\n", ": "] { if let r = name.range(of: sep) { name = String(name[..<r.lowerBound]) } }
+        return name.replacingOccurrences(of: "…", with: "")
     }
 
     /// Highlights the tool with `tag`, clearing the others.
@@ -93,6 +157,16 @@ public final class ToolStrip: NSTitlebarAccessoryViewController {
             let hide = !indices.contains(i)
             if hide { contextHidden.insert(i) } else { contextHidden.remove(i) }
             if g.isHidden != hide { g.isHidden = hide }
+        }
+        // A separator shows only between two shown groups.
+        var seenShown = false
+        for (i, g) in groups.enumerated() {
+            let shown = !g.isHidden
+            if let line = separators[i] {
+                let hide = !(shown && seenShown)
+                if line.isHidden != hide { line.isHidden = hide }
+            }
+            if shown { seenShown = true }
         }
         updateOverflow()
     }
@@ -143,6 +217,11 @@ public final class ToolStrip: NSTitlebarAccessoryViewController {
                 toolButtons.append(b)
                 return b
             case .view(let v): return v
+            case .labeledTool(let c, let label):
+                let b = StripButton(command: c, toggle: true)
+                b.dockLabel = label
+                toolButtons.append(b)
+                return b
             }
         }
         return StripGroup(views)
@@ -152,6 +231,11 @@ public final class ToolStrip: NSTitlebarAccessoryViewController {
 /// Reports layout passes so the strip can refresh its overflow menu.
 final class StripContainer: NSView {
     var onLayout: (() -> Void)?
+    var onWindow: ((NSWindow?) -> Void)?
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        onWindow?(window)
+    }
     override func layout() {
         super.layout()
         DispatchQueue.main.async { [weak self] in self?.onLayout?() }
@@ -161,6 +245,8 @@ final class StripContainer: NSView {
 /// Rounded capsule holding related controls.
 final class StripGroup: NSView {
     let items: [NSView]
+    /// In the dock groups have no fill of their own; thin separators divide them.
+    var plain = false { didSet { needsDisplay = true } }
 
     init(_ views: [NSView]) {
         items = views
@@ -181,6 +267,7 @@ final class StripGroup: NSView {
     required init?(coder: NSCoder) { fatalError("not supported") }
 
     override func draw(_ dirtyRect: NSRect) {
+        guard !plain else { return }
         let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 8, yRadius: 8)
         NSColor.labelColor.withAlphaComponent(0.045).setFill()
         path.fill()
@@ -189,5 +276,14 @@ final class StripGroup: NSView {
         NSColor.labelColor.withAlphaComponent(0.08).setStroke()
         path.lineWidth = 0.5
         path.stroke()
+    }
+}
+
+/// A thin vertical line between dock groups.
+final class DockSeparator: NSView {
+    override var intrinsicContentSize: NSSize { NSSize(width: 9, height: 30) }
+    override func draw(_ dirtyRect: NSRect) {
+        NSColor.labelColor.withAlphaComponent(0.16).setFill()  // visible on light and dark dock materials
+        NSRect(x: 4, y: (bounds.height - 28) / 2, width: 1, height: 28).fill()
     }
 }

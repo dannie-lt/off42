@@ -13,7 +13,8 @@ import re
 import sys
 
 ROOT = Path(__file__).resolve().parent.parent / "Sources"
-APPS = ("Shared", "PDF42", "DOC42", "XLS42", "IMG42", "PPT42", "SCN42", "LBL42")
+APPS = ("Shared", "PDF42", "DOC42", "XLS42", "IMG42", "PPT42", "SCN42", "LBL42",
+        "SharedContacts", "EML42", "CAL42", "NOT42", "COM42")
 LANGUAGES = ("en", "zh-Hans", "zh-Hant", "es", "ar", "fr", "pt", "id", "ru", "de",
              "ja", "vi", "tr", "fil", "ko", "th", "it", "pl", "ms", "hu")
 CATALOG_LANGUAGES = tuple(language for language in LANGUAGES if language not in ("en", "ru", "tr"))
@@ -26,7 +27,8 @@ FORMAT = re.compile(r'%(?:(?P<position>[1-9]\d*)\$)?(?P<flags>[-+#0\']*)'
                     r'(?P<width>\d+|\*(?:[1-9]\d*\$)?)?'
                     r'(?P<precision>\.(?:\d+|\*(?:[1-9]\d*\$)?))?'
                     r'(?P<length>hh|ll|h|l|q|L|z|t|j)?(?P<type>[@diuoxXfFeEgGaAcCsSpn])')
-ALLOWED = {"name@example.com", "PDF42", "DOC42", "XLS42", "IMG42", "PPT42", "SCN42", "LBL42", "PDF", "HTML", "CSV",
+ALLOWED = {"name@example.com", "PDF42", "DOC42", "XLS42", "IMG42", "PPT42", "SCN42", "LBL42",
+           "EML42", "CAL42", "NOT42", "COM42", "OFF42", "PDF", "HTML", "CSV",
            "Oswald", "PDF (.pdf)", "PDF/A-2b (.pdf)", "Word (.docx)", "Rich Text (.rtf)", "HTML (.html)",
            "Excel (.xlsx)", "OpenDocument (.ods)", "Excel 2003 XML (.xml)", "CSV (.csv)", "TSV (.tsv)",
            "PowerPoint (.pptx)", "OpenDocument (.odp)"}

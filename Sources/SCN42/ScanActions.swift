@@ -269,7 +269,7 @@ extension ScanWindowController {
         let token = overviewGeneration
         busyText = L("Looking for photos…")
         updateStatus()
-        DispatchQueue.global(qos: .userInitiated).async {
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let quads = Processor.detectPhotos(overview).quads
             let found = quads.map { CLI.area(for: $0, in: overview) }
             let normalised = quads.map { $0.scaled(1 / CGFloat(overview.width), 1 / CGFloat(overview.height)) }
@@ -543,7 +543,7 @@ extension ScanWindowController {
         let token = UUID(); pageWorkGeneration = token
         busyText = L("Cleaning up…")
         updateStatus()
-        processQueue.async {
+        processQueue.async { [weak self] in
             let result = Result { try jobs.map { ($0.0, $0.1, try $0.2.finished($0.3)) } }
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.pageWorkGeneration == token else { return }
@@ -573,7 +573,7 @@ extension ScanWindowController {
         let token = UUID(); pageWorkGeneration = token
         busyText = L("Cleaning up…")
         updateStatus()
-        processQueue.async {
+        processQueue.async { [weak self] in
             let result = Result {
                 try jobs.map { job -> (ScanPage, UUID, ScanPage.Snapshot) in
                     var options = job.2.options; options.crop = true; options.deskew = true
@@ -608,7 +608,7 @@ extension ScanWindowController {
         let token = UUID(); pageWorkGeneration = token
         busyText = L("Recognizing text…")
         updateStatus()
-        processQueue.async {
+        processQueue.async { [weak self] in
             let result = Result { try jobs.map { ($0.0, $0.1, try OCR.recognizeChecked($0.2)) } }
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.pageWorkGeneration == token else { then(false); return }
@@ -735,7 +735,7 @@ extension ScanWindowController {
         }
         busyText = L("Saving…")
         updateStatus()
-        DispatchQueue.global(qos: .userInitiated).async {
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             var urls: [URL] = []
             var failure: Error?
             do {

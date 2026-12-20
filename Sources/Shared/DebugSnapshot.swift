@@ -27,10 +27,23 @@ public enum DebugSnapshot {
         applyAppearanceIfRequested()
         guard let path = env["K42_SNAPSHOT"] else { return }
         let delay = Double(env["K42_SNAPSHOT_DELAY"] ?? "") ?? 2
+        // Selected behavioral cases can start as soon as the editor is visible. Keep the
+        // explicit delays used by signing, dialogs and visual captures.
+        let waitForEditor = env["K42_WAIT_FOR_EDITOR"] == "1" && env["K42_SNAPSHOT_DELAY"] == nil
+        let deadline = ProcessInfo.processInfo.systemUptime + delay
         // Audits pump the run loop while awaiting native sheets and background preview work.
         // Starting inside a main-queue block would prevent their queued main-thread completions
         // from running until the audit had already timed out.
-        Timer.scheduledTimer(withTimeInterval: max(0.01, delay), repeats: false) { _ in
+        Timer.scheduledTimer(withTimeInterval: waitForEditor ? 0.1 : max(0.01, delay), repeats: waitForEditor) { timer in
+            if waitForEditor {
+                let ready = NSApp.orderedWindows.contains { window in
+                    window.isVisible && window.isKeyWindow && window.windowController?.document != nil
+                        && window.attachedSheet == nil && window.contentView?.window === window
+                }
+                if !ready && ProcessInfo.processInfo.systemUptime < deadline { return }
+                // A scenario may pump a nested run loop. Never re-enter this timer.
+                timer.invalidate()
+            }
             // Directly launched test bundles may still be inactive. Capture enabled toolbar and
             // focus states instead of the greyed-out appearance of a background application.
             NSApp.activate(ignoringOtherApps: true)

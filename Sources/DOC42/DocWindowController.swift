@@ -43,8 +43,33 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSTextVie
         var guide: RulerGuideView?
         /// Navigator shown before the Text view or Hide All Panels took it away.
         var navigatorBefore: Bool?
-        /// Ruler shown in the Pages view (the Continuous and Text views have none).
-        var rulerWanted = UserDefaults.standard.object(forKey: "doc.ruler") as? Bool ?? true
+        /// Ruler shown in the Pages view (the Continuous and Text views have none). Rulers belong to the Layout mode
+        /// (Apple system, 2026-12-19): a new window opens in Write without them unless the user last wanted them.
+        var rulerWanted: Bool = {
+            // "doc.ruler" used to mean "ruler in the Pages view" (on by default); since the modes it means "open in
+            // Layout". Earlier values are dropped once so windows open in Write.
+            let d = UserDefaults.standard
+            if !d.bool(forKey: "doc.modesMigrated") {
+                d.removeObject(forKey: "doc.ruler")
+                d.set(true, forKey: "doc.modesMigrated")
+            }
+            return d.object(forKey: "doc.ruler") as? Bool ?? false
+        }()
+        /// Write, Review or Layout (Modes.swift).
+        var mode: DocMode = .write
+        /// Comments in the margin before the Review mode turned them on.
+        var commentsBeforeReview: Bool?
+        /// Mode docks are shown (the markup text view hides them).
+        var docksShown = true
+        /// Watches the floating docks (frame, typing fade) to keep the page area's bottom inset above them.
+        var dockWatchers: [Any] = []
+        deinit {
+            for case let token as NSObjectProtocol in dockWatchers where !(token is NSKeyValueObservation) {
+                NotificationCenter.default.removeObserver(token)
+            }
+        }
+        /// Selection format bar pending after a selection change.
+        var formatBarGeneration = 0
     }
     let extras = Extras()
     let extras2 = EditorExtras2()
@@ -57,9 +82,15 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSTextVie
     let verticalRuler = DocRuler(orientation: .vertical)
     private var rulerHeight: NSLayoutConstraint?
     private var rulerWidth: NSLayoutConstraint?
-    private let toolbarController = ToolbarController(identifier: "DOC42.toolbar", elements: Cmd.toolbar,
+    private lazy var toolbarController = ToolbarController(identifier: "DOC42.toolbar", elements: Cmd.toolbar(mode: modeSwitch),
                                                                    optional: Cmd.toolbarOptional)
-    private lazy var stylePopup = stripPopUp(Styles.all.map(\.name), width: 128, toolTip: L("Paragraph style"),
+    /// Write | Review | Layout in the title bar (Modes.swift).
+    private(set) lazy var modeSwitch = ModeSwitch { [unowned self] m in self.setMode(m) }
+    /// Insert actions of each mode, floating at the bottom of the pages (Apple system dock).
+    private(set) lazy var docks: [DocMode: ToolStrip] = makeDocks()
+    /// Three labelled actions on an empty document, until the first character.
+    private(set) lazy var emptyActions = EmptyDocumentActions(editor: self)
+    private lazy var stylePopup = stripPopUp(Styles.all.map(\.name), width: 112, toolTip: L("Paragraph style"),
                                              target: self, action: #selector(styleChanged(_:)))
     /// Paragraph styles in the style popup, in its order.
     private var popupStyles: [String] = []
@@ -76,18 +107,12 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSTextVie
         stylePopup.addItems(withTitles: sorted.map(\.displayName))
     }
     private lazy var fontPopup: NSPopUpButton = {
-        let p = stripPopUp([], width: 128, toolTip: L("Font"), target: self, action: #selector(fontChanged(_:)))
+        let p = stripPopUp([], width: 112, toolTip: L("Font"), target: self, action: #selector(fontChanged(_:)))
         DispatchQueue.main.async { [weak self] in self?.rebuildFontPopup() }
         NotificationCenter.default.addObserver(forName: FontLibrary.changed, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.rebuildFontPopup() }
         }
         return p
-    }()
-    private lazy var sizeStepper: SizeStepper = {
-        let s = SizeStepper(toolTip: L("Font size"))
-        s.target = self
-        s.action = #selector(sizeChanged(_:))
-        return s
     }()
     private lazy var textColorButton: ColorButton = {
         let b = ColorButton(symbol: "textformat", toolTip: L("Text colour"), color: .black, allowsNone: false)
@@ -95,29 +120,30 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSTextVie
         b.action = #selector(colorChanged(_:))
         return b
     }()
-    private lazy var highlightButton: ColorButton = {
-        let b = ColorButton(symbol: "highlighter", toolTip: L("Highlight"), color: nil)
-        b.target = self
-        b.action = #selector(highlightChanged(_:))
-        return b
+    /// Formatting next to the selection (Apple system): style, font, B I U, colour, link, comment, Character….
+    /// Size, alignment, lists and indents stay in the Format menu, the Character dialog and the inspector.
+    private(set) lazy var formatStrip: SelectionFormatBar = {
+        // The bar acts on this window's text even when another window is key.
+        func button(_ c: Command) -> StripButton {
+            let b = StripButton(command: c)
+            b.target = self
+            return b
+        }
+        return SelectionFormatBar([
+            [stylePopup], [fontPopup],
+            [button(Cmd.bold), button(Cmd.italic), button(Cmd.underline)],
+            [textColorButton],
+            [button(Cmd.link), button(Cmd.comment), button(Cmd.character)],
+        ])
     }()
-    private lazy var alignButton = StripButton(symbol: "text.alignleft", toolTip: L("Alignment"),
-                                               menu: commandMenu([Cmd.alignLeft, Cmd.alignCenter, Cmd.alignRight, Cmd.justify]))
-    private lazy var listButton = StripButton(symbol: "list.bullet", toolTip: L("Lists"),
-                                              menu: commandMenu([Cmd.bulletList, Cmd.numberedList]))
-    private lazy var formatStrip = ToolStrip([
-        .group([.view(stylePopup)]),
-        .group([.view(fontPopup), .view(sizeStepper)]),
-        .buttons([Cmd.bold, Cmd.italic, Cmd.underline, Cmd.strike]),
-        .group([.view(textColorButton), .view(highlightButton)]),
-        .group([.view(alignButton), .view(listButton), .command(Cmd.outdent), .command(Cmd.indent)]),
-        .buttons([Cmd.formatPainter]),
-    ])
 
     var doc: TextDocument? { document as? TextDocument }
     func toolbarItem(for command: Command) -> NSToolbarItem? { toolbarController.item(for: command) }
     var specialPopover: NSPopover?
-    func setStripState(_ on: Bool, for action: Selector) { formatStrip.setState(on, for: action) }
+    func setStripState(_ on: Bool, for action: Selector) {
+        formatStrip.setState(on, for: action)
+        docks.values.forEach { $0.setState(on, for: action) }
+    }
     let comments = CommentsState()
     let painter = PainterState()
     let review = ReviewState()
@@ -147,7 +173,7 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSTextVie
         shouldCascadeWindows = true
         setupContent()
         window.toolbar = toolbarController.toolbar
-        window.addTitlebarAccessoryViewController(formatStrip)
+        installModes()
         window.center()
         updateStatus()
         syncControls()
@@ -249,7 +275,6 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSTextVie
             guard let self else { return }
             self.proofingStatusMenu().popUp(positioning: nil, at: NSPoint(x: 0, y: value.bounds.height + 4), in: value)
         }
-        statusBar.onLayout = { [weak self] m in self?.setViewMode(m) }
         statusBar.onView = { [weak self] view in self?.showView(view, remember: true) }
         let rulerShown = extras.rulerWanted
         rulerHeight = ruler.heightAnchor.constraint(equalToConstant: rulerShown ? DocRuler.height : 0)
@@ -291,6 +316,9 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSTextVie
             verticalRuler.bottomAnchor.constraint(equalTo: scrollView.bottomAnchor),
             rulerWidth!,
             scrollView.topAnchor.constraint(equalTo: ruler.bottomAnchor),
+            // The pages never rise above the title bar area (or a banner installed there) when the ruler is hidden,
+            // as it is in the Write and Review modes.
+            scrollView.topAnchor.constraint(greaterThanOrEqualTo: root.safeAreaLayoutGuide.topAnchor),
             scrollView.leadingAnchor.constraint(equalTo: verticalRuler.trailingAnchor),
             scrollView.trailingAnchor.constraint(equalTo: sidebar.leadingAnchor),
             scrollView.bottomAnchor.constraint(equalTo: statusBar.topAnchor),
@@ -312,8 +340,12 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSTextVie
         for name in [NSView.frameDidChangeNotification, NSView.boundsDidChangeNotification] {
             NotificationCenter.default.addObserver(forName: name, object: scrollView.contentView, queue: .main) { [weak self] _ in
                 self?.refreshRulers()
+                self?.placeFormatBar()
                 if let self { self.statusBar.setZoom(self.scrollView.magnification) }
-                guard let self, abs(self.paged.frame.width - max(self.scrollView.contentView.bounds.width, self.paged.minimumWidth)) > 1 else { return }
+                guard let self else { return }
+                let clip = self.scrollView.contentView.bounds.width
+                guard abs(self.paged.frame.width - max(clip, self.paged.minimumWidth)) > 1
+                        || abs(self.paged.laidOutVisibleWidth - clip) > 1 else { return }
                 self.paged.relayout()
             }
         }
@@ -327,9 +359,11 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSTextVie
         guard storage.editedMask.contains(.editedCharacters) else { return }
         cachedBodyStats = nil
         scheduleStatusBar()
+        updateEmptyActions()
     }
 
     func textDidChange(_ notification: Notification) {
+        formatBarAfterEdit()
         if extras.markupDirty { DispatchQueue.main.async { [weak self] in self?.markupReconcile() } }
         markPendingInsertion()
         updateRevisionMarkup()
@@ -377,9 +411,15 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSTextVie
         ])
     }
 
+    /// The selection format bar and the mode dock (both step aside for the markup text view).
     var formatStripShown: Bool {
-        get { formatStrip.isShown }
-        set { formatStrip.isShown = newValue }
+        get { formatStrip.isEnabled }
+        set {
+            formatStrip.isEnabled = newValue
+            extras.docksShown = newValue
+            syncDocks()
+            if !newValue { hideFormatBar() }
+        }
     }
 
     func setSidebar(_ page: DocSidebar.Page?) {
@@ -406,6 +446,7 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSTextVie
 
     func textViewDidChangeSelection(_ notification: Notification) {
         markupSelectionChanged()
+        scheduleFormatBar()
         syncControls()
         syncRuler()
         syncRulerSetup()
@@ -489,7 +530,6 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSTextVie
                 fontPopup.menu?.insertItem(item, at: 0)
             }
             fontPopup.selectItem(withTitle: family)
-            sizeStepper.value = font.pointSize
             if popupStyles.isEmpty { rebuildStylePopup() }
             let id = attrs[Styles.styleKey] as? String ?? "Normal"
             if let i = popupStyles.firstIndex(of: id) { stylePopup.selectItem(at: i) } else { stylePopup.select(nil) }
@@ -500,11 +540,7 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSTextVie
         formatStrip.setState((attrs[.underlineStyle] as? Int ?? 0) != 0, for: #selector(toggleUnderline(_:)))
         formatStrip.setState((attrs[.strikethroughStyle] as? Int ?? 0) != 0, for: #selector(toggleStrike(_:)))
         textColorButton.color = attrs[.foregroundColor] as? NSColor ?? .black
-        highlightButton.color = attrs[.backgroundColor] as? NSColor
-        let p = attrs[.paragraphStyle] as? NSParagraphStyle
-        let align: [NSTextAlignment: String] = [.center: "text.aligncenter", .right: "text.alignright", .justified: "text.justify"]
-        alignButton.setSymbol(align[p?.alignment ?? .left] ?? "text.alignleft")
-        listButton.setSymbol(p?.textLists.last?.markerFormat == .decimal ? "list.number" : "list.bullet")
+        docks[.review]?.setState(isTrackingChanges, for: #selector(toggleTrackChangesAction(_:)))
     }
 
 
@@ -698,16 +734,10 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSTextVie
         syncControls()
     }
 
-    @objc private func sizeChanged(_ sender: SizeStepper) {
-        let size = sender.value
-        applyFont { NSFontManager.shared.convert($0, toSize: size) }
-    }
-
     @objc func biggerAction(_ sender: Any?) { applyFont { NSFontManager.shared.convert($0, toSize: $0.pointSize + 1) } }
     @objc func smallerAction(_ sender: Any?) { applyFont { NSFontManager.shared.convert($0, toSize: max(4, $0.pointSize - 1)) } }
 
     @objc private func colorChanged(_ sender: ColorButton) { applyAttribute(.foregroundColor, sender.color ?? .black) }
-    @objc private func highlightChanged(_ sender: ColorButton) { applyAttribute(.backgroundColor, sender.color) }
     @objc func removeHighlightAction(_ sender: Any?) { applyAttribute(.backgroundColor, nil) }
 
     @objc func clearFormattingAction(_ sender: Any?) {
@@ -852,17 +882,21 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSTextVie
         scrollView.magnify(toFit: NSRect(x: 0, y: scrollView.documentVisibleRect.midY, width: doc.bounds.width, height: 1))
         statusBar.setZoom(scrollView.magnification)
     }
-    @objc func toggleFormatBarAction(_ sender: Any?) { formatStrip.isShown.toggle() }
-    /// View › Ruler (⌘R): rulers belong to the Pages view, where they show by default.
+    @objc func toggleFormatBarAction(_ sender: Any?) {
+        formatStrip.isEnabled.toggle()
+        if formatStrip.isEnabled { scheduleFormatBar() } else { hideFormatBar() }
+    }
+    /// View › Ruler (⌘R): rulers belong to the Layout mode; showing them from Write or Review switches to Layout.
     @objc func toggleRulerAction(_ sender: Any?) {
+        if ruler.isHidden && extras.mode != .layout { setMode(.layout); return }
         extras.rulerWanted = ruler.isHidden
         UserDefaults.standard.set(extras.rulerWanted, forKey: "doc.ruler")
         syncRulerVisibility()
     }
 
-    /// Rulers show in the Pages view when wanted; the Continuous and Text views have none.
+    /// Rulers show in the Pages view of the Layout mode when wanted; the Continuous and Text views have none.
     func syncRulerVisibility() {
-        let shown = extras.rulerWanted && paged.viewMode != .web && markupSource == nil
+        let shown = extras.rulerWanted && extras.mode == .layout && paged.viewMode != .web && markupSource == nil
         if shown != !ruler.isHidden { setRuler(shown: shown) }
     }
 
@@ -994,7 +1028,8 @@ final class DocWindowController: NSWindowController, NSWindowDelegate, NSTextVie
             let mine: [NSTextAlignment] = [.left, .center, .right, .justified]
             item.state = mine[max(0, min(3, item.tag))] == a || (item.tag == 0 && a == .natural) ? .on : .off
         case #selector(toggleFormatBarAction(_:)):
-            item.title = formatStrip.isShown ? L("Hide Format Bar") : L("Show Format Bar")
+            item.title = formatStrip.isEnabled ? L("Hide Format Bar") : L("Show Format Bar")
+        case #selector(modeAction(_:)): item.state = extras.mode.rawValue == item.tag ? .on : .off
         case #selector(marginPresetAction(_:)): item.state = currentMarginPreset() == item.tag ? .on : .off
         case #selector(orientationAction(_:)): item.state = isLandscape == (item.tag == 1) ? .on : .off
         case #selector(togglePageNumbersAction(_:)): item.state = hasPageNumbers ? .on : .off

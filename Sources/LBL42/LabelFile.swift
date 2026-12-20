@@ -95,7 +95,7 @@ final class LabelFile: NSDocument {
     func printOperation(test: Bool) throws -> NSPrintOperation {
         let roll = model.output.target == "roll" && !test
         let data = roll ? try LabelCore.bytes("rollPdf", document: model)
-                        : try LabelCore.bytes("sheetPdf", document: model, ["test": test])
+                        : try LabelCore.bytes("sheetPdf", document: model, test: test)
         guard let pdf = PDFDocument(data: data) else { throw LabelCore.Failure(message: L("The label core returned no data.")) }
         let info = (printInfo.copy() as? NSPrintInfo) ?? NSPrintInfo()
         let first = pdf.page(at: 0)?.bounds(for: .mediaBox).size ?? NSSize(width: 595.28, height: 841.89)

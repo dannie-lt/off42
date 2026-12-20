@@ -11,8 +11,9 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
     let thumbnails = ThumbnailGrid(frame: .zero)
     weak var editor: EditorWindowController?
     private let pdfView: PDFView
-    private let switcher = NSSegmentedControl(labels: [L("Thumbnails"), L("Contents"), L("Attachments")],
-                                              trackingMode: .selectOne, target: nil, action: nil)
+    /// Rounded-rect tabs, like the inspector's (no capsule segmented control in side panels; polish pass 2026-12-19).
+    let switcher = PanelTabSwitch(labels: [L("Thumbnails"), L("Contents"), L("Attachments")],
+                                  symbols: ["square.grid.2x2", "list.bullet", "paperclip"], identifier: "PDF42.sidebar.tabs")
     private let outlineView = OutlineListView()
     private let outlineScroll = NSScrollView()
     private let outlinePane = NSView()
@@ -34,7 +35,7 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
 
     var mode: Mode = .thumbnails {
         didSet {
-            switcher.selectedSegment = mode.rawValue
+            switcher.selectedIndex = mode.rawValue
             thumbnails.isHidden = mode != .thumbnails
             outlinePane.isHidden = mode != .outline
             attachmentPane.isHidden = mode != .attachments
@@ -46,10 +47,8 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
     override func loadView() {
         let root = NSView()
 
-        switcher.target = self
-        switcher.action = #selector(switched(_:))
-        switcher.controlSize = .small
-        switcher.segmentDistribution = .fillEqually
+        switcher.onChange = { [weak self] i in self?.mode = Mode(rawValue: i) ?? .thumbnails }
+        switcher.setAccessibilityLabel(L("Sidebar"))
 
         thumbnails.pdfView = pdfView
 
@@ -168,10 +167,6 @@ final class SidebarViewController: NSViewController, NSOutlineViewDataSource, NS
             empty.leadingAnchor.constraint(equalTo: pane.leadingAnchor, constant: 16),
             empty.trailingAnchor.constraint(equalTo: pane.trailingAnchor, constant: -16),
         ])
-    }
-
-    @objc private func switched(_ sender: NSSegmentedControl) {
-        mode = Mode(rawValue: sender.selectedSegment) ?? .thumbnails
     }
 
     // MARK: Outline

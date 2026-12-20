@@ -403,10 +403,6 @@ final class TextDocument: NSDocument {
         return try storage.data(from: range, documentAttributes: attrs)
     }
 
-    /// Paginated PDF of the document: exactly the pages shown on screen.
-    /// (Sections in another size or orientation: each page as its own sheet; see pdfData(_:).)
-    func pdfData() -> Data { (try? pdfData(PDFOptions())) ?? Data() }
-
     /// Paper = page size, no extra margins: each page card is one sheet.
     func pageInfo() -> NSPrintInfo {
         let info = printInfo.copy() as! NSPrintInfo

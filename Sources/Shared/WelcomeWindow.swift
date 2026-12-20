@@ -366,11 +366,10 @@ private final class EmptyRecentView: NSView {
     required init?(coder: NSCoder) { fatalError("not supported") }
 
     override func draw(_ dirtyRect: NSRect) {
-        let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 1), xRadius: 12, yRadius: 12)
-        path.lineWidth = 1.5
-        path.setLineDash([6, 4], count: 2, phase: 0)
-        NSColor.tertiaryLabelColor.setStroke()
-        path.stroke()
+        // Apple system: a calm card (radius 14, faint fill), no dashed outline.
+        let path = NSBezierPath(roundedRect: bounds, xRadius: Stage42.cardRadius, yRadius: Stage42.cardRadius)
+        NSColor.labelColor.withAlphaComponent(0.04).setFill()
+        path.fill()
     }
 }
 
@@ -390,7 +389,7 @@ final class ActionChip: NSButton {
         target = self
         action = #selector(clicked)
         translatesAutoresizingMaskIntoConstraints = false
-        heightAnchor.constraint(equalToConstant: 26).isActive = true
+        heightAnchor.constraint(equalToConstant: 28).isActive = true
     }
     required init?(coder: NSCoder) { fatalError("not supported") }
 
@@ -398,11 +397,11 @@ final class ActionChip: NSButton {
 
     override var intrinsicContentSize: NSSize {
         let s = super.intrinsicContentSize
-        return NSSize(width: s.width + 22, height: 26)
+        return NSSize(width: s.width + 24, height: 28)
     }
     override var wantsUpdateLayer: Bool { true }
     override func updateLayer() {
-        layer?.cornerRadius = pill ? 13 : 6
+        layer?.cornerRadius = pill ? Stage42.buttonRadius : 6  // Apple system: rounded rectangles, not capsules
         effectiveAppearance.performAsCurrentDrawingAppearance {
             let filled = pill || isOn
             layer?.backgroundColor = filled ? NSColor.labelColor.withAlphaComponent(0.08).cgColor : NSColor.clear.cgColor

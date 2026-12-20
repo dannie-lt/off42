@@ -269,9 +269,15 @@ struct Sheet {
     func isColumnHidden(_ col: Int) -> Bool { width(col) == 0 }
 
     var usedRange: CellRange? {
-        guard !cells.isEmpty else { return nil }
-        let rows = cells.keys.map(\.row), cols = cells.keys.map(\.col)
-        return CellRange(CellRef(row: rows.min()!, col: cols.min()!), CellRef(row: rows.max()!, col: cols.max()!))
+        guard let first = cells.keys.first else { return nil }
+        var low = first, high = first
+        for key in cells.keys {
+            low.row = min(low.row, key.row)
+            low.col = min(low.col, key.col)
+            high.row = max(high.row, key.row)
+            high.col = max(high.col, key.col)
+        }
+        return CellRange(low, high)
     }
 
     func merge(containing ref: CellRef) -> CellRange? { merges.first { $0.contains(ref) } }

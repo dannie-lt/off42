@@ -8,6 +8,7 @@ mod photo_tools;
 pub use photo_tools::{photo_metadata, strip_location, PhotoMetadata};
 pub mod provenance;
 pub use provenance::{carry_provenance, provenance, remove_metadata, MetadataRemoval, Provenance, ProvenanceAction, ProvenanceField, SignatureStatus, Verdict, VerdictSource};
+pub mod media;
 use image::{ImageFormat, ImageReader, Limits};
 use std::{
     fmt,
@@ -1217,6 +1218,13 @@ icc: None,
     pub fn matches_image(&self, source: &ImageSnapshot) -> bool {
         self.current.width == source.0.width && self.current.height == source.0.height
             && std::sync::Arc::ptr_eq(&self.current.pixels, &source.0.pixels)
+    }
+
+    /// Release intermediate edit rasters on a private, one-shot conversion.
+    /// The saved image and other open documents are untouched.
+    pub fn discard_history(&mut self) {
+        self.undo.clear();
+        self.redo.clear();
     }
 
     pub fn can_undo(&self) -> bool {

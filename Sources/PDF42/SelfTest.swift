@@ -6,15 +6,15 @@ import PDFKit
 enum PDFSelfTest {
     static var failures = 0
 
-    static func check(_ condition: Bool, _ message: String = "check", file: StaticString = #filePath, line: UInt = #line) {
+    static func check(_ condition: Bool, _ message: String = "check", file: StaticString = #fileID, line: UInt = #line) {
         if !condition { failures += 1; print("FAIL \(file):\(line) \(message)") }
     }
 
-    static func equal<T: Equatable>(_ actual: T, _ expected: T, _ message: String = "values differ", file: StaticString = #filePath, line: UInt = #line) {
+    static func equal<T: Equatable>(_ actual: T, _ expected: T, _ message: String = "values differ", file: StaticString = #fileID, line: UInt = #line) {
         check(actual == expected, message, file: file, line: line)
     }
 
-    static func rejects<T>(_ operation: @autoclosure () throws -> T, _ message: String = "expected an error", file: StaticString = #filePath, line: UInt = #line) {
+    static func rejects<T>(_ operation: @autoclosure () throws -> T, _ message: String = "expected an error", file: StaticString = #fileID, line: UInt = #line) {
         do { _ = try operation(); check(false, message, file: file, line: line) } catch {}
     }
 
@@ -206,9 +206,11 @@ enum PDFSelfTest {
         } else { check(false, "fixture PDF") }
     }
 
-    static func run() -> Int32 {
+    enum Scope: String { case selftest, core, localSigning }
+
+    static func run(_ scope: Scope = .selftest) -> Int32 {
         failures = 0
-        let checks: [(String, () throws -> Void)] = [
+        let core: [(String, () throws -> Void)] = [
             ("testUnterminatedStringsAreRejected", testUnterminatedStringsAreRejected),
             ("testValidStringsAndNestedObjectsStillParse", testValidStringsAndNestedObjectsStillParse),
             ("testInvalidLexerOffsetsAreRejected", testInvalidLexerOffsetsAreRejected),
@@ -221,27 +223,39 @@ enum PDFSelfTest {
             ("testUntrustedNamesBecomeSingleFileNames", testUntrustedNamesBecomeSingleFileNames),
             ("testExtractionStaysInsideDirectoryAndPreservesExistingFiles", testExtractionStaysInsideDirectoryAndPreservesExistingFiles),
             ("testDERObjectIdentifiers", testDERObjectIdentifiers),
-            ("testPAdESBaselineSignature", testPAdESBaselineSignature),
             ("testIncrementalStreamsRoundTrip", testIncrementalStreamsRoundTrip),
-            ("testRevocationCoverageByCRL", testRevocationCoverageByCRL),
-            ("testCertificateRequestAndEnclaveSignature", testCertificateRequestAndEnclaveSignature),
             ("testGOSTReferenceCMSIsParsed", testGOSTReferenceCMSIsParsed),
-            ("testGOSTSignatureInPDFWithoutCSPIsNotChecked", testGOSTSignatureInPDFWithoutCSPIsNotChecked),
             ("testCertmgrListIsParsed", testCertmgrListIsParsed),
             ("testPowerOfAttorneyIsParsed", testPowerOfAttorneyIsParsed),
             ("testPageMarkHelpers", testPageMarkHelpers),
+            ("testRedactionSets", testRedactionSets),
+        ]
+        let signing: [(String, () throws -> Void)] = [
+            ("testPAdESBaselineSignature", testPAdESBaselineSignature),
+            ("testRevocationCoverageByCRL", testRevocationCoverageByCRL),
+            ("testGOSTSignatureInPDFWithoutCSPIsNotChecked", testGOSTSignatureInPDFWithoutCSPIsNotChecked),
             ("testSignatureAppearanceUsesFreshImpressions", testSignatureAppearanceUsesFreshImpressions),
             ("testBatchSigningSignsEveryFileAndReportsFailures", testBatchSigningSignsEveryFileAndReportsFailures),
             ("testVerificationReportListsSignatureDetails", testVerificationReportListsSignatureDetails),
             ("testCompletionCertificateRoundTrip", testCompletionCertificateRoundTrip),
-            ("testRedactionSets", testRedactionSets),
         ]
+        let checks: [(String, () throws -> Void)]
+        switch scope {
+        case .core: checks = core
+        case .localSigning: checks = signing
+        case .selftest:
+            checks = core + signing + [("testCertificateRequestAndEnclaveSignature", testCertificateRequestAndEnclaveSignature)]
+        }
         for (name, run) in checks {
             let before = failures
-            do { try run() } catch { check(false, "\(name): \(error)") }
-            print("\(failures == before ? "PASS" : "FAIL") \(name)")
+            print("RUN \(name)")
+            fflush(stdout)
+            let start = ProcessInfo.processInfo.systemUptime
+            do { try autoreleasepool(invoking: run) } catch { check(false, "\(name): \(error)") }
+            let ms = Int((ProcessInfo.processInfo.systemUptime - start) * 1000)
+            print("\(failures == before ? "PASS" : "FAIL") \(name) (\(ms) ms)")
         }
-        print("PDF42 selftest: \(checks.count) groups, \(failures) failures")
+        print("PDF42 \(scope.rawValue): \(checks.count) groups, \(failures) failures")
         return failures == 0 ? 0 : 1
     }
 }

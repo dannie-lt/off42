@@ -5,8 +5,8 @@ import Shared
 /// text with lists, notes, transitions and backgrounds. Text formatting is resolved through the style chain
 /// and stored explicitly, so the deck looks as authored with our own master underneath.
 enum ODPReader {
-    static func read(_ data: Data) throws -> Deck {
-        var r = try ODPReaderImpl(zip: ZipArchive(data: data))
+    static func read(_ package: ZipArchive) throws -> Deck {
+        var r = ODPReaderImpl(zip: package)
         return try r.read()
     }
 }

@@ -585,4 +585,19 @@ let doc42Strings: [[String]] = [
     ["%d selected", "выбрано: %d", "%d seçili"],
     ["Edit Symbol or Code…", "Изменить символ или код…", "Simgeyi veya Kodu Düzenle…"],
     ["Symbol or Code…", "Символ или код…", "Simge veya Kod…"],
+    // Apple system modes (2026-12-19): Write | Review | Layout, docks, empty-document actions.
+    ["Write", "Писать", "Yaz"],
+    ["Write: text only", "Писать: только текст", "Yaz: yalnızca metin"],
+    ["Review: changes and comments", "Проверка: правки и комментарии", "İnceleme: değişiklikler ve yorumlar"],
+    ["Layout: rulers, margins and columns", "Вёрстка: линейки, поля и колонки", "Düzen: cetveller, kenar boşlukları ve sütunlar"],
+    ["Accept", "Принять", "Kabul Et"],
+    ["Reject", "Отклонить", "Reddet"],
+    ["Section", "Раздел", "Bölüm"],
+    ["Page Setup", "Параметры страницы", "Sayfa Yapısı"],
+    ["From Template", "Из шаблона", "Şablondan"],
+    // Polish pass (2026-12-19): short mode-switch labels and dock/accessibility words.
+    ["Layout", "Вёрстка", "Düzen"],
+    ["Work Mode", "Режим", "Mod"],
+    ["Next", "Далее", "Sonraki"],
+    ["Review (mode)", "Проверка", "İnceleme"],
 ]

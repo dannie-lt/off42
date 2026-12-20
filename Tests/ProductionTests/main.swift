@@ -1,8 +1,6 @@
 import AppKit
 import Shared
 
-_ = NSApplication.shared
-NSApp.setActivationPolicy(.prohibited)
 let args = CommandLine.arguments
 let output: URL
 if let index = args.firstIndex(of: "--output"), args.indices.contains(index + 1) {
@@ -17,6 +15,15 @@ func run(_ name: String, _ checks: () -> [String]) {
     errors.forEach { print("  \($0)") }
     failures += errors.map { "\(name): \($0)" }
 }
+if args.contains("--archive-only") {
+    run("Office archives and PDF streams", checkCompression)
+    exit(failures.isEmpty ? 0 : 1)
+}
+run("PDF cross-reference tables", checkXref)
+if args.contains("--xref-only") { exit(failures.isEmpty ? 0 : 1) }
+run("Office archives and PDF streams", checkCompression)
+_ = NSApplication.shared
+NSApp.setActivationPolicy(.prohibited)
 run("Technical symbols and independent barcode decoding", TechnicalElementChecks.run)
 run("Save-to-file printing and calibration") { ProductionPrintChecks.run(outputDirectory: output) }
 run("Color artwork and annotation on saved print jobs") { PrintColorChecks.run(in: output) }

@@ -100,12 +100,51 @@ extension Calculator {
             let code = Locale.current.currency?.identifier == "USD" || NumberFormat.decimal == "."
                 ? "\"\(symbol)\"\(body);(\"\(symbol)\"\(body))" : "\(body) \"\(symbol)\";-\(body) \"\(symbol)\""
             return s(NumberFormat.format(.number(rounded), code).text)
+        case "ARRAYTOTEXT", "VALUETOTEXT":
+            guard x.has(0), x.count <= 2 else { throw XLError.value }
+            let format = try x.n(1, 0)
+            guard format == 0 || format == 1 else { throw XLError.value }
+            let strict = format == 1
+            let input = x.m(0)
+            func encode(_ value: Value) throws -> String {
+                let raw = self.text(value)
+                guard raw.utf16.count <= 32767 else { throw XLError.value }
+                if strict, case .string = value {
+                    let quoted = "\"" + raw.replacingOccurrences(of: "\"", with: "\"\"") + "\""
+                    guard quoted.utf16.count <= 32767 else { throw XLError.value }
+                    return quoted
+                }
+                return raw
+            }
+            if name == "VALUETOTEXT" {
+                if input.count == 1 { return s(try encode(input.values[0])) }
+                let values = input.values.map { value -> Value in
+                    guard let encoded = try? encode(value) else { return .error("#VALUE!") }
+                    return .string(encoded)
+                }
+                return x.matrixOp(Matrix(rows: input.rows, cols: input.cols, values: values))
+            }
+            guard input.cols > 0 else { throw XLError.calc }
+            var result = strict ? "{" : ""
+            var length = strict ? 2 : 0
+            for (i, value) in input.values.enumerated() {
+                let separator = i == 0 ? "" : strict ? (i % input.cols == 0 ? ";" : ",") : ", "
+                let item = try encode(value)
+                length += separator.utf16.count + item.utf16.count
+                guard length <= 32767 else { throw XLError.value }
+                result += separator
+                result += item
+            }
+            if strict { result += "}" }
+            return s(result)
         case "TEXTBEFORE", "TEXTAFTER":
             try x.need(2)
             let text = try x.t(0)
             let delims = x.m(1).values.map(self.text)
             var k = try x.int(2, 1)
-            let ci = try x.int(3, 0) == 1, matchEnd = try x.int(4, 0) == 1
+            let matchMode = try x.n(3, 0), endMode = try x.n(4, 0)
+            guard x.count <= 6, matchMode == 0 || matchMode == 1, endMode == 0 || endMode == 1 else { throw XLError.value }
+            let ci = matchMode == 1, matchEnd = endMode == 1
             guard k != 0, abs(k) <= max(1, text.count) else { throw XLError.value }
             if delims.allSatisfy(\.isEmpty) {
                 return s(k > 0 ? (name == "TEXTBEFORE" ? "" : text) : (name == "TEXTBEFORE" ? text : ""))

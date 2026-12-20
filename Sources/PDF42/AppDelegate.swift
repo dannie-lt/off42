@@ -44,6 +44,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let env = ProcessInfo.processInfo.environment
             let editor = NSApp.orderedWindows.compactMap { $0.windowController as? EditorWindowController }.first
             if env["K42_MARKUP"] != nil { editor?.toggleMarkupAction(nil) }
+            // K42_MODE=read|markup|forms|pages (Apple design, 2026-12-19); K42_SELECT=text selects it (Markup shows the colours next to it).
+            if let mode = env["K42_MODE"], let i = ["read", "markup", "forms", "pages"].firstIndex(of: mode) { editor?.setMode(EditorWindowController.Mode(rawValue: i) ?? .read) }
+            if let text = env["K42_SELECT"], let editor, let hit = editor.pdf?.findString(text, withOptions: []).first {
+                editor.pdfView.setCurrentSelection(hit, animate: false)
+            }
             if env["K42_STAMPS"] != nil { editor?.showStampsAction(nil) }
             if env["K42_COMPRESS"] != nil { editor?.reduceSizeAction(nil) }
             if let tool = env["K42_TOOL"].flatMap(Int.init).flatMap(Tool.init) { editor?.setTool(tool) }
@@ -129,6 +134,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 } while editor == nil && Date() < deadline
                 guard let editor else { print("FAIL PDF audit: no editor window"); exit(1) }
                 let originallyEdited = editor.pdfDoc?.isDocumentEdited == true
+                // The polish checks send no events, so they need neither focus nor the frontmost window.
+                if audit == "polish" {
+                    setbuf(stdout, nil)
+                    try? await Task.sleep(nanoseconds: 500_000_000)
+                    let passed = editor.auditPolish()
+                    editor.pdfDoc?.updateChangeCount(.changeCleared)
+                    exit(passed ? 0 : 1)
+                }
                 guard await editor.activateForNativeAudit("start " + audit) else { exit(1) }
                 let passed: Bool
                 switch audit {
@@ -181,11 +194,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         panel.allowsMultipleSelection = true
         panel.message = L("Each image becomes an A4 page")
         guard panel.runModal() == .OK else { return }
-        let pdf = PDFDocument()
-        for url in panel.urls.sorted(by: { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }) {
-            if let image = NSImage(contentsOf: url), let page = PDFDoc.page(from: image) { pdf.insert(page, at: pdf.pageCount) }
-        }
-        guard pdf.pageCount > 0 else { return }
+        let urls = panel.urls.sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
+        let pdf: PDFDocument
+        do { pdf = try PDFDoc.fromImages(urls) }
+        catch { NSApp.presentError(error); return }
         let doc = PDFDoc(pdf: pdf)
         NSDocumentController.shared.addDocument(doc)
         doc.makeWindowControllers()

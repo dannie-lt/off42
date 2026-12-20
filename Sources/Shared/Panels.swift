@@ -11,6 +11,7 @@ public enum Panels {
         var toolbar: Bool
         var accessories: [ObjectIdentifier: Bool]
         var sidebars: [ObjectIdentifier: Bool]
+        var docks: [ObjectIdentifier: Bool] = [:]
     }
     private static var saved: [ObjectIdentifier: Saved] = [:]
 
@@ -30,18 +31,32 @@ public enum Panels {
             window.toolbar?.autosavesConfiguration = true
             for vc in window.titlebarAccessoryViewControllers { vc.isHidden = s.accessories[ObjectIdentifier(vc)] ?? vc.isHidden }
             for item in splits { item.animator().isCollapsed = s.sidebars[ObjectIdentifier(item)] ?? item.isCollapsed }
+            for dock in docks(window) { dock.isHidden = s.docks[ObjectIdentifier(dock)] ?? dock.isHidden }
             extra(false)
             return
         }
         saved[key] = Saved(toolbar: window.toolbar?.isVisible ?? false,
                            accessories: Dictionary(uniqueKeysWithValues: window.titlebarAccessoryViewControllers.map { (ObjectIdentifier($0), $0.isHidden) }),
-                           sidebars: Dictionary(uniqueKeysWithValues: splits.map { (ObjectIdentifier($0), $0.isCollapsed) }))
+                           sidebars: Dictionary(uniqueKeysWithValues: splits.map { (ObjectIdentifier($0), $0.isCollapsed) }),
+                           docks: Dictionary(uniqueKeysWithValues: docks(window).map { (ObjectIdentifier($0), $0.isHidden) }))
         // Temporary: the hidden toolbar must not be remembered for the next launch.
         window.toolbar?.autosavesConfiguration = false
         window.toolbar?.isVisible = false
         window.titlebarAccessoryViewControllers.forEach { $0.isHidden = true }
         splits.forEach { $0.animator().isCollapsed = true }
+        docks(window).forEach { $0.isHidden = true }
         extra(true)
+    }
+
+    /// The floating tool docks (Apple system) in the window.
+    private static func docks(_ window: NSWindow) -> [FloatingDock] {
+        var out: [FloatingDock] = []
+        func visit(_ v: NSView) {
+            if let d = v as? FloatingDock { out.append(d); return }
+            v.subviews.forEach(visit)
+        }
+        if let root = window.contentView { visit(root) }
+        return out
     }
 
     /// Sidebar and inspector items of split views in the window.

@@ -3,6 +3,24 @@ import Shared
 
 Localization.register(rows: doc42Strings)
 
+#if DEBUG
+if CommandLine.arguments.contains("--selftest-functions") {
+    let document = TextDocument()
+    var checks = 0, failures = 0
+    do {
+        try TableFormulaAudit.run(in: document) { ok, label in
+            checks += 1
+            if !ok { failures += 1; print("FAIL", label) }
+        }
+    } catch {
+        print("FAIL table formula round trip", error)
+        exit(1)
+    }
+    print("DOC table formulas: \(checks - failures)/\(checks) passed")
+    exit(checks > 0 && failures == 0 ? 0 : 1)
+}
+#endif
+
 // --sign-document / --verify-document: Office and OpenDocument digital signatures (Shared/DocumentSignatureCLI.swift).
 if let code = DocumentSignatureCLI.run(CommandLine.arguments) { exit(code) }
 
@@ -17,12 +35,23 @@ if let i = CommandLine.arguments.firstIndex(of: "--flatten"), CommandLine.argume
 if let i = CommandLine.arguments.firstIndex(of: "--export"), CommandLine.arguments.count > i + 2 {
     let args = CommandLine.arguments
     let input = URL(fileURLWithPath: args[i + 1]), output = URL(fileURLWithPath: args[i + 2])
-    let doc = try CLI.open(input.path)
-    let ext = output.pathExtension.lowercased()
-    if ProcessInfo.processInfo.environment["K42_DEBUG"] != nil { doc.debugPages() }
-    let data = ext == "epub" ? try doc.epubData() : ext == "pdf" ? doc.pdfData() : ext == "md" ? doc.markdownData() : try doc.exportData(TextDocument.documentType(for: ext == "doc" ? "com.microsoft.word.doc" : ext))
-    try data.write(to: output)
-    print("\(ext): \(data.count) bytes")
+    let doc: TextDocument
+    do {
+        doc = try CLI.open(input.path)
+    } catch {
+        fputs("DOC42 input error: \(error.localizedDescription)\n", stderr)
+        exit(2)
+    }
+    do {
+        let ext = output.pathExtension.lowercased()
+        if ProcessInfo.processInfo.environment["K42_DEBUG"] != nil { doc.debugPages() }
+        let data = ext == "epub" ? try doc.epubData() : ext == "pdf" ? try doc.pdfData() : ext == "md" ? doc.markdownData() : try doc.exportData(TextDocument.documentType(for: ext == "doc" ? "com.microsoft.word.doc" : ext))
+        try data.write(to: output, options: .atomic)
+        print("\(ext): \(data.count) bytes")
+    } catch {
+        fputs("DOC42 output error: \(error.localizedDescription)\n", stderr)
+        exit(3)
+    }
     exit(0)
 }
 

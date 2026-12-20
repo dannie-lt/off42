@@ -30,3 +30,11 @@ bool off42_carry_provenance(const uint8_t *source, size_t source_length, const u
 // bit 2 = an AI label removed (tell the user). Calls `receive` once with the bytes; false for other formats.
 bool off42_remove_metadata(const uint8_t *bytes, size_t length, uint32_t *flags, void *context,
                            void (*receive)(void *, const uint8_t *, size_t));
+
+// Parses SRT, WebVTT, or ASS/SSA subtitle bytes (UTF-8, UTF-16, or Windows-1251) into UTF-8 JSON.
+bool off42_parse_subtitles(const uint8_t *bytes, size_t length, void *context,
+                           void (*receive)(void *, const uint8_t *, size_t));
+
+// Validates a VideoEditPlan JSON against duration_ms and returns {"valid","canStreamCopy","outputDurationMs"}.
+bool off42_video_plan_check(const uint8_t *json, size_t length, uint64_t duration_ms, void *context,
+                            void (*receive)(void *, const uint8_t *, size_t));

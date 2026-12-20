@@ -162,9 +162,14 @@ enum Background: Int, CaseIterable {
         appearance.isDark ? NSColor(white: 0.157, alpha: 1) : NSColor(white: 0.965, alpha: 1)
     }
 
+    /// Apple system (2026-12-19): the viewer's stage is near-black in its dark window, like the video player.
+    static let stageColor = NSColor(name: "IMG42.stageBackground") { appearance in
+        appearance.isDark ? NSColor(white: 0.035, alpha: 1) : NSColor(white: 0.965, alpha: 1)
+    }
+
     var color: NSColor {
         switch self {
-        case .neutral: return Self.neutralColor
+        case .neutral: return Self.stageColor
         case .dark: return NSColor(white: 0.13, alpha: 1)
         case .black: return .black
         case .light: return NSColor(white: 0.97, alpha: 1)

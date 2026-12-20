@@ -1,3 +1,4 @@
+#if !APP_STORE
 import AppKit
 import Shared
 import PDFKit
@@ -70,3 +71,4 @@ enum MarkOverlayDemo {
         return data as Data
     }
 }
+#endif

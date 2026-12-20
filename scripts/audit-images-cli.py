@@ -11,24 +11,25 @@ from pathlib import Path
 import subprocess
 import time
 
+from audit_cases import add_case_option, select_cases
 from PIL import Image, ImageChops, ImageCms, ImageDraw, ImageFont, ImageOps, TiffImagePlugin
+
+if not __debug__:
+    raise SystemExit("This audit requires Python assertions. Disable -O and PYTHONOPTIMIZE.")
 
 ROOT = Path(__file__).resolve().parent.parent
 parser = argparse.ArgumentParser()
 parser.add_argument('--binary', type=Path, default=ROOT / '.build/debug/IMG42')
 parser.add_argument('--output-dir', type=Path, default=ROOT / 'build/img-cli-audit')
+add_case_option(parser)
 args = parser.parse_args()
-binary = args.binary.resolve()
-out = args.output_dir.resolve(); out.mkdir(parents=True, exist_ok=True)
-checks = []
-commands = []
 
 
 def run(*arguments, success=True):
     command = [str(binary), *map(str, arguments)]
     result = subprocess.run(command, capture_output=True, text=True, timeout=90)
     commands.append({'arguments': command, 'exit_code': result.returncode, 'stdout': result.stdout, 'stderr': result.stderr})
-    assert (result.returncode == 0) == success, f'Unexpected exit {result.returncode}: {command}\n{result.stdout}\n{result.stderr}'
+    assert result.returncode >= 0 and (result.returncode == 0) == success, f'Unexpected exit {result.returncode}: {command}\n{result.stdout}\n{result.stderr}'
     return result.stdout
 
 
@@ -40,14 +41,6 @@ def check(name, body):
     except Exception as error:
         record = {'name': name, 'status': 'FAIL', 'detail': str(error), 'seconds': round(time.monotonic() - start, 3)}
     checks.append(record); print(record['status'], name + ':', record['detail'], flush=True)
-
-
-source = out / 'quadrants.png'
-image = Image.new('RGB', (96, 64), 'white')
-draw = ImageDraw.Draw(image)
-draw.rectangle((0, 0, 47, 31), fill='red'); draw.rectangle((48, 0, 95, 31), fill='lime')
-draw.rectangle((0, 32, 47, 63), fill='blue'); draw.rectangle((48, 32, 95, 63), fill='yellow')
-image.save(source, dpi=(150, 150))
 
 
 def formats():
@@ -244,14 +237,29 @@ def ocr():
 
 
 started = datetime.now(timezone.utc).isoformat()
-for name, body in [('Shared WebP encoder', webp), ('Containers and dimensions', formats), ('OpenRaster flattened round trip', openraster), ('EXIF orientation', orientation), ('Pixel rotate and flip', transforms),
+scenarios = [('Shared WebP encoder', webp), ('Containers and dimensions', formats), ('OpenRaster flattened round trip', openraster), ('EXIF orientation', orientation), ('Pixel rotate and flip', transforms),
                    ('Resize and crop', geometry), ('Alpha and JPEG background', alpha), ('Description and DPI', metadata),
                    ('Markup follows geometry', marks), ('Colour adjustments', adjustments), ('Pages and animation', multiple),
-                   ('Bounded decoding', bounded), ('Failure preservation', failures), ('Actual OCR', ocr)]:
+                   ('Bounded decoding', bounded), ('Failure preservation', failures), ('Actual OCR', ocr)]
+out, selected = select_cases(parser, args, scenarios)
+binary = args.binary.resolve()
+identity = hashlib.sha256(binary.read_bytes()).hexdigest()
+checks = []
+commands = []
+source = out / 'quadrants.png'
+image = Image.new('RGB', (96, 64), 'white')
+draw = ImageDraw.Draw(image)
+draw.rectangle((0, 0, 47, 31), fill='red'); draw.rectangle((48, 0, 95, 31), fill='lime')
+draw.rectangle((0, 32, 47, 63), fill='blue'); draw.rectangle((48, 32, 95, 63), fill='yellow')
+image.save(source, dpi=(150, 150))
+
+for name, body in selected:
     check(name, body)
-report = {'started_at': started, 'binary': str(binary), 'binary_sha256': hashlib.sha256(binary.read_bytes()).hexdigest(), 'checks': checks}
+skipped = len(scenarios) - len(checks)
+unchanged = hashlib.sha256(binary.read_bytes()).hexdigest() == identity
+report = {'started_at': started, 'skipped': skipped, 'binary': str(binary), 'binary_sha256': identity, 'unchanged_during_audit': unchanged, 'checks': checks}
 (out / 'result.json').write_text(json.dumps(report, indent=2) + '\n')
 (out / 'commands.json').write_text(json.dumps(commands, indent=2) + '\n')
 failed = sum(c['status'] != 'PASS' for c in checks)
-print(f'{len(checks)-failed} passed, {failed} failed, 0 skipped; {out / "result.json"}')
-raise SystemExit(bool(failed))
+print(f'{len(checks)-failed} passed, {failed} failed, {skipped} skipped; {out / "result.json"}')
+raise SystemExit(bool(failed) or not unchanged)

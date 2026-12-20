@@ -52,9 +52,11 @@ public enum MarkInsertDialog {
 
     /// The impression `seed` of `source` drawn so that it is `dpi` at `widthPoints` (what Insert produces).
     public static func image(_ source: Source, seed: UInt64, widthPoints: CGFloat, dpi: CGFloat) -> CGImage? {
-        var s = seed
-        guard let preview = previewImage(source, seed: &s) else { return nil }
-        return render(source, seed: s, preview: preview, widthPoints: widthPoints, dpi: dpi)
+        autoreleasepool {
+            var s = seed
+            guard let preview = previewImage(source, seed: &s) else { return nil }
+            return render(source, seed: s, preview: preview, widthPoints: widthPoints, dpi: dpi)
+        }
     }
 
     static func aspect(_ image: CGImage) -> CGFloat { CGFloat(image.width) / CGFloat(max(1, image.height)) }

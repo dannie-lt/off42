@@ -42,41 +42,75 @@ struct PDFOptions {
 extension TextDocument {
     /// Paginated PDF like Writer's export: headings as bookmarks, clickable links (web and inside the document),
     /// comments as notes, title and author in the PDF's properties, a page range and picture quality.
-    func pdfData(_ o: PDFOptions) throws -> Data {
+    func pdfData(_ o: PDFOptions = PDFOptions()) throws -> Data {
         let view = offscreenPages(accepted: true)
         defer { view.detach() }
         let selectedPages = try o.pageSet(count: view.cards.count)
         ImageCell.exportQuality = o.quality
         defer { ImageCell.exportQuality = 1; ImageCell.clearReduced() }
         let raw = view.hasMixedPageSizes ? view.pdfData() : PaginatedPDF.render(view, info: pageInfo())
+        guard !raw.isEmpty else { throw CocoaError(.fileWriteUnknown) }
         guard let storage = view.layoutManager.textStorage else { return raw }
         let ns = storage.string as NSString
         let lm = view.layoutManager
 
-        /// Rectangles of a character range by page (from the page's top-left).
-        func rects(_ range: NSRange) -> [(page: Int, rect: CGRect)] {
-            var out: [(Int, CGRect)] = []
-            for (pi, card) in view.cards.enumerated() {
+        // TextKit flows through the columns in page order. Skip empty columns, including
+        // unused columns at a section break. Build the index only if an annotation needs it.
+        typealias Column = (page: Int, frame: CGRect, container: NSTextContainer, glyphs: NSRange)
+        lazy var columns: [Column] = {
+            var result: [Column] = []
+            for (page, card) in view.cards.enumerated() {
                 for tv in card.textViews {
-                    guard let c = tv.textContainer else { continue }
-                    let g = lm.glyphRange(for: c)
-                    let mine = NSIntersectionRange(g, lm.glyphRange(forCharacterRange: range, actualCharacterRange: nil))
-                    guard mine.length > 0 else { continue }
-                    lm.enumerateEnclosingRects(forGlyphRange: mine, withinSelectedGlyphRange: NSRange(location: NSNotFound, length: 0), in: c) { r, _ in
-                        out.append((pi, r.offsetBy(dx: tv.frame.minX, dy: tv.frame.minY)))
-                    }
+                    guard let container = tv.textContainer else { continue }
+                    let glyphs = lm.glyphRange(for: container)
+                    if glyphs.length > 0 { result.append((page, tv.frame, container, glyphs)) }
                 }
+            }
+            return result
+        }()
+
+        /// Rectangles of a character range by page (from the page's top-left).
+        func rects(_ range: NSRange, firstOnly: Bool = false) -> [(page: Int, rect: CGRect)] {
+            let glyphs = lm.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
+            guard glyphs.length > 0 else { return [] }
+            var low = 0, high = columns.count
+            while low < high {
+                let mid = low + (high - low) / 2
+                if NSMaxRange(columns[mid].glyphs) <= glyphs.location { low = mid + 1 } else { high = mid }
+            }
+            var out: [(Int, CGRect)] = []
+            for column in columns[low...] {
+                if column.glyphs.location >= NSMaxRange(glyphs) { break }
+                let mine = NSIntersectionRange(column.glyphs, glyphs)
+                guard mine.length > 0 else { continue }
+                lm.enumerateEnclosingRects(forGlyphRange: mine, withinSelectedGlyphRange: NSRange(location: NSNotFound, length: 0), in: column.container) { r, stop in
+                    out.append((column.page, r.offsetBy(dx: column.frame.minX, dy: column.frame.minY)))
+                    if firstOnly { stop.pointee = true }
+                }
+                if firstOnly && !out.isEmpty { break }
             }
             return out
         }
-        func place(_ index: Int) -> (page: Int, y: CGFloat)? { rects(NSRange(location: index, length: 1)).first.map { ($0.page, $0.rect.minY) } }
+        func place(_ index: Int) -> (page: Int, y: CGFloat)? {
+            rects(NSRange(location: index, length: 1), firstOnly: true).first.map { ($0.page, $0.rect.minY) }
+        }
 
         var outline: [PaginatedPDF.OutlineItem] = []
         if o.bookmarks {
+            var levels = ["Title": 0]
+            var bodyStyles = Set<String>()
             ns.enumerateSubstrings(in: NSRange(location: 0, length: ns.length), options: [.byParagraphs, .substringNotRequired]) { _, r, _, _ in
                 guard r.length > 0, let id = storage.attribute(Styles.styleKey, at: r.location, effectiveRange: nil) as? String, !TOC.isTOCStyle(id) else { return }
                 let level: Int
-                if id == "Title" { level = 0 } else if let l = self.styles.resolved(id).outlineLevel { level = l + 1 } else { return }
+                if let cached = levels[id] {
+                    level = cached
+                } else if !bodyStyles.contains(id), let outline = self.styles.resolved(id).outlineLevel {
+                    level = outline + 1
+                    levels[id] = level
+                } else {
+                    bodyStyles.insert(id)
+                    return
+                }
                 let title = ns.substring(with: r).replacingOccurrences(of: "\t", with: " ").replacingOccurrences(of: "\u{FFFC}", with: "").trimmingCharacters(in: .whitespaces)
                 guard !title.isEmpty, let p = place(r.location) else { return }
                 outline.append(PaginatedPDF.OutlineItem(title: title, level: level, page: p.page, y: p.y))
@@ -101,7 +135,7 @@ extension TextDocument {
         var notes: [PaginatedPDF.Note] = []
         if o.comments {
             for (r, c) in CLI.commentsOf(storage) {
-                guard let first = rects(r).first else { continue }
+                guard let first = rects(r, firstOnly: true).first else { continue }
                 notes.append(PaginatedPDF.Note(page: first.page, rect: first.rect, text: c.text, author: c.author))
             }
         }

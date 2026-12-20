@@ -3,35 +3,46 @@ import Shared
 
 /// Cached slide pictures; reused while the slide (and the deck's look) are unchanged.
 final class ThumbnailCache {
-    private var cache: [UUID: (slide: Slide, look: Int, width: Int, image: NSImage)] = [:]
+    private typealias Entry = (slide: Slide, width: Int, number: Int, image: NSImage)
+    private let cache = RenderCache<UUID, Entry>(mebibytes: 32, capacity: 96)
 
-    static func look(_ d: Deck) -> Int {
-        var h = Hasher()
-        h.combine(d.theme.name)
-        h.combine(d.theme.colors.values.sorted())
-        h.combine(d.theme.majorFont)
-        h.combine(d.theme.minorFont)
-        h.combine(d.size.width)
-        h.combine(d.size.height)
-        h.combine(String(describing: d.master.background))
-        h.combine(d.master.objects.count)
-        h.combine(String(describing: d.master.titleStyle).hashValue)
-        h.combine(String(describing: d.master.bodyStyle).hashValue)
-        h.combine(d.layouts.count)
-        return h.finalize()
+    // One shared appearance per cache. Comparing the model avoids reflection and
+    // includes layout edits, theme mappings and master objects with unchanged counts.
+    struct Appearance: Equatable {
+        let size: CGSize
+        let theme: Theme
+        let master: Master
+        let layouts: [Layout]
+        let mediaVersion: UUID
+
+        init(_ deck: Deck) {
+            size = deck.size
+            theme = deck.theme
+            master = deck.master
+            layouts = deck.layouts
+            mediaVersion = deck.mediaVersion
+        }
     }
+    private var appearance: Appearance?
 
     func image(_ slide: Slide, index: Int, deck: Deck, width: Int) -> NSImage {
-        let look = Self.look(deck)
-        if let c = cache[slide.uid], c.slide == slide, c.look == look, c.width == width { return c.image }
+        let current = Appearance(deck)
+        if appearance != current {
+            cache.removeAll()
+            appearance = current
+        }
+        let number = Renderer.number(of: index, deck: deck)
+        if let c = cache[slide.uid], c.width == width, c.number == number, c.slide == slide { return c.image }
         var o = RenderOptions()
-        o.number = Renderer.number(of: index, deck: deck)
+        o.number = number
         let img = Renderer.nsImage(slide, deck: deck, pixelWidth: width, options: o)
-        cache[slide.uid] = (slide, look, width, img)
+        if let size = Renderer.bitmapSize(deck: deck, pixelWidth: width) {
+            cache.insert((slide, width, number, img), for: slide.uid, cost: size.width * size.height * 4)
+        }
         return img
     }
 
-    func clear() { cache = [:] }
+    func clear() { cache.removeAll(); appearance = nil }
 }
 
 final class ThumbnailRow: NSTableRowView {
@@ -147,7 +158,40 @@ final class ThumbnailsController: NSViewController, NSTableViewDataSource, NSTab
         NotificationCenter.default.addObserver(forName: NSView.frameDidChangeNotification, object: view, queue: .main) { [weak self] _ in
             guard let self else { return }
             self.table.noteHeightOfRows(withIndexesChanged: IndexSet(0..<self.table.numberOfRows))
+            // Row heights follow the sidebar width: keep the current slide in view after a resize.
+            self.revealCurrent()
         }
+    }
+
+    override func viewDidAppear() {
+        super.viewDidAppear()
+        // The first layout of a narrow window changes row heights after the initial scroll; reveal once it settles.
+        DispatchQueue.main.async { [weak self] in self?.revealCurrent() }
+    }
+
+    /// The row of the current slide (or the edited layout in master view).
+    var currentRow: Int? {
+        guard let owner else { return nil }
+        let row = masterMode ? owner.editedLayout.map { $0 + 1 } ?? 0 : owner.current
+        return row < table.numberOfRows ? row : nil
+    }
+
+    /// Scrolls the current slide's thumbnail fully into view (open, sidebar resize, selection change).
+    func revealCurrent() {
+        guard isViewLoaded, let row = currentRow, let clip = table.enclosingScrollView?.contentView else { return }
+        table.layoutSubtreeIfNeeded()
+        let r = table.rect(ofRow: row)
+        let visible = clip.documentVisibleRect
+        guard r.minY < visible.minY || r.maxY > visible.maxY else { return }
+        table.scrollRowToVisible(row)
+    }
+
+    /// The current slide's thumbnail lies within the visible part of the list.
+    var currentRowVisible: Bool {
+        guard let row = currentRow, let clip = table.enclosingScrollView?.contentView else { return false }
+        table.layoutSubtreeIfNeeded()
+        let r = table.rect(ofRow: row), visible = clip.documentVisibleRect
+        return r.minY >= visible.minY - 0.5 && r.maxY <= visible.maxY + 0.5
     }
 
     var deck: Deck { owner?.deck ?? Deck.makeDefault() }
@@ -161,13 +205,22 @@ final class ThumbnailsController: NSViewController, NSTableViewDataSource, NSTab
     /// Redraws only the slides that changed.
     func deckChanged(from old: Deck) {
         guard isViewLoaded else { return }
-        if masterMode || old.slides.count != deck.slides.count || old.slides.map(\.uid) != deck.slides.map(\.uid) || ThumbnailCache.look(old) != ThumbnailCache.look(deck) {
+        let current = deck
+        if masterMode || old.firstSlideNumber != current.firstSlideNumber ||
+            ThumbnailCache.Appearance(old) != ThumbnailCache.Appearance(current) ||
+            !old.slides.elementsEqual(current.slides, by: { $0.uid == $1.uid }) {
             table.reloadData()
         } else {
-            let changed = IndexSet(deck.slides.indices.filter { deck.slides[$0] != old.slides[$0] })
-            table.reloadData(forRowIndexes: changed, columnIndexes: [0])
+            var changed = IndexSet()
+            for i in current.slides.indices where current.slides[i] != old.slides[i] { changed.insert(i) }
+            if !changed.isEmpty { table.reloadData(forRowIndexes: changed, columnIndexes: [0]) }
         }
         syncSelection()
+    }
+
+    private var visibleRows: Range<Int> {
+        let rows = table.rows(in: table.visibleRect)
+        return rows.length > 0 ? rows.location..<NSMaxRange(rows) : 0..<0
     }
 
     func syncSelection() {
@@ -176,7 +229,8 @@ final class ThumbnailsController: NSViewController, NSTableViewDataSource, NSTab
         if masterMode {
             let sel = owner.editedLayout.map { $0 + 1 } ?? 0
             table.selectRowIndexes([sel], byExtendingSelection: false)
-            for row in 0..<table.numberOfRows {
+            revealCurrent()
+            for row in visibleRows {
                 guard let cell = table.view(atColumn: 0, row: row, makeIfNecessary: false) as? ThumbnailCell else { continue }
                 cell.selected = row == sel
                 cell.isCurrent = row == sel
@@ -185,8 +239,8 @@ final class ThumbnailsController: NSViewController, NSTableViewDataSource, NSTab
             return
         }
         table.selectRowIndexes(owner.slideSelection.filteredIndexSet { $0 < table.numberOfRows }, byExtendingSelection: false)
-        if owner.current < table.numberOfRows { table.scrollRowToVisible(owner.current) }
-        for row in 0..<table.numberOfRows {
+        revealCurrent()
+        for row in visibleRows {
             guard let cell = table.view(atColumn: 0, row: row, makeIfNecessary: false) as? ThumbnailCell else { continue }
             cell.selected = owner.slideSelection.contains(row)
             cell.isCurrent = row == owner.current
@@ -203,10 +257,11 @@ final class ThumbnailsController: NSViewController, NSTableViewDataSource, NSTab
         let layout = row == 0 ? nil : row - 1
         let objects = MasterView.sampleObjects(deck: deck, layout: layout)
         let scale = CGFloat(width) / deck.size.width
-        let img = NSImage(size: NSSize(width: CGFloat(width), height: (deck.size.height * scale).rounded()), flipped: true) { _ in
-            guard let ctx = NSGraphicsContext.current?.cgContext else { return false }
+        let img = NSImage(size: NSSize(width: CGFloat(width), height: (deck.size.height * scale).rounded()), flipped: true) { [weak self] _ in
+            guard let deck = self?.owner?.deck, let ctx = NSGraphicsContext.current?.cgContext else { return false }
+            if let layout, !deck.layouts.indices.contains(layout) { return false }
             ctx.scaleBy(x: scale, y: scale)
-            Renderer.drawMaster(deck: self.deck, objects: objects, in: ctx, layout: layout.map { self.deck.layouts[$0] })
+            Renderer.drawMaster(deck: deck, objects: objects, in: ctx, layout: layout.map { deck.layouts[$0] })
             return true
         }
         return img

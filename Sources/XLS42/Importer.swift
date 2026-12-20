@@ -22,7 +22,16 @@ enum SpreadsheetFile {
         return .csv
     }
 
+    /// Importers and file tests can still request the original cached cell values.
     static func read(_ data: Data, typeName: String = "") throws -> Workbook {
+        try read(data, typeName: typeName, calculate: false)
+    }
+
+    static func readCalculated(_ data: Data, typeName: String = "") throws -> Workbook {
+        try read(data, typeName: typeName, calculate: true)
+    }
+
+    private static func read(_ data: Data, typeName: String, calculate: Bool) throws -> Workbook {
         let detected = kind(of: data)
         let type = typeName.lowercased()
         let expected: Kind?
@@ -34,18 +43,22 @@ enum SpreadsheetFile {
         // An explicit workbook type (notably Revert) must never reinterpret
         // corrupt binary data as CSV and replace the user's document with it.
         if let expected, detected != expected { throw ZipError.corrupt }
+        var workbook: Workbook
         switch detected {
-        case .xls: return try XLSReader.read(data)
+        case .xls: workbook = try XLSReader.read(data)
         case .ods, .xlsx:
             let ods = detected == .ods
-            var workbook = ods ? try ODS.read(data) : try XLSX.read(data)
+            workbook = ods ? try ODS.read(data) : try XLSX.read(data)
+            // Reuse the same calculation for the preservation snapshot and the live editor.
             let reference = Calculator.recalculate(workbook)
+            if calculate { workbook = reference }
             workbook.packageSource = try OfficePackageSource(original: data, format: ods ? "ods" : "xlsx",
                 projection: ods ? ODS.write(reference) : XLSX.write(reference))
             return workbook
-        case .spreadsheetML: return try SpreadsheetML.read(data)
-        case .csv: return XLSX.readCSV(data, delimiter: isTSV(typeName) ? "\t" : nil)
+        case .spreadsheetML: workbook = try SpreadsheetML.read(data)
+        case .csv: workbook = XLSX.readCSV(data, delimiter: isTSV(typeName) ? "\t" : nil)
         }
+        return calculate ? Calculator.recalculate(workbook) : workbook
     }
 
     static func writePackage(_ workbook: Workbook, ods: Bool) throws -> Data {

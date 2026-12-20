@@ -49,7 +49,8 @@ enum PDFFilesAudit {
     static func imageData() -> Data {
         let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 8, pixelsHigh: 6, bitsPerSample: 8,
                                       samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
-        for y in 0..<6 { for x in 0..<8 { bitmap.setColor(.blue, atX: x, y: y) } }
+        var blue = [0, 0, 255, 255]
+        for y in 0..<6 { for x in 0..<8 { bitmap.setPixel(&blue, atX: x, y: y) } }
         return bitmap.representation(using: .png, properties: [:])!
     }
 
@@ -81,13 +82,27 @@ enum PDFFilesAudit {
         do {
             let doc = PDFDoc()
             try doc.read(from: fixture(), ofType: "com.adobe.pdf")
+            let mixed = PDFDocument(data: fixture(["", "Alpha", "", "Beta", ""]))!
+            let plain = try PDFOutput.textData(mixed, format: "TXT")
+            check("plain export preserves formatted text and page separators",
+                  plain == Data(PDFDoc.attributedText(mixed).string.utf8) && String(decoding: plain, as: UTF8.self).contains("Beta"))
+            let noGain = try PDFCompressor.compress(doc.pdf, level: .balanced, original: 1)
+            check("oversized compression reports no gain", noGain == nil)
+            let compressed = try PDFCompressor.compress(doc.pdf, level: .balanced, original: Int.max)
+            check("compression reopens with all pages and text", compressed.flatMap(PDFDocument.init(data:)).map {
+                $0.pageCount == 3 && $0.string?.contains("VISIBLE-TWO") == true
+            } == true)
             let metadataValue = "Original metadata"
             doc.extras.info.title = metadataValue
             doc.extras.dirty.insert(.info)
             let original = doc.pdf, originalBytes = doc.originalData
             do { try doc.read(from: Data("broken".utf8), ofType: "com.adobe.pdf"); check("invalid read throws", false) }
             catch { check("invalid read preserves model, source bytes and extras", doc.pdf === original && doc.originalData == originalBytes && doc.extras.info.title == "Original metadata") }
-            try doc.read(from: imageData(), ofType: "public.png")
+            let png = imageData()
+            var rgba = [Int](repeating: 0, count: 4)
+            NSBitmapImageRep(data: png)?.getPixel(&rgba, atX: 4, y: 3)
+            check("PNG fixture contains opaque blue pixels", rgba == [0, 0, 255, 255])
+            try doc.read(from: png, ofType: "public.png")
             check("image import replaces old PDF source and signature state", doc.pdf.pageCount == 1 && doc.originalData == nil && doc.signatures.isEmpty)
             check("image import cannot inherit previous PDF metadata", doc.extras.info.title.isEmpty && doc.extras.files.isEmpty && doc.extras.labels.isEmpty)
 

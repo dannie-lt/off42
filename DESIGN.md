@@ -1,4 +1,84 @@
-# off42 — design system
+# off42 — design systems
+
+## Two design systems — decided 2026-12-19
+
+OFF42 has exactly two design systems. Every interface belongs to one of them.
+
+| System | Platforms | Basis |
+|---|---|---|
+| **Apple** | macOS, iOS and iPadOS | Apple's Human Interface Guidelines: AppKit/SwiftUI/UIKit, system fonts, system materials and colours, Apple's window, toolbar, sidebar and inspector patterns. Its own layouts, components and tokens. |
+| **Cross-platform** | Windows, Linux, Android and web | One shared look across these four. The web kit (`web/src/shell`) is its reference; win42, egui42 and the Android app follow it, each with its native controls and menus. |
+
+- Neither system copies the other's layouts, chrome or components. A cross-platform screen is not modelled on the Mac,
+  and an Apple screen is not modelled on the web app.
+- Shared by both: product names, command names and shortcuts' meaning, localization catalogs, file behaviour and
+  results, app icons and the group mark, and each app's accent hue. Interface icons are not shared (below).
+- Each system keeps its own tokens (spacing, radii, sizes, materials) and component specs. Sections below that describe
+  a platform belong to that platform's system.
+- **Two interface icon sets** (decided 2026-12-19). The cross-platform system uses the suite icon set (below).
+  The Apple system gets its own set, drawn by OFF42: as close as possible to the suite icons (same metaphors and
+  shapes), adjusted for Apple platforms — stroke weights and optical sizes matched to SF Symbols, outline and filled
+  variants, alignment to the text baseline and cap height. It does not switch to stock SF Symbols. Until the Apple
+  set exists, Apple code keeps drawing the suite set through `NSImage.suite` and `Image(suite:)`.
+  The Apple set is drawn (2026-12-19): all 209 suite names, three weights, sizes 16/18/22 pt, 109 with a fill.
+  Its rules and owner decisions are in [design/icons/APPLE-ICONS.md](design/icons/APPLE-ICONS.md), its source is
+  `design/icons/apple-icons.json`, and `scripts/apple-icons.py` checks it and writes the preview sheet. Since
+  2026-12-19 it is wired in: `scripts/gen-apple-icons.py` generates `Sources/Shared/AppleIconData.swift`,
+  `AppleIcon` draws it in Core Graphics, `NSImage.suite`/`SuiteIcon.image` use it first on Apple platforms, and
+  SwiftUI apps use `AppleIconView`. The suite-icon selftest draws every Apple icon at 16/18/22 pt in light and
+  semibold and checks that fills are not lighter than outlines. Ten Apple-only icons with no suite counterpart yet
+  were added on 2026-12-19 (`appleOnly` in the JSON): handset, hangUp, video (video camera), inbox (tray), send
+  (paper plane), reply, forward, replyAll, percent and currency (banknote). The JSON's own `sfSymbols` map is checked
+  before the suite's: "phone"/"phone.fill"/"phone.arrow.up.right" draw the call handset (the suite name `phone`, a
+  smartphone, stays reachable as "iphone"), "phone.down.fill" hangUp, "video*" the video camera while "camera" stays
+  the photo camera, "tray*", "paperplane*", "arrowshape.turn.up.*", "percent", "dollarsign"/"eurosign"/"banknote".
+  Apple `rotateLeft` is now the mirror image of `rotate` (counterclockwise; it used to turn clockwise like Rotate
+  Right). The selftest asserts these resolutions, that a mapped name maps to itself, and the rotate mirror. The suite
+  set's own `rotateLeft` still turns clockwise (cross-platform fix pending).
+- **Apple system shapes — decided 2026-12-19, implemented in code 2026-12-19 (`Stage42` constants).** Rounded rectangles, not capsules. Corner radii in
+  pt: windows and floating cards 14, the bottom tool dock 16, buttons 10 (the dock's primary button 12), text fields 8,
+  small tags and key labels 6. Dock items are an icon with a label below. A full circle is used only for call, record
+  and capture buttons and for avatars. The Mac interface sketches (a private canvas from the 2026-12-19 UI/UX
+  audit) follow these values, and so does the Mac code since the redesign below.
+- **Apple shell — implemented 2026-12-19, local, not released.** Shared parts (`Sources/Shared`):
+  - `ToolStrip` floats as a `FloatingDock` at the bottom of the editor (icon + label, radius 16, material popover),
+    above the status line, hidden while typing and back after a pause or when the pointer nears the bottom; groups
+    are split by thin separators; `.labeledTool(Command, label)` gives a tool a short dock name;
+    `OFF42_CLASSIC_STRIP=1` restores the old title-bar strip. "Hide All Panels" also hides docks.
+  - Commands palette: View › Commands… ⇧⌘O in every app (`CommandPalette`), searching all enabled menu commands.
+    ⌘K keeps its Mac meaning (Insert Link) where an editor has links, so the palette does not use it.
+  - Inspector section headers are sentence case, 13 pt semibold; status line has no top rule; the toolbar search
+    field is 150–200 pt; the welcome window's location buttons are rounded rectangles.
+  - Per app: a mode switch in the title bar with its own dock and one primary labelled button — DOC42
+    Write/Review/Layout (rulers only in Layout, format bar next to the selection, empty-document actions), XLS42
+    Data/Formulas/Print (sheet segments and selection totals in floating panels), PPT42 Slides/Animation/Rehearse
+    (dark stage, insert dock with Show, format dock over the selection, glass inspector card), PDF42
+    Read/Markup/Forms/Pages (Read without a dock, colour card at a text selection, Sign walks signature fields,
+    page deletion confirms), IMG42 View/Markup/Adjust (dark stage, Adjust dock with Reset/Done, 4-line info),
+    SCN42 dark stage with a round Scan button (Space) and presets, LBL42 Label/Sheet with an insert dock and a hidden
+    inspector. EML42, CAL42, NOT42 and COM42 follow their sketches (see README) and share the package.
+- **Polish pass — 2026-12-19, local, not released.** Rules added after a visual review of all eleven apps:
+  - Content is never hidden under a floating dock: scroll views reserve a bottom inset of dock height + 24 pt and
+    follow the dock when it fades out while typing (DOC42, XLS42 incl. sheet tabs, SCN42, PDF42). A dock is centred
+    on its own stage pane, not on a window with a sidebar (PDF42, SCN42, PPT42 next to the inspector card).
+  - Docks never show disabled tools (they hide or go to More), labels stay short in every language
+    (`.labeledTool`), at most ~7 tools plus colour/More (IMG42 markup: Pointer, Selection▾, Sketch, Shapes▾, Text,
+    Sign, Style▾, colours, More▾). Dock button icon and label are centred as one block.
+  - Side-panel tab switches are rounded rectangles with an accent-tinted selected tab (PDF42 sidebar and inspector,
+    COM42 Chats/Contacts/Calls, EML42 filter, LBL42 data modes) — no capsule `NSSegmentedControl` in panels.
+  - Transient messages are toast cards (radius 14) under the title bar that fade after ~3 s; warnings and messages
+    with an action stay with a close button (SCN42, LBL42). The Shared `BannerView` remains for errors with an action.
+  - Selection cards sit above the selection (below when there is no room) and never cover it: PPT42 format card
+    (material, radius 12, 36 pt clear of the rotation handle), PDF42 colour card (10 pt gap).
+  - Mode-bound panels: a document opens in its first mode (IMG42 View); Adjust and Markup never show together;
+    opening a panel never resizes the window. IMG42 fades the title bar and View dock after 2 s without pointer
+    movement in View mode.
+  - PPT42 fits the slide left of the inspector card; inspector labels sit above fields (PPT42); colours are swatch
+    wells (theme colours + Other…). PDF42 has a Markups list (⌃⌥⌘M) with numbered margin markers and Sign Here
+    places a signature into the chosen field. DOC42 margin comment cards narrow, then collapse to initials markers.
+    SCN42 is always dark with the page strip on the right. EML42 shows attachments right under the body.
+  - The toolbar mode switch's accessibility/customization label is the key "Work Mode" (the key "Mode" is the
+    statistics term in XLS42).
 
 off42 has native macOS and Windows implementations of PDF42, DOC42, XLS42, IMG42, PPT42 and SCN42.
 The Swift/macOS apps share the **Shared** module (`Sources/Shared`); the Rust/Windows apps share native Windows infrastructure.
@@ -9,8 +89,8 @@ and scope; detailed build logs, executable identities and installation history a
 
 ## Principles
 
-- **Native on each platform.** macOS uses AppKit, system fonts, the suite icon set and system colours (light/dark).
-  Windows uses Rust and native Windows controls. Core editing works offline; each implementation documents its
+- **Native on each platform, within its design system.** macOS uses AppKit, system fonts and system colours
+  (light/dark) under the Apple system. Windows uses Rust and native Windows controls under the cross-platform system. Core editing works offline; each implementation documents its
   own framework and runtime dependencies.
 - **Quiet main toolbar.** Only frequent actions; tools for the current mode live in the tool strip.
 - **One command — one definition.** A `Command` (title, SF Symbol, shortcut, selector) builds the menu item,
@@ -73,8 +153,8 @@ See [rust/README.md](rust/README.md) for formats, dependencies and verification 
 
 ### Windows window layout
 
-The Win32 shell (`win42`, `chrome.rs` and `native.rs`) follows the same structure as the web apps so that the web,
-Windows and Linux versions look alike. Every element stays a native control or the native menu bar; the host only
+The Win32 shell (`win42`, `chrome.rs` and `native.rs`) follows the cross-platform design system: the same structure
+as the web apps, so that the web, Windows and Linux versions look alike. Every element stays a native control or the native menu bar; the host only
 paints them.
 
 ```
@@ -92,7 +172,7 @@ paints them.
 ```
 
 - Start window (`start_window.rs`, geometry in `start_layout.rs`), shown at launch without a file and by File > New
-  Window, the same window as the Mac's and egui42's: a tinted 280 px left column (app mark, product name, tagline,
+  Window, the same window as egui42's and the web app's: a tinted 280 px left column (app mark, product name, tagline,
   the primary "New …" pill with Ctrl+N — "Open …" for IMG42 —, Open… with Ctrl+O, IMG42's Open Folder…, the language
   at the bottom, which restarts the app in the chosen language, and "Version …" under it) and on the right the "New"
   and "Recent" tabs. "New"
@@ -195,7 +275,7 @@ editing commands. In the web scanner, manual and assistant moves update the same
   Return/Tab/Shift-Tab/Ctrl-/ call the engine helpers; Undo/Redo is the editor's own history (`TextHistory`), so the
   toolbar buttons and menu items are disabled when there is nothing to undo or redo; the Markup view uses the same
   editor. Both kinds have a status bar under the text (Line n, Column n; language · encoding · LF/CRLF). Its right end
-  holds the DOC42 view buttons (Word-style icons, approved 2026-12-08, same on every platform), then zoom. Views adapt
+  holds the DOC42 view buttons (Word-style icons, approved 2026-12-08, same in every cross-platform host; Apple apps follow the Apple system), then zoom. Views adapt
   to the format: docx/odt/rtf/doc = Pages + Continuous; md/html = Continuous + Text; epub = Continuous only;
   txt/source = Text only (no buttons). Shortcuts ⌘/Ctrl+1/2/3 on desktop; ⌥⌘/Ctrl+Alt+1/2/3 on the web (browsers keep
   ⌘/Ctrl+digits for tabs). Wrap Lines is remembered in `localStorage` (`off42.doc.text.wrap`). There is no Export or
@@ -204,8 +284,9 @@ editing commands. In the web scanner, manual and assistant moves update the same
 
 ## Web kit and app layout (`web/src/shell`, `web/src/apps`, `web/src/shared`) — added 2026-12-03
 
-The web apps share one frame and one set of controls, modelled on the macOS apps so the browser and the Mac look and work
-alike. Apps compose these pieces; they do not style their own controls.
+The web apps share one frame and one set of controls. This kit is the reference of the cross-platform design system:
+Windows, Linux and Android follow it. It is not modelled on the Mac apps, which follow the Apple system.
+Apps compose these pieces; they do not style their own controls.
 
 - **Code layout**: `shell/util.ts` (names, MIME, downloads), `shell/ui.ts` (snackbar, buttons, dialogs, menus, menu
   bar), `shell/app.ts` (app list, routing, top bar, recent files, home screen, editor frame, zoom, edit sessions),
@@ -221,7 +302,7 @@ alike. Apps compose these pieces; they do not style their own controls.
   show/hide toggles and remembers them per app; below 900 px they open over the canvas. The three grid columns are
   fixed (sidebar, canvas, inspector), so an editor with only an inspector (Spreadsheets) keeps its canvas in the middle;
   a hidden panel has no border and adds nothing to the page width.
-- **Tool strip** (as in the macOS apps): `toolbar` entries separated by `'sep'` become capsule groups — 4.5 % text
+- **Tool strip**: `toolbar` entries separated by `'sep'` become capsule groups — 4.5 % text
   fill, 8 % hairline, radius 8, 3/4 px padding, 8 px between groups and 2 px between controls; buttons 30 × 26 with
   17 px symbols, hover 7 %, "on" (`aria-pressed`/`aria-checked`) = app accent 18 % with an accent icon.
 - **Inspector**: `section(title, rows)` (collapsible, 12 px semibold header), `row(label, control)` (84 px label
@@ -243,7 +324,8 @@ alike. Apps compose these pieces; they do not style their own controls.
 - **App accents** follow the icons (`make_icon.swift`, darker end of each gradient): DOC `#1659D6`, XLS `#0E8A4A`,
   PPT `#E5671A`, PDF `#D81E35`, IMG `#6A2BD9`, LBL `#E2522C`; lighter variants in the dark theme.
 - **App icons** come from `scripts/make_icon.swift`. The web drawer, iPhone and iPad library, and Android navigation display the full-colour artwork for each editor. `scripts/export-app-icons.sh` copies the artwork to the platform resources and exports desktop icons. Run `sh scripts/export-app-icons.sh --check` to compare the seven mobile and web sets with the desktop PNGs. The suite's group mark (combined apps, favicons) is exported by `python3 scripts/export-suite-icon.py`.
-- **Start screen** (`buildFileApp`, approved 2026-12-04; the same structure on Mac, Windows, Linux and web): under a slim
+- **Start screen** (`buildFileApp`, approved 2026-12-04; the same structure on Windows, Linux and web; the Mac start window follows
+  the Apple system): under a slim
   top bar (☰ drawer, wordmark, Help) a 280 px left column (`.home-side`, `--chrome` tint, border on its inner edge) with
   the 64 px app icon, name, one line (`home.about.<app>`), *New …* (`pill-button`, primary) and *Open…*
   (`outline-button`, Ctrl/⌘+O shown), the formats and the language menu at the bottom. Right: a segmented tab list
@@ -305,10 +387,11 @@ One catalogue (`rust/crates/fonts42/catalogue.json`) serves every platform; see 
 
 ## Linux window (`crates/egui42`)
 
-The egui host follows the web app's approved layout so the web, Windows and Linux apps look alike. One host draws all
+The egui host follows the cross-platform design system: the web app's approved layout, so the web, Windows and Linux
+apps look alike. One host draws all
 seven apps from the `App` contract; app models are unchanged.
 
-- **Start window** (no file argument), the same window as the Mac's and win42's (`suite42_app::start`): a 280 pt
+- **Start window** (no file argument), the same window as win42's and the web app's (`suite42_app::start`): a 280 pt
   tinted left column with the drawer button and app mark, product name, tagline, the primary "New …" (IMG42: "Open
   …"), Open…, IMG42's Open Folder… and the language at the bottom (applies after restart); on the right the "New"
   tab (the app's filters as segmented buttons or drop-downs, the blank card, the app's template cards with preview,
@@ -358,6 +441,8 @@ seven apps from the `App` contract; app models are unchanged.
   to PNG (`linux-ui-shots` artifact).
 
 ## Window layout (macOS)
+
+This section belongs to the Apple design system. It records the current macOS layout; the system may change it.
 
 Typical PDF42 layout; other apps add their own formula bar, notes, inspectors or scan settings:
 
@@ -877,6 +962,8 @@ controllers, so recent-file actions must not assume every app has an `NSDocument
 | ⇧⌘\ | temporarily hide/restore all panels |
 | ⌘1…⌘9 | tools / modes of the current tool strip |
 | ⇧⌘K | insert signature or seal (shared library) |
+| ⇧⌘O | Commands palette (Apple system) |
+| ⌘K | Insert Link where the editor has links; not the palette |
 | ⇧⌘I | insert image |
 | ⌘B ⌘I ⌘U | bold, italic, underline in document/text editing contexts; SCN42 uses ⌘B for Scan |
 | ⌥⌘D / ⌥⌘V | digital signature: sign / verify |
@@ -939,7 +1026,9 @@ documented by the app: PPT42 uses ⇧⌘P for Play from Current Slide and remove
 
 ## Suite icon set — approved 2026-12-08
 
-One drawing per icon on every platform, the brand's own style (canvas page 15, "Значки и графика").
+One drawing per icon in the brand's own style (canvas page 15, "Значки и графика"). This is the cross-platform
+system's icon set (Windows, Linux, Android, web). The Apple system will have its own set derived from it; until then
+Apple code uses this set too (see "Two design systems").
 
 - Source: `design/icons/suite-icons.json` — SVG path data on a 24-unit grid, stroke 1.6, round caps and joins, corner
   radius 2–3; `F:` marks a filled shape. `aliases` gives second names; `sfSymbols` maps the SF Symbol names Apple
@@ -1715,6 +1804,42 @@ The document and presentation importers preserve the source when converting refl
 Each tool opens at `/app/<language>/<tool>/`. The entry page explains the available operations beside the open and create controls. The drawer and browser history switch tools in the current tab. Document, spreadsheet and presentation editors offer a blank file. The image editor shows the opened image, its pixel dimensions, rotation, horizontal reflection and Undo/Redo.
 
 ## Phone and tablet editors
+
+iPhone and iPad follow the Apple design system with macOS. Android and the browser follow the cross-platform system.
+
+- **Apple system on iPhone and iPad — implemented 2026-12-19, local, not released.** Until then the iOS screens used
+  the mobile kit shared with Android (capsule chips and buttons, a floating FAB, a drawer, Material icons). The kit
+  (`ios/OFF42/Views/Phone/Kit.swift`, `Theme.swift`) now follows the Mac's Apple system; screens keep their layout
+  where it already fits iOS and change where it did not:
+  - System semantic colours (`systemBackground`, `secondarySystemBackground`, `tertiarySystemFill`, `label`,
+    `secondaryLabel`, `separator`), system text styles with Dynamic Type, bars in the system `.bar` material.
+    The app accent hues stay the shared ones; the "on" container is the accent tint with accent text.
+  - OFF42's Apple icon set (`ios/OFF42/Support/AppleIconData.swift`, generated with the Mac's by
+    `scripts/gen-apple-icons.py`; drawn by `AppleIcon`): `Image(suite:)` draws it first, the suite set only for a
+    name the Apple set lacks. Back is the chevron, More the horizontal ellipsis, the device place is "iphone".
+  - Radii as on the Mac (`Theme.cardRadius` 14, `dockRadius` 16, `buttonRadius` 10, `primaryRadius` 12,
+    `fieldRadius` 8, `tagRadius` 6). No capsules: choice buttons, search fields, tags and page hints are rounded
+    rectangles; circles only for colour swatches, avatars, capture and close-sheet buttons.
+  - Home (files): a top row with Places (left), list/grid and "+" (right), the large title, a full-width search
+    field, choice buttons for the file types. Places open as a system sheet on iPhone (not a drawer with a scrim) and
+    stay docked as a sidebar at regular width. "+" in the top row replaces the floating Create button; inside a
+    folder the Create button stays at the bottom right as the accent rounded rectangle (radius 12).
+  - Editor tools: the bottom action bar is a floating dock (material, radius 16, icon over a short label, at most
+    five, active tool accent-tinted, centred, at most 460 pt wide), as on the Mac. The keyboard tool strip is a
+    material bar. Edit mode ends with the word Done in the accent. Sheets use the system corners and grabber with a
+    round grey close button; toasts and banners are cards (radius 14).
+  - Per app (same pass): DOC42 keeps a light bar over the white page in Dark Mode on iPhone (reading and Pages);
+    find hides the page hint and Edit. XLS42 sheet tabs sit under the formula bar (rounded rectangles, current one
+    accent-tinted, "+" first, 44 pt rows); dock Format, Insert, Sum, Sort, Filter, Chart; Freeze in More; the dock
+    hides while typing. PPT42: Edit is the word in the bar next to Play (no floating button); edit-mode dock Format,
+    Insert, Text, Layout, Notes; the stage stays light for editing, dark only in the slide show. PDF42 markup tools
+    and SCN42 Add Pages are floating docks; page number and tool hint float as small cards above the dock. IMG42
+    viewer and markup and SCN42 Edges are black stages with a dark-scheme navigation bar; dock labels are short
+    (Rotate, Flip). SCN42's home is titled Scans with its own empty text. LBL42's Print is the fifth dock item.
+  - iPad (regular width): one top bar — back chevron, sidebar switch, title and state at the left, the app's tools
+    centred, Undo/Redo and the screen's own items at the right; when the tools do not fit (portrait, Split View) they
+    move to a centred format bar under it. The inspector is 320 pt, the status bar 32 pt on the bar material. Every
+    editor takes its product's accent (SCN42 teal, not PDF red). Settings is an inset-grouped form.
 
 - On iPhone, section, file list and editor use successive screens in both orientations. iPad uses the system split view. The width of the slide editor itself determines whether thumbnails are beside the slide (600 pt or more) or below it. Spreadsheet rows and sheet tabs provide at least 44 pt of touch height.
 - Android uses bottom navigation in compact windows and a navigation rail in wider windows. The file list and editor share a row only when the window is expanded and has enough height. At less than 600 dp of editor width the export toolbar groups formats in the **Save as** menu. Changing the window layout preserves the selected worksheet and its pending edit.

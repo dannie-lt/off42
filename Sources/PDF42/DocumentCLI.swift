@@ -40,7 +40,9 @@ extension ToolsCLI {
                 if spec == "clear" { while root.numberOfChildren > 0 { root.child(at: 0)?.removeFromParent() }; continue }
                 if spec.hasPrefix("headings") {
                     let levels = Int(spec.split(separator: ":").last ?? "") ?? 2
-                    let found = HeadingDetector.headings(pdf, maxLevels: levels, ocr: false)
+                    let found: [HeadingDetector.Heading]
+                    do { found = try HeadingDetector.headings(pdf, maxLevels: levels, ocr: false) }
+                    catch { fail(error.localizedDescription) }
                     HeadingDetector.insert(found, into: root)
                     print("headings: \(found.count)")
                     continue

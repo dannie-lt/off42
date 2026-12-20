@@ -265,7 +265,7 @@ fn gs1(value: &str) -> Result<(String, String), String> {
             }
             _ => {}
         }
-        if ai.starts_with("01") || ai.starts_with("02") {
+        if ai == "01" || ai == "02" {
             let check = {
                 let body = &field[..13];
                 let sum: u32 = body
@@ -930,5 +930,11 @@ mod tests {
         assert!(barcode_png(Format::Qr, "1234567890", 3.0).is_err());
         assert!(barcode_png(Format::Code128, "Привет", 100.0).is_err());
         assert!(barcode_png(Format::Aztec, "\n", 35.0).is_err());
+    }
+
+    #[test]
+    fn gs1_longer_ai_starting_with_01_does_not_panic() {
+        assert!(encode_value(Format::Gs1_128, "(0100)123456789012").is_ok());
+        assert!(encode_value(Format::Gs1_128, "(010)1234567890123").is_ok());
     }
 }

@@ -609,7 +609,7 @@ final class FakeScanner: ScannerBackend {
             status = .scanning(0)
             DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + pageTime) {
                 let s = 75 / raw.dpi
-                let img = Bitmap(raw.image, gray: false).resized(width: Int(Double(raw.image.width) * s), height: Int(Double(raw.image.height) * s)).cgImage()
+                let img = Bitmap(raw.image, width: Int(Double(raw.image.width) * s), height: Int(Double(raw.image.height) * s), gray: false).cgImage()
                 DispatchQueue.main.async {
                     guard self.generation == token else { return }
                     self.status = .ready
@@ -695,7 +695,7 @@ final class FakeScanner: ScannerBackend {
         guard width.isFinite, height.isFinite, width >= 1, height >= 1, width <= 32768, height <= 32768,
               width * height <= 256_000_000 else { return nil }
         let gray = r.colorMode != .color
-        let bmp = Bitmap(image, gray: gray).resized(width: Int(width), height: Int(height))
+        let bmp = Bitmap(image, width: Int(width), height: Int(height), gray: gray)
         guard let out = bmp.cgImage() else { return nil }
         return RawScan(image: out, dpi: Double(r.resolution))
     }

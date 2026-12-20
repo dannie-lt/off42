@@ -7,10 +7,11 @@ extension DocWindowController {
     /// saving that keeps the file's own text everywhere it was not edited.
     func auditMarkup() -> Bool {
         var checked = 0, failed = 0
-        func check(_ condition: Bool, _ name: String) {
+        func check(_ condition: Bool, _ name: String, _ actual: @autoclosure () -> String = "") {
             checked += 1
             if !condition { failed += 1 }
-            print("\(condition ? "PASS" : "FAIL") DOC markup: \(name)")
+            let detail = condition ? "" : actual()
+            print("\(condition ? "PASS" : "FAIL") DOC markup: \(name)" + (detail.isEmpty ? "" : " — got \(detail.debugDescription)"))
         }
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("doc42-markup-\(UUID().uuidString)")
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -193,10 +194,15 @@ extension DocWindowController {
         try? doc.read(from: Data(markdown.utf8), ofType: "net.daringfireball.markdown")
         check(editor.markupSource == nil && saved(doc) == markdown, "rereading the file closes the markup view without applying it")
 
+        // The Text button chose the view for Markdown/HTML; the HTML checks below start from the Continuous view.
+        check(UserDefaults.standard.integer(forKey: "doc.view.markup") == DocView.text.rawValue, "the chosen Text view is remembered for Markdown/HTML")
+        UserDefaults.standard.removeObject(forKey: "doc.view.markup")
+
         // HTML: whole page kept, find works in the markup, Save As to another format hides the switch.
         guard let (hdoc, heditor, hwindow, hundo) = open("page.html", html, type: "public.html") else { return false }
         defer { hundo.removeAllActions(); hdoc.updateChangeCount(.changeCleared); heditor.close(); hdoc.close() }
         settle(hwindow)
+        check(heditor.markupSource == nil && heditor.currentView == .continuous, "HTML opens in the Continuous view by default")
         check(!heditor.statusBar.views.isHidden && heditor.statusBar.views.available == [.continuous, .text] && saved(hdoc) == html,
               "HTML page shows the Continuous | Text buttons and saves byte for byte")
         gesture(hundo) { _ = type("delta", over: "gamma", in: heditor.textView) }
@@ -206,10 +212,11 @@ extension DocWindowController {
         check(saved(hdoc) == html.replacingOccurrences(of: "gamma", with: "delta").replacingOccurrences(of: "Alpha", with: "<u>Alpha</u>"),
               "HTML underline adds <u> around the selection only")
         hundo.undo(); settle(hwindow)
+        check(saved(hdoc) == html.replacingOccurrences(of: "gamma", with: "delta"), "Undo removes only the HTML underline", saved(hdoc))
         heditor.setMarkupSource(shown: true)
         settle(hwindow)
         if let p = heditor.markupSource {
-            check(p.textView.string.contains("<p class=\"x\">Alpha <b>beta</b> delta.</p>"), "HTML markup view shows the page source")
+            check(p.textView.string.contains("<p class=\"x\">Alpha <b>beta</b> delta.</p>"), "HTML markup view shows the page source", p.textView.string)
             heditor.findAction(nil)
             settle(hwindow)
             check(p.scroll.isFindBarVisible, "Find opens the find bar of the markup view")
@@ -217,7 +224,7 @@ extension DocWindowController {
         }
         gesture(hundo) { heditor.setMarkupSource(shown: false) }
         check(hdoc.storage.string.contains("Uno") && saved(hdoc) == html.replacingOccurrences(of: "gamma", with: "delta").replacingOccurrences(of: "One", with: "Uno"),
-              "HTML markup edit applies and saves as typed")
+              "HTML markup edit applies and saves as typed", saved(hdoc))
         hdoc.fileType = "org.openxmlformats.wordprocessingml.document"
         heditor.updateStatusBar()
         check(heditor.statusBar.views.available == [.pages, .continuous] && heditor.statusBar.views.button(.text).isHidden

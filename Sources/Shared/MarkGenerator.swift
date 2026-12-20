@@ -554,7 +554,7 @@ public final class MarkGeneratorController: NSWindowController, NSWindowDelegate
         switch mode {
         case .seal:
             let spec = sealSpec, seed = sealImpression
-            DispatchQueue.global(qos: .userInitiated).async {
+            DispatchQueue.global(qos: .userInitiated).async { [weak self] in
                 let image = SealGenerator.render(spec, impression: seed)
                 DispatchQueue.main.async { [weak self] in
                     guard let self, token == self.generation else { return }
@@ -567,7 +567,7 @@ public final class MarkGeneratorController: NSWindowController, NSWindowDelegate
                 return
             }
             let seeds = copySeeds, pen = self.pen
-            DispatchQueue.global(qos: .userInitiated).async {
+            DispatchQueue.global(qos: .userInitiated).async { [weak self] in
                 for (i, seed) in seeds.enumerated() {
                     let image = learned.render(impression: seed, ink: color, pen: pen)
                     DispatchQueue.main.async { [weak self] in
@@ -593,9 +593,9 @@ public final class MarkGeneratorController: NSWindowController, NSWindowDelegate
             buildVariantRows()
             let pen = self.pen
             let jobs = rowNames.enumerated().flatMap { r, name in designs[r].enumerated().map { (r, $0.offset, name, shown($0.element)) } }
-            DispatchQueue.global(qos: .userInitiated).async {
+            DispatchQueue.global(qos: .userInitiated).async { [weak self] in
                 // Tiles render in parallel: several names with personal seals made the dialog wait seconds for the last rows.
-                DispatchQueue.concurrentPerform(iterations: jobs.count) { i in
+                DispatchQueue.concurrentPerform(iterations: jobs.count) { [weak self] i in
                     let (r, v, name, design) = jobs[i]
                     let seal = Self.seal(design, for: name)
                     let image = seal.map { SealGenerator.render($0, impression: 1) }

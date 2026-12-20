@@ -5,6 +5,8 @@ import PDFKit
 enum Tool: Int, CaseIterable {
     case select, highlight, underline, strikeOut, ink, rectangle, oval, whiteout, text, note
     case editText, redact, textField, checkBox, choiceField, link, crop
+    /// Markup mode's eraser (Apple design, 2026-12-19): a click removes the markup under the pointer.
+    case eraser
 
     var title: String {
         switch self {
@@ -25,6 +27,7 @@ enum Tool: Int, CaseIterable {
         case .choiceField: return L("Dropdown List")
         case .link: return L("Link")
         case .crop: return L("Crop Tool")
+        case .eraser: return L("Eraser")
         }
     }
 
@@ -47,6 +50,7 @@ enum Tool: Int, CaseIterable {
         case .choiceField: return "filemenu.and.selection"
         case .link: return "link"
         case .crop: return "crop"
+        case .eraser: return "eraser"
         }
     }
 
@@ -68,7 +72,7 @@ enum Tool: Int, CaseIterable {
     var isFormField: Bool { self == .textField || self == .checkBox || self == .choiceField }
 
     /// Tools that only drag out a rectangle (no colour).
-    var isAreaTool: Bool { self == .link || self == .crop }
+    var isAreaTool: Bool { self == .link || self == .crop || self == .eraser }
 
     var fieldKind: PDFTools.FieldKind { self == .checkBox ? .checkBox : self == .choiceField ? .choice : .text }
 }

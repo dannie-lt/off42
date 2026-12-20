@@ -400,8 +400,6 @@ extension DocWindowController {
         let available = markupSession != nil
         let view = currentView
         statusBar.views.show(availableViews, current: view)
-        statusBar.layout.isHidden = view != .pages
-        statusBar.layout.selectedSegment = view == .pages ? paged.viewMode.rawValue : -1
         // Text icon: code brackets for markup and source, lines for plain text.
         statusBar.views.button(.text).image = Theme42.symbol(sourceLanguage?.isCode == false ? "text.alignleft" : DocView.text.symbol, size: 11)
         // Undo of a Markdown/HTML document restores source text (registered here), not text view operations.

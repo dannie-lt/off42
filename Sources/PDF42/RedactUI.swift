@@ -50,7 +50,8 @@ enum RedactionRaster {
             if CGImageDestinationFinalize(dest), let provider = CGDataProvider(data: jpeg),
                let j = CGImage(jpegDataProviderSource: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent) { picture = j }
         }
-        let observations = EditorWindowController.recognizeText(in: image)
+        // The searchable layer is optional here. Redaction must still remove the covered pixels.
+        let observations = (try? EditorWindowController.recognizeText(in: image)) ?? []
         let data = NSMutableData()
         var box = media
         guard let consumer = CGDataConsumer(data: data), let ctx = CGContext(consumer: consumer, mediaBox: &box, nil) else {
@@ -109,6 +110,9 @@ extension EditorWindowController {
         alert.alertStyle = .warning
         alert.messageText = L("Apply %d redactions?", marks.count)
         alert.informativeText = L("Text, images and annotations under the marked areas will be removed from the document. Once the document is saved this cannot be undone: the removed content is not in the file anymore.")
+        // Show what changes (Apple design, 2026-12-19): which pages lose content.
+        let pageNumbers = Array(Set(marks.compactMap { mark in pdf.index(for: mark.1) + 1 })).sorted()
+        alert.informativeText = L("Pages: %@", Self.pageList(pageNumbers)) + "\n\n" + alert.informativeText
         alert.addButton(withTitle: L("Apply Redactions"))
         alert.addButton(withTitle: L("Cancel"))
         alert.beginSheetModal(for: window) { [self] response in

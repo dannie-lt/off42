@@ -57,14 +57,20 @@ final class SlideCanvas: NSView {
 
     var fitScale: CGFloat {
         let v = visibleSize, s = deck.size
-        return max(0.05, min((v.width - margin * 2) / s.width, (v.height - margin * 2) / s.height))
+        return max(0.05, min((v.width - margin * 2 - rightReserve) / s.width, (v.height - margin * 2 - bottomReserve) / s.height))
     }
 
     var scale: CGFloat { zoom ?? fitScale }
 
+    /// Room kept free at the bottom for the floating insert dock, so the fitted slide is not covered by it.
+    var bottomReserve: CGFloat = 0 { didSet { if bottomReserve != oldValue { updateFrame() } } }
+    /// Room kept free at the right for the floating inspector card: the fitted slide centres in the stage left of it,
+    /// and a zoomed slide can scroll out from under it.
+    var rightReserve: CGFloat = 0 { didSet { if rightReserve != oldValue { updateFrame() } } }
+
     var origin: CGPoint {
         let s = deck.size
-        return CGPoint(x: max(margin, (bounds.width - s.width * scale) / 2).rounded(), y: max(margin, (bounds.height - s.height * scale) / 2).rounded())
+        return CGPoint(x: max(margin, (bounds.width - rightReserve - s.width * scale) / 2).rounded(), y: max(margin, (bounds.height - bottomReserve - s.height * scale) / 2).rounded())
     }
 
     var slideRect: CGRect { CGRect(origin: origin, size: CGSize(width: deck.size.width * scale, height: deck.size.height * scale)) }
@@ -75,11 +81,12 @@ final class SlideCanvas: NSView {
 
     func updateFrame() {
         let v = visibleSize, s = deck.size
-        let w = max(v.width, s.width * scale + margin * 2), h = max(v.height, s.height * scale + margin * 2)
+        let w = max(v.width, s.width * scale + margin * 2 + rightReserve), h = max(v.height, s.height * scale + margin * 2)
         if frame.size != CGSize(width: w, height: h) { setFrameSize(CGSize(width: w, height: h)) }
         editor.layout()
         needsDisplay = true
         owner?.statusBar.zoom.setZoom(scale)
+        owner?.placeFormatDock()
     }
 
     override func viewDidMoveToSuperview() {
@@ -111,9 +118,9 @@ final class SlideCanvas: NSView {
         guard let ctx = NSGraphicsContext.current?.cgContext, let owner else { return }
         // Insets or the notes pane changed without a frame notification: fit again.
         let v = visibleSize, s = deck.size
-        let want = CGSize(width: max(v.width, s.width * scale + margin * 2), height: max(v.height, s.height * scale + margin * 2))
+        let want = CGSize(width: max(v.width, s.width * scale + margin * 2 + rightReserve), height: max(v.height, s.height * scale + margin * 2))
         if abs(want.width - frame.width) > 0.5 || abs(want.height - frame.height) > 0.5 { DispatchQueue.main.async { [weak self] in self?.updateFrame() } }
-        Theme42.desk.setFill()
+        DeckWindowController.stageColor.setFill()
         dirtyRect.fill()
         guard !deck.slides.isEmpty || isMaster else {
             let s = NSAttributedString(string: L("No slides. Add one with Insert › New Slide."), attributes: [.font: NSFont.systemFont(ofSize: 15), .foregroundColor: NSColor.secondaryLabelColor])

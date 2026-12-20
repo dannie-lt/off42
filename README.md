@@ -1,6 +1,6 @@
 # OFF42
 
-OFF42 is an open-source office toolkit for documents, spreadsheets, presentations, PDFs, images and scans. Edit files on your phone, tablet or computer, automate jobs with the `off42` CLI, or embed the Rust libraries in your own app.
+OFF42 is an open-source office toolkit for documents, spreadsheets, presentations, PDFs, images, scans, labels, mail (`EML42`), voice/video calls & chat (`COM42`), calendar (`CAL42`) and notes (`NOT42`). Edit files on your phone, tablet or computer, automate jobs with the `off42` CLI, or embed the Rust libraries in your own app.
 
 [Open the web editor](https://off42.cc/app/en/documents/) · [Website](https://off42.cc/) · [Сайт на русском](https://off42.cc/ru/) · [CLI and Rust libraries](#command-line-and-rust-libraries)
 
@@ -25,6 +25,16 @@ The Windows and Linux release workflows also build a download for each individua
 
 On iPhone the editor uses the full width in either orientation. On iPad the file list can stay beside the editor, and slide thumbnails move below the slide when the editor is narrow. On Android a narrow editor groups export formats under **Save as**. A wide tablet window can show the file list and the editor together. [iPhone and iPad guide](ios/README.md#screens) · [Android guide](android/README.md#screens)
 
+### Formula support in the working tree
+
+The Mac apps and the Rust spreadsheet engine support `ARRAYTOTEXT`, `VALUETOTEXT` and binary search in
+`XLOOKUP` and `XMATCH` for sorted keys. DOC42 on macOS evaluates single-level table formulas such as
+`=SUM(A2:B5)` and `=SUM(LEFT,ABOVE)`. See [Mac formula limits](docs/macos.md) before relying on imported fields.
+
+For the Mac command line, `DOC42 --export` and `XLS42 --convert` return 2 on input errors and 3 on output errors.
+`XLS42 --lo-compare --strict` also fails on differences from LibreOffice. These changes apply to the source tree.
+The binaries linked above have separate release histories.
+
 ## Command line and Rust libraries
 
 **Automate file work.** Convert office files, extract text, merge or split PDFs, and generate labels or barcodes with `off42`. Download the [notarized CLI for Apple silicon](https://github.com/dannie-lt/off42/releases/download/v1.0.1-macos-notarized/off42-cli-1.0-macos-arm64-notarized.tar.gz). The Linux archive includes the CLI. To install the current CLI from this checkout on macOS, Windows or Linux, run `cargo install --locked --path rust/apps/off42-cli` from the repository root. [Command reference](rust/README.md#off42-command-line-and-the-linux-preview)
@@ -32,6 +42,10 @@ On iPhone the editor uses the full width in either orientation. On iPad the file
 ```sh
 off42 convert notes.md notes.docx
 off42 pdf extract contract.pdf 1-3 excerpt.pdf
+off42 eml parse message.eml
+off42 com link team-standup --voice
+off42 cal parse schedule.ics
+off42 not info plan.md
 ```
 
 **Embed the editor.** The format crates read and write files in memory. The `edit42` crate adds commands and undo for documents and workbooks. To generate a workbook from another Rust app, clone this repository alongside your project and add `edit42 = { path = "../off42/rust/crates/edit42" }` to its `[dependencies]`.
@@ -45,6 +59,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
+**Current source limits.** Large documents may retain fewer Undo steps. On Android, opening a document through a provider is limited to one quarter of the app's maximum Java heap. Sharing and copying files stream the data separately. On iOS, AutoSum needs an empty destination inside the grid. The editor keeps the draft if it cannot serialize a change. See the [Android](android/README.md#limits) and [iOS](ios/README.md#limits) limits.
+
 The browser editor uses WebAssembly bindings. The Android and iOS apps use Kotlin and Swift bindings generated with UniFFI. [Rust crates](rust/crates/) · [Editing API](rust/crates/edit42/src/lib.rs) · [WebAssembly](rust/crates/off42-wasm/) · [Mobile bindings](rust/crates/off42-mobile/README.md)
 
 <a id="build-and-install-on-macos"></a>
@@ -55,14 +71,16 @@ The browser editor uses WebAssembly bindings. The Android and iOS apps use Kotli
 on computers without those fonts: the open-source [font library](rust/crates/fonts42/README.md) draws them with
 metric-compatible substitutes (Carlito, Caladea, Liberation) and adds more families to the font menus. The browser
 loads each font only when a document uses it. On the desktop the library is an optional font pack (Font Pack… in
-DOC42 on macOS, Help ▸ Font Pack… on Linux); it is not yet published at its download address. The Windows apps draw
+DOC42 on macOS, Help ▸ Font Pack… on Linux); it is not yet published at its download address. In the Mac App Store edition, use **Install from Folder…** with a folder containing the pack's manifest. Network download is disabled there. The Windows apps draw
 with a pack installed in `%LOCALAPPDATA%\off42\fonts` (or `OFF42_FONTS_DIR`) but have no menu to install it yet.
 
-The desktop apps are DOC42 for documents, XLS42 for spreadsheets, PPT42 for slides, PDF42 for PDFs, IMG42 for images, SCN42 for scanning and OCR, and LBL42 for labels.
+The desktop apps are DOC42 for documents, XLS42 for spreadsheets, PPT42 for slides, PDF42 for PDFs, IMG42 for images, SCN42 for scanning and OCR, and LBL42 for labels, plus four communication & productivity apps for the Mac (source tree and local builds; iPhone and iPad editions are in progress): **EML42** (offline IMAP/SMTP & `.eml` mail with shared OFF42 contacts and inline quick reply), **COM42** (browser & native voice/video calls on `com.off42.cc` with acoustic stage, screen sharing + annotations and messaging), **CAL42** (24-hour week/month calendar with macOS sync, `.ics`/`webcal://` subscriptions and COM42 call links) and **NOT42** (infinite walls with pan/zoom, group frames on the canvas, cards edited in place, multi-format cards and arbitrary file attachments, plus a clean Markdown List mode). The v1.0.1 notarized macOS release links above package the original seven apps; the four new apps are available only in the source tree and local macOS builds (not in the web app, the CLI or Android). Signing in to them uses login.dannie.cc only; see `docs/OFF42-ID-AUTH.md`.
+
+All eleven Mac apps are products of one Swift package (`Package.swift`) and are built by `build.sh` and `scripts/build-mac.sh`; the four communication apps share the `SharedContacts` module and are left out of App Store builds (`SUITE42_APP_STORE=1`). Since 2026-12-19 (local builds, not yet released) the Mac apps use the Apple design system: a mode switch in the title bar, the current mode's tools in a labelled dock at the bottom, formatting next to the selection, the inspector hidden until asked for, and **View › Commands… (⇧⌘O)** to find any menu command by name. DOC42 opens in Write mode without rulers (rulers come with Layout or ⌘R); XLS42 shows sheets and selection totals in floating panels instead of a status bar; LBL42 moved Icon… to ⌥⇧⌘I to give ⌥⌘I to the inspector. EML42 adds quick reply, Undo Send (10 s), ⌃⌘A archive and ⇧⌘N get new mail; CAL42 adds event cards next to the event, natural-language quick add and ⌘T/⌘1–4; NOT42 adds separate walls, ⌘N card at the cursor and ⌥⌘G group. A polish pass on the same day added complete Russian and Turkish text to EML42 and CAL42, a PDF42 Markups list (⌃⌥⌘M) with Sign Here into signature fields, and fixed content hidden under the docks. XLS42 keeps CSV/TSV fields that start with = as text (formula-injection safety and exact round trips); such formulas are not evaluated on import.
 
 In DOC42 the view buttons sit at the right of the status bar, as in Word: Word, OpenDocument and RTF files have Pages and Continuous, Markdown and HTML have Continuous and Text, EPUB has Continuous, and text and source files open in the text editor. File › Save As… picks the format — saving in another format is the conversion, and PDF is saved as a copy while the window stays on the original. There is no separate Export.
 
-In PPT42 Play starts from the current slide (⌥ or ⇧⌘↩ from the beginning) and its menu opens the presenter view, which shows the next slide, notes, a timer you can pause, all slides and a pointer. Save As… also writes PDF, PDF with notes, slide images, a movie or an outline beside the deck. The Magic Move transition moves matching objects between slides; PowerPoint files store it as Morph, OpenDocument files as a fade.
+In PPT42 Play starts from the current slide (⌥ or ⇧⌘↩ from the beginning) and its menu opens the presenter view, which shows the next slide, notes, a timer you can pause, all slides and a pointer. Save As… also writes PDF, PDF with notes, slide images, a movie or an outline beside the deck. Movie export uses cross-fades for transitions and holds each slide for at least one frame. The Magic Move transition moves matching objects between slides; PowerPoint files store it as Morph, OpenDocument files as a fade.
 
 IMG42 opens images in a viewer: Edit (E) shows the editing strip and becomes Done. Adjustments are in the inspector's Adjust tab, where holding M or Before / After shows the original. The crop frame shows a thirds grid and its size in pixels, with a straighten ruler under the image. The object tool selects the thing you click and offers Remove Background, Copy, Select Background and Refine. Save As shows the estimated file size and can remove the location. File › New Drawing (⌘N) opens an empty layered drawing, and New Vector Image (⌥⌘N) opens an artboard for shapes, paths and text. SVG files are edited as vectors and save back to SVG; PDF, Illustrator (PDF-compatible) and EPS files (preview only) open as copies kept with Save As. IMG42 cannot read Illustrator files saved without PDF compatibility or convert EPS PostScript, and vector import leaves out clipping, gradients beyond the first colour, masks and filters.
 
@@ -72,8 +90,33 @@ In LBL42 the toolbar switches between A4 sheets and a label printer, Print… (�
 
 In PDF42 the markup strip is shown by default; the status bar switches between one page, two pages and a page grid with rotate and delete on each thumbnail, counts markups (a click goes to the next) and shows the signature state with a popover of signer details. Sign ▾ places a stamp where you click and signs from a popover that lists only certificates able to sign documents. Markup › Find and Redact… opens an inspector that finds text or names, phone and card numbers, e-mail addresses and passport numbers and redacts the checked matches. Save As… writes a smaller PDF, a password-protected PDF, PDF/A, Word, RTF, plain text, HTML or page images beside the PDF; there is no Export menu. Double-clicking page text with the selection tool edits it, with a notice when the document's font is not installed.
 
+Use `sh scripts/build-mac.sh` for the full macOS source build. SwiftPM only links the Rust libraries explicitly passed to it. The SCN42 conversion CLI reports actual output sizes and skips the preliminary estimate.
+
 [macOS app and format guide](docs/macos.md) · [Mac build instructions](docs/macos.md#build-and-install-on-macos) · [Regression checks](docs/macos.md#regression-checks) · [Windows guide](rust/README.md#implemented-scope-and-limits) · [MIT license](LICENSE)
 
+For a quick check without editor windows, the macOS debug builds of `XLS42` and `DOC42` accept
+`--selftest-functions`. XLS42 checks formula values and array round trips. DOC42 checks table fields and a DOCX round trip.
+XLS42 also accepts `--selftest-history` to check single-cell edits, recalculation, undo and redo on temporary data.
+Build DOC42 with `OFF42_MAC_MARKUP_LIBRARY` for the Markdown and HTML source-preservation checks in the document CLI audit.
+Debug builds of `PDF42`, `IMG42` and `LBL42` accept `--selftest-files` for file checks. PDF42 also accepts
+`--selftest-core`, `--selftest-icons`, `--selftest-marks` and `--selftest-signing-local` separately.
+These use test data and omit the Secure Enclave test. LBL42 also accepts
+`--selftest-data` for a 5,000-row table. The full `LBL42 --selftest` creates editor windows.
+Build LBL42 with the matching Rust library for its combined sheet and bitmap preview.
+These focused checks leave window interaction, physical printing and store packaging untested.
+[Check local store candidates](appstore/README.md#check-local-candidates-without-launching-an-app) with
+`python3 scripts/check-store-candidates.py` before signing. Android reads documents and inserted files in chunks,
+with an input limit of one quarter of the Java heap per file. Sharing streams each file to a separate temporary path.
+
+The macOS image, scan and PDF command-line audits accept `--case list` and repeated `--case NAME` options.
+For example, `python3 scripts/audit-pdf-cli.py --case ocr --case ocr_failure` checks searchable text, links,
+bookmarks and preservation of an existing output on failure. Focused reports go to separate directories.
+When creating a PDF from images, PDF42 stops if it cannot read a selected image. The command
+`--images-to-pdf` leaves existing output intact on an input error.
+IMG42 reports recognition errors through a nonzero exit code. PDF42 leaves the destination untouched if OCR fails on any page.
+
 ## Developer and support
+
+OFF42 has two design systems, each with its own interface icon set: one for macOS, iPhone and iPad, and one shared by Windows, Linux, Android and the browser. [Design notes](DESIGN.md#two-design-systems--decided-2026-12-19)
 
 Dannie LT UAB publishes OFF42. For help with any of the seven apps, email [info@dnn.cc](mailto:info@dnn.cc). [Company website](https://dnn.cc/)

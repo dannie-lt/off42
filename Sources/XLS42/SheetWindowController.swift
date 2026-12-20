@@ -30,8 +30,35 @@ final class SheetWindowController: NSWindowController, NSWindowDelegate, NSMenuI
     var zoomSlider: NSSlider { statusBar.zoom.slider }
     var zoomLabel: NSTextField { statusBar.zoom.percent }
     var statusBarHidden: Bool { statusBar.isHidden }
-    let toolbarController = ToolbarController(identifier: "XLS42.toolbar", elements: Cmd.toolbar,
-                                                                   optional: Cmd.toolbarOptional)
+    /// Title bar (Apple system, 2026-12-19): the mode switch in the centre, search, Share and the inspector.
+    lazy var toolbarController = ToolbarController(identifier: "XLS42.toolbar.modes", elements: Cmd.toolbar(mode: modeSwitch),
+                                                   optional: Cmd.toolbarOptional)
+    /// Data | Formulas | Print (Stage.swift); each mode has its own dock at the bottom.
+    lazy var modeSwitch = makeModeSwitch()
+    var mode: SheetMode = .data
+    lazy var dataDock = makeDataDock()
+    lazy var formulasDock = makeFormulasDock()
+    lazy var printDock = makePrintDock()
+    /// View › Hide Format Bar hides the mode dock (it was the format bar under the toolbar).
+    var dockShown = UserDefaults.standard.object(forKey: "xls.dock") as? Bool ?? true
+    var fillPopover: NSPopover?
+    var panelsTiedToDocks = false
+    /// Watches the floating dock and the sheet panel so the grid keeps a bottom inset above them (Stage.swift).
+    var bottomInsetWatchers: [Any] = []
+
+    deinit {
+        for case let token as NSObjectProtocol in bottomInsetWatchers where !(token is NSKeyValueObservation) {
+            NotificationCenter.default.removeObserver(token)
+        }
+    }
+    /// Sheet segments (left) and the selection totals with the zoom (right), floating over the grid.
+    let tabsPanel = StagePanel()
+    let summaryPanel = StagePanel()
+    let quickActions = QuickActionsButton()
+    var quickActionsLeading: NSLayoutConstraint?
+    var quickActionsTop: NSLayoutConstraint?
+    /// "Currency · 2 decimals" at the right end of the formula bar.
+    private let formatSummary = NSTextField(labelWithString: "")
     private let nameBox = NSComboBox()
     private let fxButton = NSButton()
     private let formulaField = NSTextField()
@@ -65,15 +92,6 @@ final class SheetWindowController: NSWindowController, NSWindowDelegate, NSMenuI
                                                menu: commandMenu([Cmd.alignLeft, Cmd.alignCenter, Cmd.alignRight]))
     private lazy var bordersButton = StripButton(symbol: "squareshape.split.3x3", toolTip: L("Borders"),
                                                  menu: commandMenu([Cmd.bordersAll, Cmd.bordersOutside, Cmd.bordersBottom, Cmd.bordersNone]))
-    private lazy var formatStrip = ToolStrip([
-        .group([.view(fontPopup), .view(sizeStepper)]),
-        .buttons([Cmd.bold, Cmd.italic, Cmd.underline, Cmd.strike]),
-        .group([.view(textColorButton), .view(fillColorButton)]),
-        .group([.view(alignButton), .command(Cmd.wrap), .command(Cmd.merge)]),
-        .group([.view(numberFormatPopup), .command(Cmd.decreaseDecimals), .command(Cmd.increaseDecimals)]),
-        .group([.view(bordersButton)]),
-    ])
-
     private func colorButton(_ symbol: String, _ tip: String, _ color: NSColor?, _ action: Selector) -> ColorButton {
         let b = ColorButton(symbol: symbol, toolTip: tip, color: color)
         b.target = self
@@ -105,11 +123,11 @@ final class SheetWindowController: NSWindowController, NSWindowDelegate, NSMenuI
         window.initialFirstResponder = grid
         window.makeFirstResponder(grid)
         window.toolbar = toolbarController.toolbar
-        // Formula bar right under the toolbar; the format bar (View › Show Format Bar) is off by default — the
-        // inspector's Cell and Text tabs hold that formatting (approved 2026-12-08).
+        window.toolbar?.centeredItemIdentifiers = [NSToolbarItem.Identifier("mode")]
+        // Formula bar in the title glass (sketch marker 2); the mode docks float at the bottom of the grid (marker 5).
         window.addTitlebarAccessoryViewController(formulaBar)
-        window.addTitlebarAccessoryViewController(formatStrip)
-        formatStrip.isShown = UserDefaults.standard.bool(forKey: "xls.formatBar")
+        for dock in [dataDock, formulasDock, printDock] { window.addTitlebarAccessoryViewController(dock) }
+        applyDockVisibility()
         window.center()
     }
 
@@ -151,6 +169,7 @@ final class SheetWindowController: NSWindowController, NSWindowDelegate, NSMenuI
                 self?.headersNeedDisplay()
                 self?.freezeOverlay.panesNeedDisplay()
                 self?.grid.repositionEditor()
+                self?.updateQuickActions()
             }
         }
         grid.overlay = freezeOverlay
@@ -167,10 +186,9 @@ final class SheetWindowController: NSWindowController, NSWindowDelegate, NSMenuI
         status.lineBreakMode = .byTruncatingHead
         status.menu = statusMenu
         status.clickMenu = statusMenu
-        statusBar.leading.addArrangedSubview(sheetInfo)
-        statusBar.leading.addArrangedSubview(status)
+        // Apple system: no status bar; the totals and the zoom percentage float in a panel at the lower right
+        // (Stage.swift), the page layout is the Print mode.
         statusBar.zoom.setRange(0.3, 4)
-        statusBar.accessories.addArrangedSubview(statusViewSwitch)
         statusBar.zoom.onChange = { [weak self] _ in
             guard let self else { return }
             self.zoomSliderChanged(self.zoomSlider)
@@ -185,7 +203,7 @@ final class SheetWindowController: NSWindowController, NSWindowDelegate, NSMenuI
         signatureHint.isBordered = true
         signatureHint.isHidden = true
         signatureHint.lineBreakMode = .byTruncatingTail
-        for v in [scrollView, freezeOverlay, tabBar, inspector, columnHeader, rowHeader, corner, rowGutter, colGutter, signatureHint, statusBar] as [NSView] {
+        for v in [scrollView, freezeOverlay, inspector, columnHeader, rowHeader, corner, rowGutter, colGutter, signatureHint] as [NSView] {
             v.translatesAutoresizingMaskIntoConstraints = false
             root.addSubview(v)
         }
@@ -195,18 +213,13 @@ final class SheetWindowController: NSWindowController, NSWindowDelegate, NSMenuI
         inspector.isHidden = !shown
         let iw = inspector.widthAnchor.constraint(equalToConstant: shown ? CellInspector.width : 0)
         inspectorWidth = iw
-        let sbh = statusBar.heightAnchor.constraint(equalToConstant: StatusBar42.height)
-        statusBarHeight = sbh
         rowGutterWidth = rgw
         colGutterHeight = cgh
         NSLayoutConstraint.activate([
-            rgw, cgh, sbh, iw,
+            rgw, cgh, iw,
             inspector.topAnchor.constraint(equalTo: root.safeAreaLayoutGuide.topAnchor),
             inspector.trailingAnchor.constraint(equalTo: root.trailingAnchor),
-            inspector.bottomAnchor.constraint(equalTo: tabBar.topAnchor),
-            statusBar.leadingAnchor.constraint(equalTo: root.leadingAnchor),
-            statusBar.trailingAnchor.constraint(equalTo: root.trailingAnchor),
-            statusBar.bottomAnchor.constraint(equalTo: root.bottomAnchor),
+            inspector.bottomAnchor.constraint(equalTo: root.bottomAnchor),
             colGutter.topAnchor.constraint(equalTo: root.safeAreaLayoutGuide.topAnchor),
             colGutter.leadingAnchor.constraint(equalTo: rowGutter.trailingAnchor),
             colGutter.trailingAnchor.constraint(equalTo: inspector.leadingAnchor),
@@ -241,12 +254,10 @@ final class SheetWindowController: NSWindowController, NSWindowDelegate, NSMenuI
             scrollView.topAnchor.constraint(equalTo: corner.bottomAnchor),
             scrollView.leadingAnchor.constraint(equalTo: corner.trailingAnchor),
             scrollView.trailingAnchor.constraint(equalTo: inspector.leadingAnchor),
-            scrollView.bottomAnchor.constraint(equalTo: tabBar.topAnchor),
-            tabBar.leadingAnchor.constraint(equalTo: root.leadingAnchor),
-            tabBar.trailingAnchor.constraint(equalTo: root.trailingAnchor),
-            tabBar.bottomAnchor.constraint(equalTo: statusBar.topAnchor),
+            scrollView.bottomAnchor.constraint(equalTo: root.bottomAnchor),
             tabBar.heightAnchor.constraint(equalToConstant: SheetTabBar.height),
         ])
+        installBottomPanels(in: root)
         window?.contentView = root
 
         setupFormulaBar()
@@ -281,23 +292,33 @@ final class SheetWindowController: NSWindowController, NSWindowDelegate, NSMenuI
         fxButton.contentTintColor = .secondaryLabelColor
         fxButton.toolTip = L("Insert Function…")
 
-        formulaField.font = .systemFont(ofSize: 13)
-        formulaField.bezelStyle = .roundedBezel
+        formulaField.font = .monospacedSystemFont(ofSize: 12.5, weight: .regular)
+        // Part of the title glass: no field border of its own (sketch marker 2).
+        formulaField.isBezeled = false
+        formulaField.isBordered = false
+        formulaField.drawsBackground = false
+        formulaField.focusRingType = .none
         formulaField.placeholderString = L("Value or formula, e.g. =SUM(A1:A10)")
         formulaField.delegate = self
         formulaField.lineBreakMode = .byTruncatingTail
 
-        let row = NSStackView(views: [nameBox, fxButton, formulaField])
+        formatSummary.font = .systemFont(ofSize: 12)
+        formatSummary.textColor = .secondaryLabelColor
+        formatSummary.setContentCompressionResistancePriority(.init(260), for: .horizontal)
+        formatSummary.setContentHuggingPriority(.required, for: .horizontal)
+        formatSummary.identifier = NSUserInterfaceItemIdentifier("XLS42.formatSummary")
+        formulaField.setContentHuggingPriority(.init(1), for: .horizontal)
+        let row = NSStackView(views: [nameBox, fxButton, formulaField, formatSummary])
         row.spacing = 8
-        row.edgeInsets = NSEdgeInsets(top: 0, left: 10, bottom: 0, right: 10)
+        row.edgeInsets = NSEdgeInsets(top: 0, left: 14, bottom: 0, right: 14)
         row.translatesAutoresizingMaskIntoConstraints = false
-        let container = NSView(frame: NSRect(x: 0, y: 0, width: 800, height: 34))
+        let container = NSView(frame: NSRect(x: 0, y: 0, width: 800, height: 38))
         container.addSubview(row)
         NSLayoutConstraint.activate([
             row.leadingAnchor.constraint(equalTo: container.leadingAnchor),
             row.trailingAnchor.constraint(equalTo: container.trailingAnchor),
             row.centerYAnchor.constraint(equalTo: container.centerYAnchor),
-            container.heightAnchor.constraint(equalToConstant: 34),
+            container.heightAnchor.constraint(equalToConstant: 38),
         ])
         formulaBar.view = container
         formulaBar.layoutAttribute = .bottom
@@ -392,12 +413,6 @@ final class SheetWindowController: NSWindowController, NSWindowDelegate, NSMenuI
         sizeStepper.value = style.fontSize
         textColorButton.color = style.textColor ?? .black
         fillColorButton.color = style.fill
-        formatStrip.setState(style.bold, for: #selector(toggleBold(_:)))
-        formatStrip.setState(style.italic, for: #selector(toggleItalic(_:)))
-        formatStrip.setState(style.underline, for: #selector(toggleUnderline(_:)))
-        formatStrip.setState(style.strike, for: #selector(toggleStrike(_:)))
-        formatStrip.setState(style.wrap, for: #selector(toggleWrap(_:)))
-        formatStrip.setState(sheet.merge(containing: grid.active) != nil, for: #selector(mergeAction(_:)))
         alignButton.setSymbol(style.hAlign == "center" ? "text.aligncenter" : style.hAlign == "right" ? "text.alignright" : "text.alignleft")
         if let i = Self.numberFormats.firstIndex(where: { $0.code == style.numberFormat }) {
             numberFormatPopup.selectItem(at: i)
@@ -405,7 +420,9 @@ final class SheetWindowController: NSWindowController, NSWindowDelegate, NSMenuI
             numberFormatPopup.selectItem(at: -1)
             numberFormatPopup.setTitle(style.numberFormat)
         }
+        formatSummary.stringValue = numberFormatSummary(style.numberFormat)
         updateStatus()
+        updateQuickActions()
         inspector.sync()
         updateNoteCards()
         window?.toolbar?.validateVisibleItems()
@@ -438,6 +455,7 @@ final class SheetWindowController: NSWindowController, NSWindowDelegate, NSMenuI
         // Position, as in the other apps: "Sheet name · A1" or "Sheet name · A1:C4".
         let subtitle = sheet.name + " · " + nameBox.stringValue
         if window?.subtitle != subtitle { window?.subtitle = subtitle }
+        updateSummaryPanel()
     }
 
     /// Current status bar text (tests).
@@ -461,8 +479,9 @@ final class SheetWindowController: NSWindowController, NSWindowDelegate, NSMenuI
     @objc func toggleStatusBarAction(_ sender: Any?) { setStatusBarHidden(!statusBar.isHidden) }
 
     func setStatusBarHidden(_ hidden: Bool) {
+        // The status bar of the Apple system is the totals panel at the lower right.
         statusBar.isHidden = hidden
-        statusBarHeight?.constant = hidden ? 0 : StatusBar42.height
+        summaryPanel.isHidden = hidden
     }
 
     /// Caret in the formula bar while it is being edited.
@@ -658,29 +677,14 @@ final class SheetWindowController: NSWindowController, NSWindowDelegate, NSMenuI
                   input.dropFirst().contains(where: { !$0.isNumber && $0 != "." && $0 != "," }) {
             input = "=" + input
         }
-        let targetSheet = doc.workbook.sheets[targetIndex]
-        let current = targetSheet[ref]
-        guard current.input != input else { return true }
-        if let a = targetSheet.array(containing: ref) {
+        guard doc.workbook.sheets[targetIndex][ref].input != input else { return true }
+        if let a = doc.workbook.sheets[targetIndex].array(containing: ref) {
             // A cell of an array formula: unchanged text is no change; other text only replaces a one-cell array.
-            if input == targetSheet[a.anchor].input { selectionDidChange(); return true }
+            if input == doc.workbook.sheets[targetIndex][a.anchor].input { selectionDidChange(); return true }
             if a.range.count > 1 { report(Self.partOfArrayMessage); selectionDidChange(); return false }
         }
         guard guardEditable(CellRange(ref, ref)), validateInput(input, at: ref) else { selectionDidChange(); return false }
-        doc.change(L("Typing")) { wb in
-            var cell = wb.sheets[targetIndex][ref]
-            if wb.sheets[targetIndex].arrays[ref] != nil { wb.sheets[targetIndex].arrays[ref] = nil; cell.array = false }
-            cell.input = input
-            cell.value = input.hasPrefix("=") && input.count > 1 ? .empty : XLSX.constant(input, date1904: wb.date1904)
-            if cell.style.numberFormat == "General", !input.hasPrefix("=") {
-                let t = input.trimmingCharacters(in: .whitespaces)
-                if t.hasSuffix("%"), case .number = cell.value { cell.style.numberFormat = t.contains(".") || t.contains(",") ? "0.00%" : "0%" }
-                else if case .number = cell.value, Double(t.replacingOccurrences(of: ",", with: ".")) == nil, DateMath.parse(t, date1904: wb.date1904) != nil {
-                    cell.style.numberFormat = t.contains(":") ? "dd.mm.yyyy hh:mm" : "dd.mm.yyyy"
-                }
-            }
-            wb.sheets[targetIndex][ref] = cell
-        }
+        doc.applyInput(input, at: ref, sheet: targetIndex)
         return true
     }
 
@@ -855,6 +859,9 @@ final class SheetWindowController: NSWindowController, NSWindowDelegate, NSMenuI
         let color = sender.color
         modifyStyle(L("Fill Colour")) { $0.fill = color }
     }
+
+    /// The Data dock's Fill palette.
+    func setFill(_ color: NSColor?) { modifyStyle(L("Fill Colour")) { $0.fill = color } }
 
     @objc func noFillAction(_ sender: Any?) { modifyStyle(L("Fill Colour")) { $0.fill = nil } }
 
@@ -1146,8 +1153,9 @@ final class SheetWindowController: NSWindowController, NSWindowDelegate, NSMenuI
     @objc func actualSizeAction(_ sender: Any?) { grid.zoom = 1 }
 
     @objc func toggleFormatBarAction(_ sender: Any?) {
-        formatStrip.isShown.toggle()
-        UserDefaults.standard.set(formatStrip.isShown, forKey: "xls.formatBar")
+        dockShown.toggle()
+        UserDefaults.standard.set(dockShown, forKey: "xls.dock")
+        applyDockVisibility()
     }
     @objc func toggleFormulaBarAction(_ sender: Any?) { formulaBar.isHidden.toggle() }
     @objc func toggleAllPanelsAction(_ sender: Any?) {
@@ -1287,7 +1295,8 @@ final class SheetWindowController: NSWindowController, NSWindowDelegate, NSMenuI
         case #selector(toggleNotesAction(_:)): item.state = notesShown ? .on : .off
         case #selector(togglePageLayoutAction(_:)): item.state = pageLayoutShown ? .on : .off
         case #selector(toggleFormatBarAction(_:)):
-            item.title = formatStrip.isShown ? L("Hide Format Bar") : L("Show Format Bar")
+            item.title = dockShown ? L("Hide Format Bar") : L("Show Format Bar")
+        case #selector(modeMenuAction(_:)): item.state = item.tag == mode.rawValue ? .on : .off
         case #selector(freezeAction(_:)):
             item.title = sheet.frozenRows > 0 || sheet.frozenCols > 0 ? L("Unfreeze Panes") : L("Freeze Panes")
         case #selector(freezeTopRowAction(_:)): item.state = sheet.frozenRows == 1 && sheet.frozenCols == 0 ? .on : .off

@@ -12,7 +12,7 @@ pub fn call(name: &str, request: &str) -> Result<String, String> {
     let request: Value = if request.trim().is_empty() { json!({}) } else { serde_json::from_str(request).map_err(|e| format!("Bad request: {e}"))? };
     let doc = || -> Result<LabelDocument, String> {
         let value = request.get("document").ok_or("The request has no document.")?;
-        let doc: LabelDocument = serde_json::from_value(value.clone()).map_err(|e| format!("This is not an LBL42 label: {e}"))?;
+        let doc = LabelDocument::deserialize(value).map_err(|e| format!("This is not an LBL42 label: {e}"))?;
         doc.validate()?;
         Ok(doc)
     };
@@ -37,13 +37,13 @@ pub fn call(name: &str, request: &str) -> Result<String, String> {
         // again for exact results.
         "variants" => {
             let id = request.get("id").and_then(Value::as_str).ok_or("Which template?")?;
-            let placement: templates::Placement = serde_json::from_value(request.clone()).map_err(|e| format!("Bad request: {e}"))?;
+            let placement = templates::Placement::deserialize(&request).map_err(|e| format!("Bad request: {e}"))?;
             let variants = templates::variants(id, &lang, &placement)?;
             json!({"variants": variants, "neededFonts": needed_fonts(variants.iter().map(|v| &v.document))})
         }
         // The gallery for one sheet or roll size: every template with the layouts that fit it (empty when none does).
         "gallery" => {
-            let placement: templates::Placement = serde_json::from_value(request.clone()).map_err(|e| format!("Bad request: {e}"))?;
+            let placement = templates::Placement::deserialize(&request).map_err(|e| format!("Bad request: {e}"))?;
             let mut docs = vec![];
             let mut out = vec![];
             for info in templates::templates(&lang) {
@@ -124,9 +124,17 @@ pub fn call(name: &str, request: &str) -> Result<String, String> {
         }
         "labelPdf" => json!(STANDARD.encode(output::label_pdf(&doc()?, index)?)),
         "sheetPreview" => json!(output::sheet_preview(&doc()?, index)?),
-        "sheetPng" => {
-            let width = request.get("width").and_then(Value::as_u64).unwrap_or(1000) as u32;
-            json!(STANDARD.encode(output::sheet_png(&doc()?, index, width)?))
+        "sheetPng" | "sheetPreviewPng" => {
+            let width = u32::try_from(request.get("width").and_then(Value::as_u64).unwrap_or(1000))
+                .map_err(|_| "Choose a width of 100–4000 pixels.")?;
+            if name == "sheetPng" {
+                json!(STANDARD.encode(output::sheet_png(&doc()?, index, width)?))
+            } else {
+                let (mut preview, png) = output::sheet_preview_png(&doc()?, index, width)?;
+                // The native viewer uses the bitmap, so do not send the SVG as well.
+                preview.svg = String::new();
+                json!({"preview": preview, "png": STANDARD.encode(png)})
+            }
         }
         "sheetPdf" => {
             let test = request.get("test").and_then(Value::as_bool).unwrap_or(false);
@@ -152,7 +160,7 @@ pub fn call(name: &str, request: &str) -> Result<String, String> {
             fn yes() -> bool {
                 true
             }
-            let r: Import = serde_json::from_value(request.clone()).map_err(|e| format!("Bad import request: {e}"))?;
+            let r = Import::deserialize(&request).map_err(|e| format!("Bad import request: {e}"))?;
             let table = match (r.text, r.data) {
                 (Some(text), _) => import_text(&text, r.header)?,
                 (None, Some(data)) => {
@@ -382,6 +390,21 @@ mod tests {
         assert!(stocks("70x37").unwrap().len() >= 5);
         let s = Stock::catalog().unwrap().iter().find(|s| s.id == "apli-01212").unwrap();
         assert!(!analogs(s).unwrap().is_empty());
+    }
+
+    #[test]
+    fn desktop_preview_matches_separate_layout_and_png() {
+        let doc = call("template", r#"{"id":"stock-items","lang":"en"}"#).unwrap();
+        let request = format!(r#"{{"document":{doc},"index":0,"width":320}}"#);
+        let result: Value = serde_json::from_str(&call("sheetPreviewPng", &request).unwrap()).unwrap();
+        let mut layout: Value = serde_json::from_str(&call("sheetPreview", &request).unwrap()).unwrap();
+        assert!(!layout["svg"].as_str().unwrap().is_empty());
+        layout["svg"] = json!("");
+        assert_eq!(result["preview"], layout);
+        assert_eq!(result["png"], serde_json::from_str::<Value>(&call("sheetPng", &request).unwrap()).unwrap());
+        for name in ["sheetPreviewPng", "sheetPng"] {
+            assert!(call(name, &request.replace(r#""width":320"#, r#""width":4294967616"#)).is_err());
+        }
     }
 
     #[test]

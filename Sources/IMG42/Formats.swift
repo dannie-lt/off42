@@ -39,6 +39,20 @@ enum ImageFormats {
     static let vectorSourceTypes: [UTType] = vectorSourceExtensions.compactMap { UTType(filenameExtension: $0) }
     static func isVectorSource(_ url: URL) -> Bool { vectorSourceExtensions.contains(url.pathExtension.lowercased()) }
 
+    /// Video files: opened by the built-in video player & basic editor.
+    static let videoExtensions: Set<String> = VideoTools.allExtensions
+    static let videoTypes: [UTType] = {
+        var types: [UTType] = [.movie, .mpeg4Movie, .quickTimeMovie, .avi]
+        for ext in videoExtensions {
+            if let t = UTType(filenameExtension: ext), !types.contains(t) { types.append(t) }
+        }
+        return types
+    }()
+    static func isVideo(_ url: URL) -> Bool {
+        if videoExtensions.contains(url.pathExtension.lowercased()) { return true }
+        return type(of: url)?.conforms(to: .movie) == true
+    }
+
     /// Images directly inside a folder (not recursive, no hidden files).
     static func images(in folder: URL) -> [URL] {
         let keys: [URLResourceKey] = [.isRegularFileKey, .isHiddenKey]
@@ -179,7 +193,7 @@ enum ImageLoader {
         return 0.1
     }
 
-    static func loadPDF(_ url: URL, page: Int) -> LoadedImage {
+    static func loadPDF(_ url: URL, page: Int, maxPixels: Int = 4000) -> LoadedImage {
         var result = LoadedImage(url: url)
         result.typeIdentifier = UTType.pdf.identifier
         guard page >= 0, let doc = PDFDocument(url: url), !doc.isLocked, doc.pageCount > 0, let p = doc.page(at: min(page, doc.pageCount - 1)) else {
@@ -189,7 +203,7 @@ enum ImageLoader {
         result.pageCount = doc.pageCount
         let box = p.bounds(for: .cropBox).size
         let rotated = p.rotation % 180 == 0 ? box : CGSize(width: box.height, height: box.width)
-        let scale = min(3, 4000 / max(rotated.width, rotated.height, 1))
+        let scale = min(3, CGFloat(min(4000, maxPixels)) / max(rotated.width, rotated.height, 1))
         let size = CGSize(width: (rotated.width * scale).rounded(), height: (rotated.height * scale).rounded())
         result.pixelSize = size
         result.pages = [render(size: size) { ctx in
@@ -202,7 +216,7 @@ enum ImageLoader {
         return result
     }
 
-    static func loadSVG(_ url: URL) -> LoadedImage {
+    static func loadSVG(_ url: URL, maxPixels: Int = 4096) -> LoadedImage {
         var result = LoadedImage(url: url)
         result.typeIdentifier = ImageFormats.svg.identifier
         guard let image = NSImage(contentsOf: url), image.size.width > 0, image.size.height > 0 else {
@@ -210,7 +224,7 @@ enum ImageLoader {
             return result
         }
         // Vector: rasterise sharp enough for zooming.
-        let scale = min(4, 4096 / max(image.size.width, image.size.height))
+        let scale = min(4, CGFloat(min(4096, maxPixels)) / max(image.size.width, image.size.height))
         let size = CGSize(width: max(1, (image.size.width * scale).rounded()), height: max(1, (image.size.height * scale).rounded()))
         result.pixelSize = image.size
         result.hasAlpha = true
@@ -236,14 +250,39 @@ enum ImageLoader {
 
     // MARK: - Thumbnails
 
-    static let thumbnailCache = NSCache<NSURL, CGImage>()
+    // Keep only one requested size per URL, so invalidation after editing stays atomic.
+    private final class Thumbnail {
+        let limit: Int
+        let image: CGImage
+        init(_ image: CGImage, limit: Int) { self.image = image; self.limit = limit }
+    }
+    private static let thumbnailCache: NSCache<NSURL, Thumbnail> = {
+        let cache = NSCache<NSURL, Thumbnail>()
+        cache.countLimit = 256
+        cache.totalCostLimit = 24 << 20
+        return cache
+    }()
+
+    static func invalidateThumbnail(_ url: URL) {
+        thumbnailCache.removeObject(forKey: url as NSURL)
+    }
+
+    static func cachedThumbnail(_ url: URL, maxPixels: Int) -> CGImage? {
+        guard let cached = thumbnailCache.object(forKey: url as NSURL), cached.limit == maxPixels else { return nil }
+        return cached.image
+    }
 
     static func thumbnail(_ url: URL, maxPixels: Int = 220) -> CGImage? {
-        if let cached = thumbnailCache.object(forKey: url as NSURL) { return cached }
+        guard maxPixels > 0 else { return nil }
+        if let cached = cachedThumbnail(url, maxPixels: maxPixels) { return cached }
         var image: CGImage?
-        if ImageFormats.isPDF(url) || ImageFormats.isSVG(url) || url.pathExtension.lowercased() == "ora" {
-            if let full = load(url).image { image = scaled(full, maxPixels: maxPixels) }
-        } else if let source = CGImageSourceCreateWithURL(url as CFURL, nil) {
+        if url.pathExtension.lowercased() == "ora" {
+            image = try? OpenRaster.read(url, thumbnailSize: maxPixels)
+        } else if ImageFormats.isPDF(url) {
+            image = loadPDF(url, page: 0, maxPixels: maxPixels).image
+        } else if ImageFormats.isSVG(url) {
+            image = loadSVG(url, maxPixels: maxPixels).image
+        } else if let source = CGImageSourceCreateWithURL(url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary) {
             let opts: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageIfAbsent: true, kCGImageSourceCreateThumbnailWithTransform: true,
                                          kCGImageSourceThumbnailMaxPixelSize: maxPixels, kCGImageSourceShouldCacheImmediately: true]
             image = CGImageSourceCreateThumbnailAtIndex(source, 0, opts as CFDictionary)
@@ -254,7 +293,9 @@ enum ImageLoader {
                 image = CGImageSourceCreateThumbnailAtIndex(source, 0, o as CFDictionary) ?? i
             }
         }
-        if let image { thumbnailCache.setObject(image, forKey: url as NSURL) }
+        if let image, image.height > 0, image.bytesPerRow <= thumbnailCache.totalCostLimit / image.height {
+            thumbnailCache.setObject(Thumbnail(image, limit: maxPixels), forKey: url as NSURL, cost: image.bytesPerRow * image.height)
+        }
         return image
     }
 

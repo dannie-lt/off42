@@ -79,7 +79,8 @@ final class SlideShowController: NSObject {
     private var transitionLayer: CALayer?
     let startedAt = Date()
     private var savedOptions: NSApplication.PresentationOptions = []
-    private var cache: [String: CGImage] = [:]
+    private let frames = RenderCache<String, CGImage>(mebibytes: 128, capacity: 24)
+    private let previews = RenderCache<String, CGImage>(mebibytes: 32, capacity: 96)
     private var pixelWidth = 1920
     let media = ShowMedia()
     private var mediaSlide: Int?
@@ -175,6 +176,8 @@ final class SlideShowController: NSObject {
             w.orderOut(nil)
             w.close()
         }
+        frames.removeAll()
+        previews.removeAll()
         presenter?.close()
         presenter = nil
         window = nil
@@ -188,13 +191,14 @@ final class SlideShowController: NSObject {
     /// Picture of slide `i` after `revealed` animation groups.
     func image(slide i: Int, revealed: Int, width: Int? = nil, hidden: Set<Int> = []) -> CGImage? {
         let key = "\(i):\(revealed):\(width ?? pixelWidth):\(hidden.sorted())"
+        let cache = width == nil ? frames : previews
         if let c = cache[key] { return c }
         let s = deck.slides[i].animated(after: revealed, size: deck.size)
         var o = RenderOptions()
         o.hidden = hidden
         o.number = Renderer.number(of: i, deck: deck)
         let img = Renderer.image(s, deck: deck, pixelWidth: width ?? pixelWidth, options: o)
-        if let img { cache[key] = img }
+        if let img { cache.insert(img, for: key, cost: img.bytesPerRow * img.height) }
         return img
     }
 
@@ -223,8 +227,8 @@ final class SlideShowController: NSObject {
             media.attach(to: view, slideRect: view.slideRect, slideSize: deck.size)
             media.startAutoplay()
         }
-        // Warm the next picture.
-        if position + 1 < order.count { DispatchQueue.main.async { [weak self] in guard let self else { return }; _ = self.image(slide: self.order[min(self.position + 1, self.order.count - 1)], revealed: 0) } }
+        // Avoid a second synchronous full-size render on the event queue.
+        // The presenter already requests its own lower-resolution preview.
     }
 
     private func overlay(_ image: CGImage) -> CALayer {

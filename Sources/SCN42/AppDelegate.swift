@@ -283,6 +283,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func scheduleReadySnapshot() {
         if windows.contains(where: { $0.hasPendingWork }) {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in self?.scheduleReadySnapshot() }
+        } else if ProcessInfo.processInfo.environment["K42_STAGE_AUDIT"] != nil, let w = frontController {
+            // K42_STAGE_AUDIT=1 with a snapshot launch: stage layout regressions without activating the app.
+            Task { @MainActor in
+                let r = await w.auditStage()
+                print("SCN42 stage regressions: \(r.passed)/\(r.passed + r.failed) passed")
+                DebugSnapshot.scheduleIfRequested { [weak self] in self?.prepareSnapshot() }
+            }
         } else {
             DebugSnapshot.scheduleIfRequested { [weak self] in self?.prepareSnapshot() }
         }

@@ -53,13 +53,30 @@ final class PDFDoc: NSDocument {
         return PDFPage(image: image, options: [.mediaBox: box, .upscaleIfSmaller: false, .compressionQuality: 0.85])
     }
 
+    /// Release decoded source images between pages. Never return a partial batch.
+    static func fromImages(_ urls: [URL]) throws -> PDFDocument {
+        guard !urls.isEmpty else { throw CocoaError(.fileReadCorruptFile) }
+        let result = PDFDocument()
+        for url in urls {
+            try autoreleasepool {
+                guard let image = NSImage(contentsOf: url), let page = page(from: image) else {
+                    throw CocoaError(.fileReadCorruptFile, userInfo: [NSURLErrorKey: url, NSFilePathErrorKey: url.path])
+                }
+                result.insert(page, at: result.pageCount)
+            }
+        }
+        return result
+    }
+
     /// Text of all pages with fonts, a page break between pages (for Word/RTF export).
     static func attributedText(_ pdf: PDFDocument) -> NSAttributedString {
         let out = NSMutableAttributedString()
         for i in 0..<pdf.pageCount {
-            guard let text = pdf.page(at: i)?.attributedString else { continue }
-            if out.length > 0 { out.append(NSAttributedString(string: "\u{000C}")) }
-            out.append(text)
+            autoreleasepool {
+                guard let text = pdf.page(at: i)?.attributedString else { return }
+                if out.length > 0 { out.append(NSAttributedString(string: "\u{000C}")) }
+                out.append(text)
+            }
         }
         return out
     }

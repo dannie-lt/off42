@@ -65,6 +65,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 editor.grid.select(first)
                 if selected.count > 1 { editor.grid.select(selected[1], extend: true) }
             }
+            // K42_MODE=data|formulas|print: the title-bar mode (its dock; Print shows the page layout).
+            if let name = env["K42_MODE"], let m = SheetMode.allCases.first(where: { "\($0)" == name }) { editor.setMode(m) }
+            // K42_INSPECTOR=1 opens the inspector.
+            if env["K42_INSPECTOR"] == "1" { editor.setInspector(shown: true, remember: false) }
             if let xy = env["K42_SCROLL"]?.split(separator: ",").compactMap({ Double($0) }), xy.count == 2 {
                 editor.debugScroll(to: NSPoint(x: xy[0], y: xy[1]))
             }

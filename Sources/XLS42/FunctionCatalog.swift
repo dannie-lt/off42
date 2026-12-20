@@ -152,7 +152,7 @@ enum FunctionCatalog {
         // Lookup & reference
         f("VLOOKUP", .lookup, "lookup_value, table_array, col_index_num, [range_lookup]", "Looks up a value in the first column and returns a value from the row"),
         f("HLOOKUP", .lookup, "lookup_value, table_array, row_index_num, [range_lookup]", "Looks up a value in the first row and returns a value from the column"),
-        f("XLOOKUP", .lookup, "lookup_value, lookup_array, return_array, [if_not_found], [match_mode]", "Looks up a value and returns the matching item"),
+        f("XLOOKUP", .lookup, "lookup_value, lookup_array, return_array, [if_not_found], [match_mode], [search_mode]", "Looks up a value and returns the matching item"),
         f("INDEX", .lookup, "array, row_num, [column_num]", "Value at a row and column of a range"),
         f("MATCH", .lookup, "lookup_value, lookup_array, [match_type]", "Position of a value in a range"),
         f("OFFSET", .lookup, "reference, rows, cols, [height], [width]", "Reference shifted from a starting cell"),

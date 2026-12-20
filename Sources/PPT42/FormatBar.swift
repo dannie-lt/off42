@@ -13,7 +13,7 @@ final class FormatBar: NSObject {
         (L("Body"), "+mn-lt", 18, false), (L("Caption"), "+mn-lt", 12, false),
     ]
     private(set) lazy var stylePopup: NSPopUpButton = {
-        let p = stripPopUp(Self.styles.map(\.name), width: 96, toolTip: L("Text style"), target: self, action: #selector(styleChanged(_:)))
+        let p = CardPopUpButton(Self.styles.map(\.name), width: 92, toolTip: L("Text style"), placeholder: L("Style"), target: self, action: #selector(styleChanged(_:)))
         p.identifier = NSUserInterfaceItemIdentifier("PPT42.format.style")
         return p
     }()
@@ -24,7 +24,11 @@ final class FormatBar: NSObject {
         b.identifier = NSUserInterfaceItemIdentifier("PPT42.format.shadow")
         return b
     }()
-    private(set) lazy var fontPopup = stripPopUp([], width: 132, toolTip: L("Font"), target: self, action: #selector(fontChanged(_:)))
+    private(set) lazy var fontPopup: NSPopUpButton = {
+        let p = CardPopUpButton([], width: 140, toolTip: L("Font"), placeholder: L("Font"), target: self, action: #selector(fontChanged(_:)))
+        p.identifier = NSUserInterfaceItemIdentifier("PPT42.format.font")
+        return p
+    }()
     private(set) lazy var sizeStepper: SizeStepper = {
         let s = SizeStepper(toolTip: L("Font size"))
         s.steps = [8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 32, 36, 40, 44, 48, 54, 60, 72, 96]
@@ -144,6 +148,60 @@ final class FormatBar: NSObject {
     @objc private func lineChanged(_ sender: Any?) {
         let c = lineColor.color.map { PColor($0) }
         owner?.setLine { $0.color = c }
+    }
+}
+
+/// Pop-up of the format card (font, text style): a plain rounded field (radius 8) with the name and one chevron, not
+/// the borderless pop-up's double arrows. With nothing selected it shows its placeholder in secondary colour.
+final class CardPopUpButton: NSPopUpButton {
+    let placeholder: String
+
+    init(_ titles: [String], width: CGFloat, toolTip: String, placeholder: String, target: AnyObject?, action: Selector) {
+        self.placeholder = placeholder
+        super.init(frame: .zero, pullsDown: false)
+        addItems(withTitles: titles)
+        isBordered = false
+        (cell as? NSPopUpButtonCell)?.arrowPosition = .noArrow
+        font = .systemFont(ofSize: 12, weight: .medium)
+        self.toolTip = toolTip
+        setAccessibilityLabel(toolTip)
+        self.target = target
+        self.action = action
+        translatesAutoresizingMaskIntoConstraints = false
+        widthAnchor.constraint(equalToConstant: width).isActive = true
+        heightAnchor.constraint(equalToConstant: 26).isActive = true
+    }
+
+    required init?(coder: NSCoder) { fatalError("not supported") }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let field = bounds.insetBy(dx: 1, dy: 1)
+        let path = NSBezierPath(roundedRect: field, xRadius: Stage42.fieldRadius, yRadius: Stage42.fieldRadius)
+        NSColor.labelColor.withAlphaComponent(isHighlighted ? 0.14 : 0.07).setFill()
+        path.fill()
+        let chevronSide: CGFloat = 9
+        let text = indexOfSelectedItem >= 0 ? (titleOfSelectedItem ?? "") : placeholder
+        let style = NSMutableParagraphStyle()
+        style.lineBreakMode = .byTruncatingTail
+        let attrs: [NSAttributedString.Key: Any] = [
+            .font: font ?? .systemFont(ofSize: 12, weight: .medium),
+            .foregroundColor: indexOfSelectedItem >= 0 && isEnabled ? NSColor.labelColor : NSColor.secondaryLabelColor,
+            .paragraphStyle: style,
+        ]
+        let str = NSAttributedString(string: text, attributes: attrs)
+        let h = str.size().height
+        str.draw(in: NSRect(x: field.minX + 8, y: field.midY - h / 2, width: field.width - 8 - chevronSide - 12, height: h))
+        if let chevron = NSImage.suite("chevron.down", nil, pointSize: chevronSide) {
+            let size = chevron.size
+            let tinted = NSImage(size: size, flipped: false) { r in
+                chevron.draw(in: r)
+                NSColor.secondaryLabelColor.set()
+                r.fill(using: .sourceAtop)
+                return true
+            }
+            tinted.draw(in: NSRect(x: field.maxX - 8 - size.width, y: field.midY - size.height / 2, width: size.width, height: size.height),
+                        from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+        }
     }
 }
 

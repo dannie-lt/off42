@@ -10,11 +10,33 @@ enum OpenRaster {
     private static let limit = 256 * 1024 * 1024
 
     // Inspect the central directory before ZipArchive inflates anything. Never extract paths.
-    static func read(_ url: URL) throws -> CGImage {
+    static func read(_ url: URL, thumbnailSize: Int? = nil) throws -> CGImage {
         let attrs = try FileManager.default.attributesOfItem(atPath: url.path)
         guard let size = attrs[.size] as? NSNumber, size.int64Value >= 22, size.int64Value <= limit else { throw CocoaError(.fileReadCorruptFile) }
         let data = try Data(contentsOf: url)
-        let b = [UInt8](data)
+        try data.withUnsafeBytes { try validateDirectory($0) }
+        let zip = try ZipArchive(data: data, retaining: ["mimetype", "stack.xml", "mergedimage.png"])
+        guard zip.string("mimetype") == mime, let xml = zip["stack.xml"], xml.count <= 4 * 1024 * 1024,
+              let merged = zip["mergedimage.png"], let source = CGImageSourceCreateWithData(merged as CFData, nil),
+              CGImageSourceGetType(source) as String? == UTType.png.identifier,
+              let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let w = props[kCGImagePropertyPixelWidth] as? Int, let h = props[kCGImagePropertyPixelHeight] as? Int,
+              ImageLoader.validPixelSize(CGSize(width: w, height: h)) else { throw CocoaError(.fileReadCorruptFile) }
+        guard let xmlText = String(data: xml, encoding: .utf8), !xmlText.uppercased().contains("<!DOCTYPE") else { throw CocoaError(.fileReadCorruptFile) }
+        let parser = XMLParser(data: xml); let validator = StackValidator(); parser.delegate = validator
+        guard parser.parse(), validator.valid, validator.hasStack, validator.width == w, validator.height == h else { throw CocoaError(.fileReadCorruptFile) }
+        if let thumbnailSize {
+            let options: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true,
+                                            kCGImageSourceThumbnailMaxPixelSize: thumbnailSize,
+                                            kCGImageSourceShouldCacheImmediately: true]
+            guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { throw CocoaError(.fileReadCorruptFile) }
+            return image
+        }
+        guard let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else { throw CocoaError(.fileReadCorruptFile) }
+        return image
+    }
+
+    private static func validateDirectory(_ b: UnsafeRawBufferPointer) throws {
         func u16(_ i: Int) -> Int { Int(b[i]) | Int(b[i+1]) << 8 }
         func u32(_ i: Int) -> Int { u16(i) | u16(i+2) << 16 }
         var e = b.count - 22
@@ -32,18 +54,6 @@ enum OpenRaster {
             total += entrySize; p += 46 + n + x + c
         }
         guard p == start + length else { throw CocoaError(.fileReadCorruptFile) }
-        let zip = try ZipArchive(data: data)
-        guard zip.string("mimetype") == mime, let xml = zip["stack.xml"], xml.count <= 4 * 1024 * 1024,
-              let merged = zip["mergedimage.png"], let source = CGImageSourceCreateWithData(merged as CFData, nil),
-              CGImageSourceGetType(source) as String? == UTType.png.identifier,
-              let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
-              let w = props[kCGImagePropertyPixelWidth] as? Int, let h = props[kCGImagePropertyPixelHeight] as? Int,
-              ImageLoader.validPixelSize(CGSize(width: w, height: h)) else { throw CocoaError(.fileReadCorruptFile) }
-        guard let xmlText = String(data: xml, encoding: .utf8), !xmlText.uppercased().contains("<!DOCTYPE") else { throw CocoaError(.fileReadCorruptFile) }
-        let parser = XMLParser(data: xml); let validator = StackValidator(); parser.delegate = validator
-        guard parser.parse(), validator.valid, validator.hasStack, validator.width == w, validator.height == h,
-              let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else { throw CocoaError(.fileReadCorruptFile) }
-        return image
     }
 
     static func write(_ image: CGImage, to url: URL) throws {

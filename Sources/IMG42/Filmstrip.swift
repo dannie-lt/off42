@@ -58,7 +58,7 @@ final class Filmstrip: NSView, NSCollectionViewDataSource, NSCollectionViewDeleg
     required init?(coder: NSCoder) { fatalError("not supported") }
 
     func reloadItem(_ url: URL) {
-        ImageLoader.thumbnailCache.removeObject(forKey: url as NSURL)
+        ImageLoader.invalidateThumbnail(url)
         if let i = urls.firstIndex(of: url) { collection.reloadItems(at: [IndexPath(item: i, section: 0)]) }
     }
 
@@ -76,12 +76,12 @@ final class Filmstrip: NSView, NSCollectionViewDataSource, NSCollectionViewDeleg
         let url = urls[indexPath.item]
         item.url = url
         item.view.toolTip = url.lastPathComponent
-        if let cached = ImageLoader.thumbnailCache.object(forKey: url as NSURL) {
+        if let cached = ImageLoader.cachedThumbnail(url, maxPixels: 160) {
             item.thumb.image = NSImage(cgImage: cached, size: .zero)
         } else {
             item.thumb.image = nil
             queue.addOperation { [weak item] in
-                let image = ImageLoader.thumbnail(url, maxPixels: 160)
+                let image = autoreleasepool { ImageLoader.thumbnail(url, maxPixels: 160) }
                 OperationQueue.main.addOperation {
                     guard let item, item.url == url else { return }
                     item.thumb.image = image.map { NSImage(cgImage: $0, size: .zero) } ?? NSImage.suite("exclamationmark.triangle", nil)

@@ -257,7 +257,7 @@ enum TechnicalResources {
     }
 
     static func url(_ name: String, extension ext: String) -> URL? {
-        let bundle = Bundle.main.resourceURL.flatMap { Bundle(url: $0.appendingPathComponent("Suite42_Shared.bundle")) } ?? Bundle.module
+        let bundle = SuiteResources.bundle
         return bundle.url(forResource: name, withExtension: ext, subdirectory: "Technical")
     }
 }

@@ -614,7 +614,13 @@ impl Font {
     /// Width in ems of one line; letters the font lacks come from the fallback for their script.
     pub fn measure(&self, text: &str) -> f64 {
         let (glyphs, _) = crate::scripts::line_glyphs(self.face, text);
-        glyphs.iter().map(|g| g.advance).sum::<f64>() + self.tracking * glyphs.len().saturating_sub(1) as f64
+        let advances = glyphs.iter().map(|g| g.advance).sum::<f64>() + self.tracking * glyphs.len().saturating_sub(1) as f64;
+        // Script and italic faces draw past the advance box (a final swash, a leading overhang): count that ink too,
+        // so fitted text is never clipped by the text box.
+        let ink = |g: &crate::scripts::Glyph| g.face.glyph_bounding_box(g.id);
+        let right = glyphs.last().and_then(|g| ink(g).map(|b| (f64::from(b.x_max) * g.unit + g.dx - g.advance).max(0.0))).unwrap_or(0.0);
+        let left = glyphs.first().and_then(|g| ink(g).map(|b| (-(f64::from(b.x_min) * g.unit + g.dx)).max(0.0))).unwrap_or(0.0);
+        advances + right + left
     }
 
     pub(crate) fn ascent(&self) -> f64 {
@@ -1452,4 +1458,29 @@ fn raw_image(w: u32, h: u32, color: Vec<u8>, alpha: Option<Vec<u8>>, gray: bool)
     let mut stream = Stream::new(dict, color);
     let _ = stream.compress();
     Ok((stream, mask))
+}
+
+#[cfg(test)]
+mod ink_tests {
+    use super::*;
+
+    /// Regression (2026-12-19): the blank template's "Ваш текст" in Caveat Bold was fitted by advances only and its
+    /// final swash was clipped by the text box. The measured width must cover every glyph's ink.
+    #[test]
+    fn measure_covers_glyph_ink() {
+        let font = Font::new("caveat", true, 0.0);
+        for text in ["Ваш текст", "Your text", "f", "т"] {
+            let (glyphs, _) = crate::scripts::line_glyphs(font.face, text);
+            let mut x = 0.0;
+            let (mut lo, mut hi) = (0.0f64, 0.0f64);
+            for g in &glyphs {
+                if let Some(b) = g.face.glyph_bounding_box(g.id) {
+                    lo = lo.min(x + f64::from(b.x_min) * g.unit + g.dx);
+                    hi = hi.max(x + f64::from(b.x_max) * g.unit + g.dx);
+                }
+                x += g.advance + font.tracking;
+            }
+            assert!(font.measure(text) + 1e-9 >= hi - lo, "{text}: measured {} < ink {}", font.measure(text), hi - lo);
+        }
+    }
 }

@@ -63,26 +63,67 @@ extension Calculator {
         return compare(a, b)
     }
 
+    /// Read only the probed cells of direct ranges. Computed arrays keep their existing shape.
+    private struct LookupGrid {
+        let rows: Int
+        let cols: Int
+        let read: (Int, Int) -> Value
+        var count: Int { rows * cols }
+        subscript(_ i: Int) -> Value { cols == 1 ? read(i, 0) : read(0, i) }
+    }
+
+    private func lookupGrid(_ x: FArgs, _ i: Int, lazyRange: Bool = true) throws -> LookupGrid {
+        if lazyRange, let (sheet, range) = try referencedRange(x.args[i], sheet: x.sheet) {
+            guard range.start.row >= 0, range.start.col >= 0,
+                  range.end.row <= RefPart.maxRow, range.end.col <= RefPart.maxCol else { throw XLError.ref }
+            guard range.count <= Self.maximumMatrixCells else { throw XLError.num }
+            return LookupGrid(rows: range.rows.count, cols: range.cols.count) { r, c in
+                self.value(sheet: sheet, ref: CellRef(row: range.start.row + r, col: range.start.col + c))
+            }
+        }
+        let m = x.m(i)
+        return LookupGrid(rows: m.rows, cols: m.cols) { r, c in m[r, c] }
+    }
+
     /// Position (0-based) of a value for XMATCH/XLOOKUP.
-    /// mode: 0 exact, -1 exact or next smaller, 1 exact or next larger, 2 wildcards; search: 1 forward, -1 backward.
-    func xfind(_ needle: Value, in hay: [Value], mode: Int, search: Int) -> Int? {
-        let order = search < 0 ? Array(hay.indices.reversed()) : Array(hay.indices)
-        switch mode {
-        case 2:
-            let match = criterion(needle.isEmpty ? .string("") : needle)
-            return order.first { match(hay[$0]) }
-        case -1, 1:
-            if let p = order.first(where: { !hay[$0].isEmpty && compare(hay[$0], needle) == 0 }) { return p }
-            var best: Int?
-            for i in order where !hay[i].isEmpty && !hay[i].isError && sameKind(hay[i], needle) && compare(hay[i], needle) == mode {
-                if let b = best {
-                    if compare(hay[i], hay[b]) * mode < 0 { best = i }
-                } else { best = i }
+    /// ±2 requires a sorted vector. Wildcards and incomparable values use a scan.
+    private func xfind(_ needle: Value, in hay: LookupGrid, mode: Int, search: Int) -> Int? {
+        var best: Int?
+        if (search == 2 || search == -2) && mode != 2 {
+            var low = 0, high = hay.count
+            while low < high {
+                let mid = low + (high - low) / 2
+                let value = hay[mid]
+                guard !value.isEmpty, !value.isError, sameKind(value, needle) else {
+                    return xfind(needle, in: hay, mode: mode, search: search > 0 ? 1 : -1)
+                }
+                let order = compare(value, needle)
+                if order == 0 { return mid }
+                if order == mode { best = mid }
+                if (search > 0 ? order < 0 : order > 0) { low = mid + 1 }
+                else { high = mid }
             }
             return best
-        default:
-            return order.first { !hay[$0].isEmpty && compare(hay[$0], needle) == 0 && sameKind(hay[$0], needle) }
         }
+        let indices = stride(from: search < 0 ? hay.count - 1 : 0,
+                             to: search < 0 ? -1 : hay.count, by: search < 0 ? -1 : 1)
+        if mode == 2 {
+            let match = criterion(needle.isEmpty ? .string("") : needle)
+            return indices.first { match(hay[$0]) }
+        }
+        var bestValue: Value?
+        for i in indices {
+            let value = hay[i]
+            guard !value.isEmpty, !value.isError, sameKind(value, needle) else { continue }
+            let order = compare(value, needle)
+            if order == 0 { return i }
+            if order == mode {
+                if let b = bestValue, compare(value, b) * mode >= 0 { continue }
+                bestValue = value
+                best = i
+            }
+        }
+        return best
     }
 
     func sameKind(_ a: Value, _ b: Value) -> Bool {
@@ -287,37 +328,42 @@ extension Calculator {
             return x.matrixOp(fromLines(ls, byColumn: name == "WRAPCOLS"))
         case "XMATCH":
             try x.need(2)
-            let hay = x.m(1)
-            guard hay.rows == 1 || hay.cols == 1 else { throw XLError.value }
             let mode = try x.int(2, 0), search = try x.int(3, 1)
-            guard [0, -1, 1, 2].contains(mode), [1, -1, 2, -2].contains(search) else { throw XLError.value }
+            guard x.count <= 4, [0, -1, 1, 2].contains(mode), [1, -1, 2, -2].contains(search) else { throw XLError.value }
             let needles = x.op(0)
+            let hay = try lookupGrid(x, 1, lazyRange: !needles.isMulti || (abs(search) == 2 && mode != 2))
+            guard hay.rows == 1 || hay.cols == 1 else { throw XLError.value }
             if needles.isMulti {
                 return elementwise([needles]) { v in
-                    guard let p = self.xfind(v[0], in: hay.values, mode: mode, search: search) else { throw XLError.na }
+                    if case .error(let e) = v[0] { throw XLError(code: e) }
+                    guard let p = self.xfind(v[0], in: hay, mode: mode, search: search) else { throw XLError.na }
                     return .number(Double(p + 1))
                 }
             }
-            guard let p = xfind(x.a(0), in: hay.values, mode: mode, search: search) else { throw XLError.na }
+            let needle = scalar(needles, at: x.at)
+            if case .error(let e) = needle { throw XLError(code: e) }
+            guard let p = xfind(needle, in: hay, mode: mode, search: search) else { throw XLError.na }
             return .value(.number(Double(p + 1)))
         case "XLOOKUP":
             try x.need(3)
-            let hay = x.m(1), results = x.m(2)
+            let hay = try lookupGrid(x, 1), results = try lookupGrid(x, 2)
             guard hay.rows == 1 || hay.cols == 1 else { throw XLError.value }
             let mode = try x.int(4, 0), search = try x.int(5, 1)
-            guard [0, -1, 1, 2].contains(mode), [1, -1, 2, -2].contains(search) else { throw XLError.value }
+            guard x.count <= 6, [0, -1, 1, 2].contains(mode), [1, -1, 2, -2].contains(search) else { throw XLError.value }
             let vertical = hay.cols == 1 && hay.rows > 1 || (hay.count == 1 && results.cols >= results.rows)
             guard vertical ? results.rows == hay.count : results.cols == hay.count else { throw XLError.value }
-            guard let p = xfind(x.a(0), in: hay.values, mode: mode, search: search) else {
+            let needle = x.a(0)
+            if case .error(let e) = needle { throw XLError(code: e) }
+            guard let p = xfind(needle, in: hay, mode: mode, search: search) else {
                 if x.has(3) { return x.op(3) }
                 throw XLError.na
             }
             if vertical {
-                if results.cols == 1 { return .value(results[p, 0]) }
-                return x.matrixOp(Matrix(rows: 1, cols: results.cols, values: results.row(p)))
+                if results.cols == 1 { return .value(results.read(p, 0)) }
+                return x.matrixOp(Matrix(rows: 1, cols: results.cols, values: (0..<results.cols).map { results.read(p, $0) }))
             }
-            if results.rows == 1 { return .value(results[0, p]) }
-            return x.matrixOp(Matrix(rows: results.rows, cols: 1, values: results.column(p)))
+            if results.rows == 1 { return .value(results.read(0, p)) }
+            return x.matrixOp(Matrix(rows: results.rows, cols: 1, values: (0..<results.rows).map { results.read($0, p) }))
         case "LOOKUP":
             try x.need(2)
             let needle = x.a(0)

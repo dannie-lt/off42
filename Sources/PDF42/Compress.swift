@@ -45,7 +45,13 @@ enum PDFCompressor {
         guard doc.write(to: out, withOptions: [PDFDocumentWriteOption(rawValue: "QuartzFilter"): filter]) else {
             throw CocoaError(.fileWriteUnknown, userInfo: [NSURLErrorKey: out])
         }
-        let raw = try Data(contentsOf: out)
+        // Form repair only appends an incremental update. An oversized Quartz
+        // output cannot become smaller, so avoid loading and parsing it again.
+        if let bytes = try out.resourceValues(forKeys: [.fileSizeKey]).fileSize {
+            guard bytes > 0 else { throw CocoaError(.fileReadCorruptFile) }
+            guard bytes < original else { return nil }
+        }
+        let raw = try Data(contentsOf: out, options: .mappedIfSafe)
         guard !raw.isEmpty else { throw CocoaError(.fileReadCorruptFile) }
         let data = AcroFormFixer.ensureFields(raw)
         return data.count < original ? data : nil

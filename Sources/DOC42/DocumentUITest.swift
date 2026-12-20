@@ -332,6 +332,10 @@ extension DocWindowController {
                       "table field width growth settles without losing text after the table")
             }
 
+            try fixture("") { document, _, _ in
+                try TableFormulaAudit.run(in: document, check: check)
+            }
+
             var options = PDFOptions()
             check(try options.pageSet(count: 5) == nil, "empty PDF range means all pages")
             for (spec, expected) in [("1-3, 5", Set([0, 1, 2, 4])), ("-2;4-", Set([0, 1, 3, 4])), ("1-9223372036854775807", Set(0..<5))] {
@@ -353,5 +357,54 @@ extension DocWindowController {
         }
         print("DOC document UI regressions: \(checks - failures)/\(checks) passed")
         return failures == 0
+    }
+}
+
+
+/// Shared with the windowed document lifecycle audit. The CLI supplies a windowless document.
+enum TableFormulaAudit {
+    static func run(in document: TextDocument, check: (Bool, String) -> Void) throws {
+        let attrs = Styles.normal.attributes
+        func cell(_ value: String) -> TableModel.Cell {
+            TableModel.Cell(content: NSAttributedString(string: value + "\n", attributes: attrs), props: CellProps())
+        }
+        let field = DocField(.formula, argument: "SUM(A2:B3)", result: "999")
+        let content = NSMutableAttributedString(attributedString: Fields.reference(field, attributes: attrs))
+        content.append(NSAttributedString(string: "\n", attributes: attrs))
+        let model = TableModel(rows: [
+            [cell("2026"), cell("Values"), cell("100")],
+            [cell("3"), cell("50%"), cell("4")],
+            [cell("5"), cell("-2"), cell("6")],
+            [cell("1"), cell("2"), TableModel.Cell(content: content, props: CellProps())]
+        ], widths: [33, 33, 34], headerRows: 1)
+        document.storage.setAttributedString(model.render())
+        let text = document.storage
+        let index = (text.string as NSString).range(of: "\u{FFFC}").location
+        guard index != NSNotFound else { check(false, "table formula fixture"); return }
+        for (expr, expected) in [
+            ("SUM(A2:B3)", "6.50"), ("SUM(R2C1:R3C2)", "6.50"), ("SUM(LEFT,ABOVE)", "13"),
+            ("PRODUCT(A2,A3)", "15"), ("ABS(B3)", "2"), ("INT(-1.5)", "-2"),
+            ("SIGN(B3)", "-1"), ("ROUND(123.456,2)", "123.46"), ("ROUND(123,-2)", "100"),
+            ("SUM(C4)", "!"), ("SUM(A0)", "!"), ("SUM(BAD)", "!"), ("SUM(A2:B3)junk", "!")
+        ] {
+            check(Fields.formula(expr, in: text, at: index) == expected, "table formula \(expr) returns \(expected)")
+        }
+        field.result = "999"
+        check(Fields.flatten(text).string.contains("6.50"), "plain export refreshes cached table totals")
+        let data = try document.data(ofType: "docx")
+        let reopened = TextDocument()
+        defer { reopened.close() }
+        try reopened.read(from: data, ofType: "docx")
+        let saved = reopened.storage
+        let pos = (saved.string as NSString).range(of: "\u{FFFC}").location
+        guard pos != NSNotFound, let restored = saved.attribute(.docField, at: pos, effectiveRange: nil) as? DocField else {
+            check(false, "DOCX preserves the formula field")
+            return
+        }
+        check(restored.argument == "SUM(A2:B3)" && restored.result == "6.50", "DOCX reopens with formula and computed result")
+        let source = (saved.string as NSString).range(of: "50%")
+        guard source.location != NSNotFound else { check(false, "DOCX preserves percent input"); return }
+        saved.replaceCharacters(in: source, with: "75%")
+        check(Fields.flatten(saved).string.contains("6.75"), "edited DOCX recalculates before export")
     }
 }

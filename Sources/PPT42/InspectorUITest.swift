@@ -64,9 +64,9 @@ extension DeckWindowController {
         }
         let fills = controls("fillChanged")
         let fillKind = fills.compactMap { $0 as? NSPopUpButton }.first!
-        let fillColour = fills.compactMap { $0 as? ColorButton }.first!
+        let fillColour = fills.compactMap { $0 as? SwatchWell }.first!
         let lineControls = controls("lineChanged")
-        let lineColour = lineControls.compactMap { $0 as? ColorButton }.first!
+        let lineColour = lineControls.compactMap { $0 as? SwatchWell }.first!
         let lineWidth = lineControls.compactMap { $0 as? NSTextField }.first!
         let dash = lineControls.compactMap { $0 as? NSPopUpButton }.first!
         reset([shape(2)])
@@ -162,6 +162,8 @@ extension DeckWindowController {
         check(displayedSlide.objects[0].text?.plainText == "visible draft" && displayedSlide.objects[0].line.width == 4, "changing inspector border commits visible text first")
         undo.undo(); check(displayedSlide.objects[0].text?.plainText == "before" && displayedSlide.objects[0].line.width != 4, "Undo restores the complete state before the combined draft and border action")
         undo.redo(); check(displayedSlide.objects[0].text?.plainText == "visible draft" && displayedSlide.objects[0].line.width == 4, "Redo restores committed draft and border together")
+        let stage = auditStage()
+        checks += stage.checks; failures += stage.failures
         print("PPT inspector UI regressions: \(checks - failures)/\(checks) passed")
         return failures == 0
     }

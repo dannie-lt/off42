@@ -157,7 +157,7 @@ enum PDFSigner {
         let widgetNum = nextNum; nextNum += 1
         let widgetRef = PDFObject.ref(widgetNum, 0)
         var updates: [Int: String] = [:]
-        var binary: [Int: [UInt8]] = [:]
+        var binary: [Int: (header: String, stream: Data)] = [:]
 
         // Page /Annots += widget
         switch node["Annots"] {
@@ -203,9 +203,9 @@ enum PDFSigner {
             let imgNum = nextNum, maskNum = nextNum + 1, apNum = nextNum + 2
             nextNum += 3
             let (rgb, alpha, w, h) = Self.pixels(visible.appearance)
-            let rgbZ = [UInt8](zlibCompress(Data(rgb))), alphaZ = [UInt8](zlibCompress(Data(alpha)))
-            binary[maskNum] = Array("<< /Type /XObject /Subtype /Image /Width \(w) /Height \(h) /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode /Length \(alphaZ.count) >>\nstream\n".utf8) + alphaZ + Array("\nendstream".utf8)
-            binary[imgNum] = Array("<< /Type /XObject /Subtype /Image /Width \(w) /Height \(h) /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode /SMask \(maskNum) 0 R /Length \(rgbZ.count) >>\nstream\n".utf8) + rgbZ + Array("\nendstream".utf8)
+            let rgbZ = try Shared.zlibCompress(rgb), alphaZ = try Shared.zlibCompress(alpha)
+            binary[maskNum] = ("<< /Type /XObject /Subtype /Image /Width \(w) /Height \(h) /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode /Length \(alphaZ.count) >>\nstream\n", alphaZ)
+            binary[imgNum] = ("<< /Type /XObject /Subtype /Image /Width \(w) /Height \(h) /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode /SMask \(maskNum) 0 R /Length \(rgbZ.count) >>\nstream\n", rgbZ)
             let content = String(format: "q %.2f 0 0 %.2f 0 0 cm /Img Do Q", r.width, r.height)
             updates[apNum] = "<< /Type /XObject /Subtype /Form /BBox [0 0 \(String(format: "%.2f %.2f", r.width, r.height))] /Resources << /XObject << /Img \(imgNum) 0 R >> >> /Length \(content.utf8.count) >>\nstream\n\(content)\nendstream"
             appearance = " /AP << /N \(apNum) 0 R >>"
@@ -225,7 +225,15 @@ enum PDFSigner {
             entries.append((num, out.count))
             if num == sigNum { sigOffset = out.count }
             let gen = num >= size ? 0 : file.gen(num)
-            out += Array("\(num) \(gen) obj\n".utf8) + (binary[num] ?? Array(updates[num]!.utf8)) + Array("\nendobj\n".utf8)
+            out.append(contentsOf: "\(num) \(gen) obj\n".utf8)
+            if let object = binary[num] {
+                out.append(contentsOf: object.header.utf8)
+                out.append(contentsOf: object.stream)
+                out.append(contentsOf: "\nendstream".utf8)
+            } else {
+                out.append(contentsOf: updates[num]!.utf8)
+            }
+            out.append(contentsOf: "\nendobj\n".utf8)
         }
         let xrefOffset = out.count
         var xref = "xref\n"

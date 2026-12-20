@@ -63,6 +63,9 @@ inside Rust.
 Linux and the web keep separate interfaces: four UIs in total (AppKit, Win32, egui, web), each a thin shell
 over the same core. The owner decided against merging the Linux and web interfaces (2026-11-26).
 
+Design follows two systems (decided 2026-12-19): an Apple system for macOS, iOS and iPadOS, and a cross-platform
+system shared by Windows, Linux, Android and the web. See [DESIGN.md](DESIGN.md#two-design-systems--decided-2026-12-19).
+
 ### D5. Web version — **Agreed**
 
 Options: (a) the core compiled to WebAssembly, documents processed in the browser; (b) a server that runs the
@@ -121,6 +124,17 @@ Apple client of the shared core, ahead of phase 4.
 
 The six existing Mac apps are also published on the Mac App Store, as a sandboxed build variant of the current
 Swift apps; the downloadable DMG stays. The same Apple Developer account is used to notarize the DMG.
+
+### D14. Contacts, calendar, notes and mail interoperate with other apps — **Agreed** (2026-12-20)
+
+EML42, COM42, CAL42 and NOT42 import, export and sync with other apps on every system they ship on. They use open
+formats so data moves between OFF42 platforms and other software: vCard 3.0/4.0 and Google/Outlook CSV for contacts,
+iCalendar (RFC 5545, `.ics`, `webcal://`) for events, Markdown with YAML front matter and relative attachments
+(Obsidian/Bear compatible, Evernote `.enex` import) for notes, `.eml` and `mboxrd` for mail. Sync goes through the
+system's own stores where they exist (Contacts and EventKit on Apple systems, so iCloud, Google, Exchange and CalDAV
+accounts work without OFF42 servers; a chosen folder of `.md` files for notes). Address books stay on the device and
+are never uploaded to the COM42 relay. Apple versions come first; Windows, Linux, Android and web versions of these apps
+must implement the same formats when they are built.
 
 ### D13. AI assistant in the editors — **Agreed** (2026-11-26)
 

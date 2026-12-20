@@ -277,12 +277,15 @@ extension EditorWindowController {
         guard let item = inspectorItem else { return }
         item.animator().isCollapsed.toggle()
         UserDefaults.standard.set(!item.isCollapsed, forKey: "pdf.inspector")
-        if item.isCollapsed { redactInspector.clearMarks() } else { redactInspector.find() }
+        let redacting = inspectorPane?.tab == .redact
+        if item.isCollapsed { redactInspector.clearMarks() } else if redacting { redactInspector.find() } else { inspectorPane?.markups.reload() }
+        refreshMarginNumbers()
     }
 
     /// Markup › Find and Redact…: opens the inspector with the search field ready.
     @objc func findAndRedactAction(_ sender: Any?) {
         guard let item = inspectorItem else { return }
+        inspectorPane?.tab = .redact
         if item.isCollapsed { item.isCollapsed = false }
         window?.makeFirstResponder(redactInspector.query)
     }

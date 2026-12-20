@@ -20,6 +20,7 @@ extension SheetWindowController {
     func setPageLayout(_ on: Bool) {
         if on { refreshPageLayout(force: true) } else { grid.pageLayout = nil }
         statusViewSwitch.selectedSegment = on ? 1 : 0
+        pageLayoutDidChange(on)
         grid.needsDisplay = true
         freezeOverlay.panesNeedDisplay()
     }

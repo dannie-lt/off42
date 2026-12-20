@@ -85,7 +85,9 @@ final class Calculator {
     init(_ workbook: Workbook) {
         self.workbook = workbook
         for (si, sheet) in workbook.sheets.enumerated() {
-            let list = sheet.cells.filter { $0.value.isFormula && ($0.value.array || Self.isDynamic($0.value.input)) }.keys.sorted()
+            let list = sheet.cells.compactMap { ref, cell in
+                cell.isFormula && (cell.array || Self.isDynamic(cell.input)) ? ref : nil
+            }.sorted()
             if !list.isEmpty { anchors[si] = list }
         }
     }
@@ -142,7 +144,7 @@ final class Calculator {
 
     /// Functions whose array results spill (Excel 365 dynamic arrays).
     static let dynamicFunctions: Set<String> = [
-        "FILTER", "SORT", "SORTBY", "UNIQUE", "SEQUENCE", "RANDARRAY", "TRANSPOSE", "TEXTSPLIT", "MODE.MULT", "LINEST",
+        "FILTER", "SORT", "SORTBY", "UNIQUE", "SEQUENCE", "RANDARRAY", "TRANSPOSE", "TEXTSPLIT", "VALUETOTEXT", "MODE.MULT", "LINEST",
         "TREND", "GROWTH", "MMULT", "MINVERSE", "MUNIT", "FREQUENCY", "XLOOKUP", "VSTACK", "HSTACK", "TOCOL", "TOROW",
         "CHOOSECOLS", "CHOOSEROWS", "TAKE", "DROP", "EXPAND", "WRAPROWS", "WRAPCOLS", "LET", "REGEXEXTRACT", "LOGEST",
     ]

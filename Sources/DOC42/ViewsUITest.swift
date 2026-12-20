@@ -82,24 +82,47 @@ extension DocWindowController {
         check(menu(docxEditor, pages) == (true, true, false) && menu(docxEditor, continuous) == (true, false, false)
               && menu(docxEditor, text) == (false, false, true), "DOCX View menu: Pages checked, Continuous shown, Text hidden")
         let bar = docxEditor.statusBar
-        if let right = bar.views.superview as? NSStackView {
-            let order = right.arrangedSubviews
-            check(order.firstIndex(of: bar.views).map { order.indices.contains($0 + 1) && order[$0 + 1] === bar.zoom } == true,
-                  "view buttons sit immediately left of the zoom control")
-        } else { check(false, "view buttons are in the status bar's right group") }
+        func visibleControlsAll(_ view: NSView) -> [NSView] {
+            view.isHidden ? [] : (view is NSControl ? [view] : view.subviews.flatMap(visibleControlsAll))
+        }
+        // The buttons live in StatusBar42.accessories, which precedes the zoom control: check where they are drawn.
+        bar.layoutSubtreeIfNeeded()
+        func arrangement(_ editor: DocWindowController) -> Int? {
+            (0..<3).first { tag in
+                let item = NSMenuItem(title: "", action: #selector(DocWindowController.viewModeAction(_:)), keyEquivalent: "")
+                item.tag = tag
+                _ = editor.validateMenuItem(item)
+                return item.state == .on
+            }
+        }
+        // One set of view buttons: no second icon group (page arrangement) in the status bar; it is in the View menu.
+        let segmented = visibleControlsAll(bar).filter { $0 is NSSegmentedControl }
+        check(segmented.isEmpty && arrangement(docxEditor) == 0,
+              "status bar has a single set of view buttons; the View menu checks the single-page arrangement")
+        let viewsFrame = bar.views.convert(bar.views.bounds, to: bar), zoomFrame = bar.zoom.convert(bar.zoom.bounds, to: bar)
+        func visibleControls(_ view: NSView) -> [NSView] {
+            view.isHidden ? [] : (view is NSControl ? [view] : view.subviews.flatMap(visibleControls))
+        }
+        let between = visibleControls(bar).filter { !$0.isDescendant(of: bar.views) && !$0.isDescendant(of: bar.zoom) }
+            .map { $0.convert($0.bounds, to: bar) }
+            .filter { $0.width > 0 && $0.midX > viewsFrame.maxX && $0.midX < zoomFrame.minX }
+        let adjacent = bar.views.superview != nil && !bar.views.isHidden && viewsFrame.width > 0 && viewsFrame.maxX <= zoomFrame.minX
+            && zoomFrame.minX - viewsFrame.maxX <= 16 && between.isEmpty
+        check(adjacent, "view buttons sit immediately left of the zoom control"
+              + (adjacent ? "" : " — got views \(viewsFrame), zoom \(zoomFrame), between \(between)"))
         check(bar.views.button(.pages).toolTip == "\(L("Pages")) ⌘1" && bar.views.button(.continuous).toolTip == "\(L("Continuous")) ⌘2"
               && bar.views.button(.text).toolTip == "\(L("Text")) ⌘3" && bar.views.button(.pages).accessibilityLabel() == L("Pages")
               && bar.views.button(.pages).identifier?.rawValue == "DOC42.view.pages", "view buttons have tooltips, labels and identifiers")
         let before = docx.storage.string
         bar.views.button(.continuous).performClick(nil)
         check(docxEditor.currentView == .continuous && docxEditor.paged.viewMode == .web && bar.views.current == .continuous
-              && bar.views.button(.continuous).state == .on && bar.layout.isHidden, "Continuous button lays the document out without pages")
+              && bar.views.button(.continuous).state == .on && arrangement(docxEditor) == nil, "Continuous button lays the document out without pages")
         check(menu(docxEditor, continuous) == (true, true, false) && !docx.isDocumentEdited && docx.storage.string == before,
               "switching views does not edit the document")
         docxEditor.setViewMode(.book)
         docxEditor.showContinuousViewAction(nil)
         docxEditor.showPagesViewAction(nil)
-        check(docxEditor.paged.viewMode == .book && !bar.layout.isHidden, "Pages returns to the page arrangement it had")
+        check(docxEditor.paged.viewMode == .book && arrangement(docxEditor) == 1, "Pages returns to the page arrangement it had")
         docxEditor.setViewMode(.single)
         docxEditor.showContinuousViewAction(nil)
         let (rtf, rtfEditor) = try open("memo.rtf", rtfData, "public.rtf")

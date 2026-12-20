@@ -4,7 +4,14 @@ import Shared
 
 /// Side panel with file, camera and location information plus every metadata field.
 final class InfoPanelController: NSViewController {
-    private let stack = NSStackView()
+    /// Apple system (2026-12-19): four plain rows about the file on top, everything else behind "More".
+    private let rootStack = NSStackView()
+    private let detailStack = NSStackView()
+    /// The stack the section builders add to (the details while they are built).
+    private var stack = NSStackView()
+    let moreButton = NSButton(title: "", target: nil, action: nil)
+    private static let moreKey = "img.infoMoreExpanded"
+    var detailsAreShown: Bool { !detailStack.isHidden }
     private var mapsURL: URL?
 
     static func exposureDescription(_ seconds: Double) -> String? {
@@ -16,13 +23,25 @@ final class InfoPanelController: NSViewController {
     }
 
     override func loadView() {
-        stack.orientation = .vertical
-        stack.alignment = .leading
-        stack.spacing = 6
-        stack.translatesAutoresizingMaskIntoConstraints = false
+        for s in [rootStack, detailStack] {
+            s.orientation = .vertical
+            s.alignment = .leading
+            s.spacing = 6
+            s.translatesAutoresizingMaskIntoConstraints = false
+        }
+        detailStack.identifier = NSUserInterfaceItemIdentifier("IMG42.info.details")
+        moreButton.target = self
+        moreButton.action = #selector(toggleMore(_:))
+        moreButton.bezelStyle = .accessoryBarAction
+        moreButton.isBordered = false
+        moreButton.contentTintColor = .controlAccentColor
+        moreButton.font = .systemFont(ofSize: 12)
+        moreButton.identifier = NSUserInterfaceItemIdentifier("IMG42.info.more")
+        stack = rootStack
         let document = FlippedView()
         document.translatesAutoresizingMaskIntoConstraints = false
-        document.addSubview(stack)
+        document.addSubview(rootStack)
+        let stack = rootStack
         let scroll = NSScrollView()
         scroll.hasVerticalScroller = true
         scroll.drawsBackground = false
@@ -39,7 +58,9 @@ final class InfoPanelController: NSViewController {
 
     func show(url: URL?, loaded: LoadedImage?, provenance: ImageProvenance? = nil) {
         _ = view
-        stack.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        detailStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        rootStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        stack = rootStack
         mapsURL = nil
         provenanceHeader = nil; promptGrid = nil; fieldsGrid = nil; promptText = ""; disclosures.removeAll()
         guard let url else { return }
@@ -57,6 +78,12 @@ final class InfoPanelController: NSViewController {
         let date = DateFormatter()
         date.dateStyle = .medium
         date.timeStyle = .short
+        summary(url: url, loaded: loaded, properties: p, exif: exif, tiff: tiff, gps: gps, date: date, fileSize: values?.fileSize)
+        stack.addArrangedSubview(detailStack)
+        detailStack.widthAnchor.constraint(equalTo: rootStack.widthAnchor).isActive = true
+        detailStack.isHidden = !UserDefaults.standard.bool(forKey: Self.moreKey)
+        updateMoreTitle()
+        stack = detailStack
 
         var file: [(String, String)] = []
         if let size = values?.fileSize { file.append((L("Size"), ByteCountFormatter.string(fromByteCount: Int64(size), countStyle: .file))) }
@@ -147,6 +174,70 @@ final class InfoPanelController: NSViewController {
             allMetadataGrid = grid
         }
     }
+
+    /// The short version (DESIGN.md, IMG42 sketch marker 4): size · format · file size · profile; camera · aperture ·
+    /// shutter · ISO; date; place. One plain line each, then "More".
+    private func summary(url: URL, loaded: LoadedImage?, properties p: [CFString: Any], exif: [CFString: Any], tiff: [CFString: Any],
+                         gps: [CFString: Any], date: DateFormatter, fileSize: Int?) {
+        var lines: [String] = []
+        var file: [String] = []
+        if let l = loaded {
+            let w = Int(l.pixelSize.width), h = Int(l.pixelSize.height)
+            if w > 0 { file.append(Orientation.swapsAxes(l.orientation) ? "\(h) × \(w)" : "\(w) × \(h)") }
+            file.append(ImageFormats.formatName(url, typeIdentifier: l.typeIdentifier))
+        }
+        if let fileSize { file.append(ByteCountFormatter.string(fromByteCount: Int64(fileSize), countStyle: .file)) }
+        if let profile = p[kCGImagePropertyProfileName] as? String { file.append(profile) }
+        if !file.isEmpty { lines.append(file.joined(separator: " · ")) }
+        var camera: [String] = []
+        let make = (tiff[kCGImagePropertyTIFFMake] as? String ?? "").trimmingCharacters(in: .whitespaces)
+        let model = (tiff[kCGImagePropertyTIFFModel] as? String ?? "").trimmingCharacters(in: .whitespaces)
+        if !make.isEmpty || !model.isEmpty { camera.append(model.hasPrefix(make) ? model : "\(make) \(model)".trimmingCharacters(in: .whitespaces)) }
+        if let fn = exif[kCGImagePropertyExifFNumber] as? Double, fn.isFinite { camera.append(String(format: "ƒ/%g", fn)) }
+        if let t = exif[kCGImagePropertyExifExposureTime] as? Double, let value = Self.exposureDescription(t) { camera.append(value) }
+        if let iso = (exif[kCGImagePropertyExifISOSpeedRatings] as? [Int])?.first { camera.append("ISO \(iso)") }
+        if !camera.isEmpty { lines.append(camera.joined(separator: " · ")) }
+        if let taken = ImageLoader.dateTaken(url) { lines.append(date.string(from: taken)) }
+        else if let d = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate { lines.append(date.string(from: d)) }
+        if let lat = gps[kCGImagePropertyGPSLatitude] as? Double, let lon = gps[kCGImagePropertyGPSLongitude] as? Double,
+           lat.isFinite, lon.isFinite, (0...90).contains(lat), (0...180).contains(lon) {
+            let la = (gps[kCGImagePropertyGPSLatitudeRef] as? String) == "S" ? -lat : lat
+            let lo = (gps[kCGImagePropertyGPSLongitudeRef] as? String) == "W" ? -lon : lon
+            lines.append(String(format: "%.5f, %.5f", la, lo))
+        }
+        let summary = NSStackView()
+        summary.orientation = .vertical
+        summary.alignment = .leading
+        summary.spacing = 3
+        summary.identifier = NSUserInterfaceItemIdentifier("IMG42.info.summary")
+        for line in lines.prefix(4) {
+            let label = NSTextField(wrappingLabelWithString: line)
+            label.font = .systemFont(ofSize: 12)
+            label.textColor = .secondaryLabelColor
+            label.isSelectable = true
+            summary.addArrangedSubview(label)
+            label.widthAnchor.constraint(lessThanOrEqualTo: summary.widthAnchor).isActive = true
+        }
+        stack.addArrangedSubview(summary)
+        summary.widthAnchor.constraint(equalTo: rootStack.widthAnchor).isActive = true
+        stack.setCustomSpacing(8, after: summary)
+        stack.addArrangedSubview(moreButton)
+        stack.setCustomSpacing(14, after: moreButton)
+    }
+
+    private func updateMoreTitle() {
+        let title = detailStack.isHidden ? L("All metadata and provenance") + " ›" : L("Fewer details") + " ‹"
+        moreButton.title = title
+        moreButton.setAccessibilityLabel(detailStack.isHidden ? L("All metadata and provenance") : L("Fewer details"))
+    }
+
+    func setDetailsShown(_ on: Bool) {
+        detailStack.isHidden = !on
+        UserDefaults.standard.set(on, forKey: Self.moreKey)
+        updateMoreTitle()
+    }
+
+    @objc private func toggleMore(_ sender: Any?) { setDetailsShown(detailStack.isHidden) }
 
     private static let allMetadataKey = "img.allMetadataExpanded"
     private weak var allMetadataGrid: NSView?
@@ -291,6 +382,7 @@ final class InfoPanelController: NSViewController {
     /// Scrolls the panel so the Provenance header is at the top.
     func scrollToProvenance() {
         guard let header = provenanceHeader, let scroll = view as? NSScrollView, let document = scroll.documentView else { return }
+        if detailStack.isHidden { setDetailsShown(true) }
         view.layoutSubtreeIfNeeded()
         let frame = header.convert(header.bounds, to: document)
         let maxY = max(0, document.frame.height - scroll.contentView.bounds.height)

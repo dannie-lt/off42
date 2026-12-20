@@ -36,31 +36,54 @@ enum LabelCore {
         return try JSONSerialization.jsonObject(with: try call(name, data), options: [.fragmentsAllowed])
     }
 
-    /// A request carrying the document plus extra fields.
-    static func call(_ name: String, document: LabelModel, _ extra: [String: Any] = [:]) throws -> Any {
-        var request = extra
-        request["document"] = try JSONSerialization.jsonObject(with: try LabelModel.encoder.encode(document))
-        return try call(name, request)
+    // File formatting (sorted keys and indentation) is only for .lbl42 files.
+    // Encode the bridge request directly, without materializing the table as Foundation objects.
+    private struct DocumentRequest: Encodable {
+        let document: LabelModel
+        var index: Int?
+        var dpi: Double?
+        var width: Int?
+        var test: Bool?
+        var palette: String?
+        var fonts: Bool?
+        var ids: [String]?
+        var order: String?
     }
 
-    static func decode<T: Decodable>(_ type: T.Type, _ name: String, document: LabelModel? = nil, _ extra: [String: Any] = [:]) throws -> T {
-        var request = extra
-        if let document { request["document"] = try JSONSerialization.jsonObject(with: try LabelModel.encoder.encode(document)) }
-        let data = try call(name, try JSONSerialization.data(withJSONObject: request))
+    static func call(_ name: String, document: LabelModel) throws -> Any {
+        let data = try JSONEncoder().encode(DocumentRequest(document: document))
+        return try JSONSerialization.jsonObject(with: try call(name, data), options: [.fragmentsAllowed])
+    }
+
+    private static func decode<T: Decodable>(_ type: T.Type, _ name: String, _ request: [String: Any] = [:]) throws -> T {
+        let data = try call(name, JSONSerialization.data(withJSONObject: request))
         return try JSONDecoder().decode(T.self, from: data)
     }
 
-    static func bytes(_ name: String, document: LabelModel, _ extra: [String: Any] = [:]) throws -> Data {
-        guard let text = try call(name, document: document, extra) as? String, let data = Data(base64Encoded: text) else {
-            throw Failure(message: L("The label core returned no data."))
-        }
-        return data
+    private static func decode<T: Decodable>(_ type: T.Type, _ name: String, _ request: DocumentRequest) throws -> T {
+        let data = try call(name, JSONEncoder().encode(request))
+        return try JSONDecoder().decode(T.self, from: data)
+    }
+
+    static func bytes(_ name: String, document: LabelModel, index: Int? = nil, dpi: Double? = nil,
+                      width: Int? = nil, test: Bool? = nil) throws -> Data {
+        let request = DocumentRequest(document: document, index: index, dpi: dpi, width: width, test: test)
+        return try decode(Data.self, name, request)
     }
 
     // MARK: - Typed requests
 
-    static func check(_ doc: LabelModel) throws -> Report { try decode(Report.self, "check", document: doc) }
-    static func preview(_ doc: LabelModel, page: Int) throws -> SheetPreview { try decode(SheetPreview.self, "sheetPreview", document: doc, ["index": page]) }
+    static func check(_ doc: LabelModel) throws -> Report { try decode(Report.self, "check", DocumentRequest(document: doc)) }
+    static func preview(_ doc: LabelModel, page: Int) throws -> SheetPreview { try decode(SheetPreview.self, "sheetPreview", DocumentRequest(document: doc, index: page)) }
+    struct RasterSheet: Decodable {
+        let preview: SheetPreview
+        let png: Data
+    }
+
+    static func rasterSheet(_ doc: LabelModel, page: Int, width: Int) throws -> RasterSheet {
+        try decode(RasterSheet.self, "sheetPreviewPng", DocumentRequest(document: doc, index: page, width: width))
+    }
+
     static func templates(lang: String) throws -> [TemplateInfo] { try decode([TemplateInfo].self, "templates", ["lang": lang]) }
     static func template(_ id: String, lang: String, diameter: Double? = nil) throws -> LabelModel {
         var r: [String: Any] = ["id": id, "lang": lang]
@@ -108,18 +131,16 @@ enum LabelCore {
     }
     /// The design recoloured (and with the palette's fonts when `fonts`).
     static func applyPalette(_ id: String, to doc: LabelModel, fonts: Bool) throws -> LabelModel {
-        try decode(LabelModel.self, "applyPalette", document: doc, ["palette": id, "fonts": fonts])
+        try decode(LabelModel.self, "applyPalette", DocumentRequest(document: doc, palette: id, fonts: fonts))
     }
     struct Arranged: Decodable { let changed: Bool; let document: LabelModel }
     /// "arrange" (with `order`: front, forward, backward, back), "group" or "ungroup" on the elements and their groups.
     static func arrange(_ request: String, _ ids: [String], in doc: LabelModel, order: String? = nil) throws -> Arranged {
-        var extra: [String: Any] = ["ids": ids]
-        if let order { extra["order"] = order }
-        return try decode(Arranged.self, request, document: doc, extra)
+        try decode(Arranged.self, request, DocumentRequest(document: doc, ids: ids, order: order))
     }
     /// The ids together with every element grouped with them, in drawing order.
     static func withGroups(_ ids: [String], in doc: LabelModel) throws -> [String] {
-        try decode([String].self, "withGroups", document: doc, ["ids": ids])
+        try decode([String].self, "withGroups", DocumentRequest(document: doc, ids: ids))
     }
 }
 
@@ -192,8 +213,7 @@ struct StockName: Decodable, Equatable {
     let name: String
 }
 
-struct SheetPreview: Decodable {
-    let svg: String
+struct SheetPreview: Decodable, Equatable {
     let pages: Int
     let slots: [Int?]
     let rows: [Int?]

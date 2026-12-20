@@ -97,9 +97,8 @@ struct PPTXReader {
     var modernAuthors: [String: (String, String)] = [:]
     var contentTypes: (overrides: [String: String], defaults: [String: String]) = ([:], [:])
 
-    static func read(_ data: Data) throws -> Deck {
-        if data.starts(with: [0xD0, 0xCF, 0x11, 0xE0]) { throw DeckError.legacyPPT }
-        var r = PPTXReader(zip: try ZipArchive(data: data))
+    static func read(_ package: ZipArchive) throws -> Deck {
+        var r = PPTXReader(zip: package)
         for (path, data) in r.zip.entries where path.hasSuffix(".xml") &&
             ["ppt/slides/", "ppt/slideLayouts/", "ppt/slideMasters/"].contains(where: { path.hasPrefix($0) }) {
             guard let root = xmlRoot(data) else { throw DeckError.invalid(L("The file is damaged")) }

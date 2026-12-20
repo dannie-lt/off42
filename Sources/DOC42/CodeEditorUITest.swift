@@ -1,5 +1,6 @@
 import AppKit
 import Shared
+import UniformTypeIdentifiers
 
 extension DocWindowController {
     /// K42_SCRIPT=auditcode: plain-text and source files in temporary windows — opening as text, highlighting,
@@ -222,6 +223,21 @@ extension DocWindowController {
                 check(jv.string.contains("\"count\": 3\n  \n}"), "JSON indentation is two spaces like the file")
             } else { check(false, "JSON opens in the code view") }
             jdoc.updateChangeCount(.changeCleared); jeditor.close(); jdoc.close()
+        }
+        // .yml is public.yaml, which does not conform to public.plain-text: the bundle must declare it itself,
+        // or Finder/Open refuse it ("DOC42 cannot open files in the YAML format", reproduced 2026-12-17).
+        let ymlType = UTType(filenameExtension: "yml")?.identifier ?? "public.yaml"
+        check(NSDocumentController.shared.documentClass(forType: ymlType) == TextDocument.self,
+              "DOC42 declares the .yml content type as an openable document", ymlType)
+        let yaml = "# patch\nname: cordis\nsteps:\n  - run: make\n"
+        if let (ydoc, yeditor, ywindow) = open("cordis.patch.yml", Data(yaml.utf8), type: ymlType) {
+            settle(ywindow)
+            if let yv = yeditor.markupSource?.textView {
+                check(yeditor.markupSource?.language.id == "yaml" && color(yv, of: "name") == SourceHighlighter.keyColor
+                      && color(yv, of: "# patch") == SourceHighlighter.commentColor, "YAML opens in the code view with keys and comments")
+                check(String(decoding: saved(ydoc), as: UTF8.self) == yaml, "YAML saves back unchanged", String(decoding: saved(ydoc), as: UTF8.self))
+            } else { check(false, "YAML opens in the code view") }
+            ydoc.updateChangeCount(.changeCleared); yeditor.close(); ydoc.close()
         }
         let script = "#!/bin/sh\n# build\nif [ -n \"$HOME\" ]; then\n  echo hi\nfi\n"
         if let (sdoc, seditor, swindow) = open("build", Data(script.utf8), type: "public.plain-text") {

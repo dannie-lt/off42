@@ -28,13 +28,38 @@ if CommandLine.arguments.contains("--selftest") {
 }
 #endif
 // Suite icon set (Shared/SuiteIconSelfTest.swift).
-if CommandLine.arguments.contains("--selftest"), SuiteIconSelfTest.run() != 0 { exit(1) }
+if CommandLine.arguments.contains("--selftest") {
+    print("RUN Suite icons")
+    fflush(stdout)
+    if autoreleasepool(invoking: SuiteIconSelfTest.run) != 0 { exit(1) }
+}
 
 let args = CommandLine.arguments
+#if DEBUG
+if args.count >= 2, args[1].hasPrefix("--selftest-") {
+    guard args.count == 2 else { exit(2) }
+    setbuf(stdout, nil)
+    switch args[1] {
+    case "--selftest-files": exit(PDFFilesAudit.run() == 0 ? 0 : 1)
+    case "--selftest-core": exit(PDFSelfTest.run(.core))
+    case "--selftest-signing-local": exit(PDFSelfTest.run(.localSigning))
+    case "--selftest-marks": exit(SignatureSelfTest.run())
+    case "--selftest-icons": exit(SuiteIconSelfTest.run())
+    default: exit(2)
+    }
+}
+#endif
 if args.count >= 2, args[1] == "--selftest" {
-    let basic = PDFSelfTest.run(), deep = PDFFilesAudit.run(), signatures = SignatureSelfTest.run()
+    let basic = autoreleasepool { PDFSelfTest.run() }
+    print("RUN PDF file/output regressions")
+    fflush(stdout)
+    let deep = autoreleasepool(invoking: PDFFilesAudit.run)
+    print("RUN handwritten mark regressions")
+    fflush(stdout)
+    let signatures = autoreleasepool(invoking: SignatureSelfTest.run)
     exit(basic == 0 && deep == 0 && signatures == 0 ? 0 : 1)
 }
+#if !APP_STORE
 // PDF42 --mark-overlay DIR: a page of text with a stamp and a signature over it, saved and reopened,
 // with multiply (ink) and, for comparison, normal blending.
 // Local only: PDF42 --site-samples OUT_DIR writes signed sample documents for website screenshots.
@@ -50,6 +75,7 @@ if args.count >= 3, args[1] == "--mark-overlay" {
     try MarkOverlayDemo.write(to: URL(fileURLWithPath: args[2]))
     exit(0)
 }
+#endif
 // PDF42 --signature-blindtest REAL_DIR OUT_DIR [copies]: real and generated signatures shuffled on a sheet, with a key.
 // PDF42 --signature-blindtest-score key.json answers.txt: how well testers told them apart.
 if args.count >= 4, args[1] == "--signature-blindtest" {

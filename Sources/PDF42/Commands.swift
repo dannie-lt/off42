@@ -90,6 +90,10 @@ enum Cmd {
     static let nextPage = Command(L("Next Page"), #selector(W.nextPageAction(_:)), shortcut: Shortcut(Shortcut.downArrow, [.command, .option]))
     static let previousPage = Command(L("Previous Page"), #selector(W.previousPageAction(_:)), shortcut: Shortcut(Shortcut.upArrow, [.command, .option]))
     static let goToPage = Command(L("Go to Page…"), #selector(W.goToPageAction(_:)), shortcut: Shortcut("g", [.command, .option]))
+    /// View › Read / Markup / Forms / Pages (⌃⌘1…4), the same modes as the switch in the title bar.
+    static let modeCommands: [Command] = [L("Read"), L("Markup"), L("Forms"), L("Pages")].enumerated().map {
+        Command($0.element, #selector(W.chooseModeAction(_:)), shortcut: Shortcut("\($0.offset + 1)", [.command, .control]), tag: $0.offset)
+    }
     static let markupBar = Command(L("Show Markup Toolbar"), #selector(W.toggleMarkupAction(_:)), symbol: "pencil.tip.crop.circle",
                                    shortcut: Shortcut("a", [.command, .shift]), toolTip: L("Markup"), label: L("Markup"))
 
@@ -108,7 +112,8 @@ enum Cmd {
     // Page
     static let rotateLeft = Command(L("Rotate Left"), #selector(W.rotateLeftAction(_:)), symbol: "rotate.left", shortcut: Shortcut("l"))
     static let rotateRight = Command(L("Rotate Right"), #selector(W.rotateRightAction(_:)), symbol: "rotate.right", shortcut: Shortcut("r"))
-    static let deletePages = Command(L("Delete Pages"), #selector(W.deletePagesAction(_:)), symbol: "trash",
+    // Deleting pages asks first and names the pages (Apple design, 2026-12-19); deletePagesAction stays the operation.
+    static let deletePages = Command(L("Delete Pages…"), #selector(W.confirmDeletePagesAction(_:)), symbol: "trash",
                                      shortcut: Shortcut(Shortcut.backspace, [.command, .option]))
     static let movePageUp = Command(L("Move Up"), #selector(W.movePageUpAction(_:)), shortcut: Shortcut(Shortcut.upArrow, [.command, .shift]))
     static let movePageDown = Command(L("Move Down"), #selector(W.movePageDownAction(_:)), shortcut: Shortcut(Shortcut.downArrow, [.command, .shift]))
@@ -167,7 +172,8 @@ enum Cmd {
         spec.view = [.command(thumbnails), .command(outline), .command(attachments), .command(linkBorders), .separator,
                      .command(zoomIn), .command(zoomOut), .command(actualSize), .command(zoomToFit), .command(fitWidth), .separator]
             + displayModes.menuElements
-            + [.separator, .command(nextPage), .command(previousPage), .command(goToPage), .separator, .command(markupBar), .command(inspector), .command(statusBar)]
+            + [.separator, .command(nextPage), .command(previousPage), .command(goToPage), .separator, .command(markupBar), .command(inspector), .command(markupList), .command(statusBar)]
+            + [.separator] + modeCommands.menuElements
         spec.insert = [.command(stamps), .command(insertImage), .command(technicalElement), .command(editTechnicalElement), .separator,
                        .command(tool(.text)), .command(tool(.note)), .command(tool(.link)), .command(createLinks), .separator,
                        .command(addBookmark),
@@ -177,7 +183,7 @@ enum Cmd {
                        .command(addAttachment), .separator,
                        .command(insertBlank), .command(insertFromFile)]
         spec.custom = [
-            (L("Markup"), markupTools.menuElements + [.separator, .command(findAndRedact), .command(applyRedactions)]),
+            (L("Markup"), markupTools.menuElements + [.separator, .command(markupList), .separator, .command(findAndRedact), .command(applyRedactions)]),
             (L("Form"), formTools.menuElements),
             (L("Page"), [.command(rotateLeft), .command(rotateRight), .separator,
                           .command(deletePages), .command(movePageUp), .command(movePageDown), .separator,
@@ -185,7 +191,7 @@ enum Cmd {
                           .command(crop), .command(tool(.crop)), .command(pageSize), .separator,
                           .command(watermark), .command(pageNumbers), .command(headerFooter), .command(pageLabels), .separator,
                           .command(removeWatermarks), .command(removeHeaderFooter)]),
-            (L("Signature"), [.command(sign), .command(batchSign), .command(verify), .command(verificationReport), .separator,
+            (L("Signature"), [.command(signFlow), .command(nextSignatureField), .command(signHere), .separator, .command(sign), .command(batchSign), .command(verify), .command(verificationReport), .separator,
                          .command(enableLTV), .command(documentTimestamp), .separator,
                          .command(eSignatureMark), .command(initialPages), .command(crossPageSeal), .command(certificationNote), .separator,
                          .command(addCompletion), .command(verifyCompletion), .separator,
@@ -201,22 +207,37 @@ enum Cmd {
     static let comment = Command(L("Add Note"), #selector(W.selectToolAction(_:)), symbol: "text.bubble",
                                  tag: Tool.note.rawValue, toolTip: L("Add a note to the page"), label: L("Comment"))
     static let inspector = Command(L("Show Inspector"), #selector(W.toggleInspectorAction(_:)), symbol: "sidebar.right",
-                                   shortcut: Shortcut("i", [.command, .option, .control]), toolTip: L("Find and Redact"), label: L("Inspector"))
+                                   shortcut: Shortcut("i", [.command, .option, .control]), toolTip: L("Markups and Find and Redact"), label: L("Inspector"))
     static let findAndRedact = Command(L("Find and Redact…"), #selector(W.findAndRedactAction(_:)), symbol: "eye.slash")
     static let toolbarOptional: [ToolbarElement] = [.group(id: "zoom", label: L("Zoom"), [zoomOut, zoomIn]), .command(print), .command(stamps), .command(sign),
                                                     .command(technicalElement), .labeled(markupBar),
                                                     .group(id: "rotate", label: L("Rotate"), [rotateLeft, rotateRight])]
-    static let toolbar: [ToolbarElement] = [
-        // Toolbar (approved 2026-12-08): Insert ▾, Sign ▾, comment; on the right search, Share, inspector.
-        // The markup tools live in the strip under the toolbar (View › Hide Markup Toolbar).
-        .toggleSidebar, .sidebarSeparator,
+    /// "Sign" in the title bar (Apple design, 2026-12-19): goes through the document's empty signature fields one by
+    /// one; without fields it opens the signature, stamp and initials sheet.
+    static let signFlow = Command(L("Sign"), #selector(W.signFlowAction(_:)), symbol: "signature",
+                                  toolTip: L("Sign: go through the signature fields one by one"), label: L("Sign"))
+    static let nextSignatureField = Command(L("Next Signature Field"), #selector(W.nextSignatureFieldAction(_:)))
+    /// Puts a signature from the library into the current empty signature field (polish pass, 2026-12-19).
+    static let signHere = Command(L("Sign Here…"), #selector(W.signHereAction(_:)))
+    /// The list of markups in the inspector (canvas PDF42 marker 5).
+    static let markupList = Command(L("Markup List"), #selector(W.showMarkupListAction(_:)), symbol: "list.bullet",
+                                    shortcut: Shortcut("m", [.command, .option, .control]))
+    /// Title bar (Apple design, 2026-12-19): name and save status, the mode switch in the middle, search, Sign and
+    /// the inspector. The tools of the chosen mode float in a dock at the bottom of the page.
+    static func toolbar(modes: NSView) -> [ToolbarElement] {
+        [
+            .toggleSidebar, .sidebarSeparator,
+            .flexibleSpace,
+            .view(id: "mode", label: L("Work Mode"), modes),
+            .flexibleSpace,
+            .search(id: "search", placeholder: L("Find in PDF"), action: #selector(W.searchChanged(_:))),
+            .primaryMenu(signFlow, [nextSignatureField, signHere, nil, stamps, sign, nil, verify]),
+            .command(inspector),
+        ]
+    }
+    static let toolbarExtras: [ToolbarElement] = [
         .labeledMenu(id: "insert", label: L("Insert"), symbol: "plus", toolTip: L("Insert"), [insertFromFile, insertImage, tool(.text)]),
-        // One Sign button: a visual signature/initials (placed with the pointer) and a certificate signature.
         .labeledMenu(id: "sign", label: L("Sign"), symbol: "signature", toolTip: L("Sign"), [stamps, sign, nil, verify]),
-        .command(comment),
-        .flexibleSpace,
-        .search(id: "search", placeholder: L("Search"), action: #selector(W.searchChanged(_:))),
-        .share,
-        .command(inspector),
+        .command(comment), .share,
     ]
 }

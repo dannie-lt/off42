@@ -59,6 +59,8 @@ extension DocWindowController {
             case "stats": print(TextStats.of(storage, NSRange(location: 0, length: storage.length), layout: paged.layoutManager), "pages", paged.cards.count)
             case "hidecomments": toggleCommentsAction(nil)
             case "ruler": toggleRulerAction(nil)
+            case "mode": setMode(DocMode.allCases.first { "\($0)" == arg } ?? .write)
+            case "auditmodes": if !auditModes() { exit(1) }
             case "auditpanels": if !auditPanelPreferences() { exit(1) }
             case "auditediting": if !auditEditing() { exit(1) }
             case "audittechnical": if !auditTechnicalElements() { exit(1) }

@@ -37,6 +37,7 @@ enum PPTFilesAudit {
             print(ok ? "PASS" : "FAIL", "PPT files:", name)
         }
         let deck = fixture()
+        checkPreviews(check)
         for ext in ["pptx", "odp"] {
             do {
                 let picture = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAIAAAB7QOjdAAAAD0lEQVR4nGN8H6fIwMAAAAgCAXDmdv9wAAAAAElFTkSuQmCC")!
@@ -47,7 +48,10 @@ enum PPTFilesAudit {
                 var package = try ZipArchive(data: DeckIO.write(source, ext: ext))
                 let attachment = Data([42, 0, 255])
                 package["Metadata/extension.bin"] = attachment
-                var opened = try DeckIO.read(package.data(), ext: ext)
+                let original = package.data()
+                var opened = try DeckIO.read(original, ext: ext)
+                let unchanged = try DeckIO.write(opened, ext: ext)
+                check(ext + " unchanged file preserves the exact archive including foreign data", unchanged == original)
                 opened.slides[0].objects.removeAll { $0.kind == .picture }
                 let saved = try ZipArchive(data: DeckIO.write(opened, ext: ext))
                 check(ext + " deletion removes the native picture and preserves the foreign entry",
@@ -84,6 +88,8 @@ enum PPTFilesAudit {
             do {
                 let bytes = try DeckIO.write(deck, ext: ext)
                 let result = try DeckIO.read(bytes, ext: ext)
+                let untouched = try DeckIO.write(result, ext: ext)
+                check(ext + " unchanged file round trips byte for byte", untouched == bytes)
                 check(ext + " slide order and hidden state", result.slides.count == 3 && result.slides[1].hidden && !result.slides[0].hidden && result.slides[2].objects.first?.text?.plainText == "VISIBLE-LAST")
                 check(ext + " notes preserve whitespace, CR, LF and tabs", result.slides.first?.notes == deck.slides[0].notes)
                 let text = result.slides[0].objects.first?.text?.paragraphs.first?.runs.first
@@ -180,6 +186,67 @@ enum PPTFilesAudit {
         check("portrait slide cannot consume the notes text region", pdf?.string?.contains("LAST-NOTE-TOKEN") == true)
         print("PPT file/output regressions: \(checks - failures)/\(checks) passed")
         return failures
+    }
+
+    private static func checkPreviews(_ check: (String, Bool) -> Void) {
+        let count = 10_003, columns = 4, height: CGFloat = 146.25
+        let pitch = height + 28 + 20
+        var complete = true, largest = 0
+        for y: CGFloat in [-30, 0, 190, 195, 180_000, 485_720, 600_000] {
+            let dirty = CGRect(x: 0, y: y, width: 1200, height: 720)
+            let candidates = SorterView.candidateSlides(in: dirty, count: count, columns: columns, pitch: pitch)
+            largest = max(largest, candidates.count)
+            for i in 0..<count {
+                let top = 28 + CGFloat(i / columns) * pitch
+                let rect = CGRect(x: 0, y: top, width: 260, height: height)
+                if rect.insetBy(dx: -10, dy: -30).intersects(dirty), !candidates.contains(i) { complete = false }
+            }
+        }
+        check("sorter covers the full redraw region including first and last rows", complete && largest > 0 && largest <= 28)
+
+        var deck = Deck()
+        deck.layouts = [Layout(name: "Blank", type: "blank", background: .solid(PColor(rgb: 0xff0000)))]
+        deck.slides = [Slide(layout: 0)]
+        let cache = ThumbnailCache()
+        func preview(_ deck: Deck) -> NSImage {
+            cache.image(deck.slides[0], index: 0, deck: deck, width: 64)
+        }
+        func center(_ image: NSImage) -> NSColor? {
+            guard let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return nil }
+            return NSBitmapImageRep(cgImage: cg).colorAt(x: cg.width / 2, y: cg.height / 2)?.usingColorSpace(.sRGB)
+        }
+        let red = preview(deck)
+        check("unchanged slide reuses thumbnail", preview(deck) === red && (center(red)?.redComponent ?? 0) > 0.95)
+        deck.layouts[0].background = .solid(PColor(rgb: 0x0000ff))
+        let blue = preview(deck)
+        check("same layout count with a new background refreshes pixels", (center(blue)?.blueComponent ?? 0) > 0.95)
+        guard let first = red.tiffRepresentation, let second = blue.tiffRepresentation else {
+            check("media fixtures", false)
+            return
+        }
+        let key = "same.tiff"
+        deck.media[key] = first
+        deck.slides[0].background = .picture(key)
+        let doc = PresentationDocument(), undo = UndoManager()
+        doc.undoManager = undo
+        undo.groupsByEvent = false
+        doc.replaceDeck(deck)
+        check("picture background before replacement", (center(preview(doc.deck))?.redComponent ?? 0) > 0.95)
+        undo.beginUndoGrouping()
+        doc.change("Replace") { $0.media[key] = second }
+        undo.endUndoGrouping()
+        let edited = doc.deck
+        check("same-name replacement updates image and thumbnail", edited.media[key] == second && (center(preview(edited))?.blueComponent ?? 0) > 0.95)
+        undo.undo()
+        check("media undo restores original bytes and pixels", doc.deck == deck && (center(preview(doc.deck))?.redComponent ?? 0) > 0.95)
+        undo.redo()
+        check("media redo restores replacement bytes and pixels", doc.deck == edited && (center(preview(doc.deck))?.blueComponent ?? 0) > 0.95)
+        do {
+            let saved = try DeckIO.write(doc.deck, ext: "pptx")
+            let reopened = try DeckIO.read(saved, ext: "pptx")
+            check("reopened media renders replacement pixels", reopened.media.values.contains(second) &&
+                  !reopened.slides.isEmpty && (center(preview(reopened))?.blueComponent ?? 0) > 0.95)
+        } catch { check("reopen media: " + error.localizedDescription, false) }
     }
 
     static func runUI(_ owner: DeckWindowController) -> Int {

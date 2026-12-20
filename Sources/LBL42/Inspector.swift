@@ -161,6 +161,7 @@ final class Inspector: NSView {
             if e.hidden { title += " — " + L("hidden") }
             let b = form.button(title) { [weak self] in self?.owner.select(element: e.id) }
             b.bezelStyle = .recessed
+            b.roundedRectangleShape()
             b.alignment = .left
             form.add(b)
         }

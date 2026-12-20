@@ -82,7 +82,7 @@ extension EditorWindowController {
         switch action {
         case -90: rotateLeftAction(nil)
         case 90: rotateRightAction(nil)
-        default: deletePagesAction(nil)
+        default: confirmDeletePagesAction(nil)   // asks first and names the page
         }
     }
 

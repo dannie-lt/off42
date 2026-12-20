@@ -66,6 +66,9 @@ final class PagedView: NSView, NSLayoutManagerDelegate {
     static let gap: CGFloat = 28
     /// Space on the right of the pages (comments).
     var sideWidth: CGFloat = 0 { didSet { if sideWidth != oldValue { relayout() } } }
+    /// Clip width the pages were last centred in (a narrower window must re-centre them even when the document
+    /// keeps its width because of a wide page or the comment column).
+    private(set) var laidOutVisibleWidth: CGFloat = -1
     /// After pages were laid out or moved (comments follow their text).
     var onLayout: (() -> Void)?
     /// Double click on a footnote at the bottom of a page.
@@ -321,6 +324,7 @@ final class PagedView: NSView, NSLayoutManagerDelegate {
 
     func relayout() {
         let visibleWidth = enclosingScrollView?.contentView.bounds.width ?? 0
+        laidOutVisibleWidth = visibleWidth
         // Continuous view: a new window width reaches the pages in the next reconcile pass. Invalidating here
         // (relayout also runs from addPage inside a TextKit layout callback) restarted layout while it was still
         // adding pages, so a narrow window could keep adding them forever.
@@ -826,13 +830,19 @@ final class PagedView: NSView, NSLayoutManagerDelegate {
         var box = CGRect(origin: .zero, size: cards.first?.setup.size ?? setup.size)
         guard let ctx = CGContext(consumer: consumer, mediaBox: &box, nil) else { return Data() }
         for card in cards {
-            var media = CGRect(origin: .zero, size: card.bounds.size)
-            let page = NSData(data: card.dataWithPDF(inside: card.bounds))
-            ctx.beginPage(mediaBox: &media)
-            if let provider = CGDataProvider(data: page), let doc = CGPDFDocument(provider), let p = doc.page(at: 1) {
+            // AppKit creates temporary PDF objects per page. Release each set before
+            // rendering the next page of a mixed-size document.
+            let rendered = autoreleasepool {
+                var media = CGRect(origin: .zero, size: card.bounds.size)
+                let page = card.dataWithPDF(inside: card.bounds)
+                guard let provider = CGDataProvider(data: page as CFData),
+                      let doc = CGPDFDocument(provider), let p = doc.page(at: 1) else { return false }
+                ctx.beginPage(mediaBox: &media)
                 ctx.drawPDFPage(p)
+                ctx.endPage()
+                return true
             }
-            ctx.endPage()
+            if !rendered { ctx.closePDF(); return Data() }
         }
         ctx.closePDF()
         return data as Data

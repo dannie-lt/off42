@@ -27,7 +27,7 @@ enum CLI {
         case "--edit": edit(Array(args.dropFirst(2)))
         case "--stats", "--ocr":
             guard args.count > 2 else { print("usage: \(args[1]) files…"); status = 2; return true }
-            if args[1] == "--stats" { args.dropFirst(2).forEach(stats) } else { args.dropFirst(2).forEach(ocr) }
+            if args[1] == "--stats" { args.dropFirst(2).forEach(stats) } else { args.dropFirst(2).forEach { file in autoreleasepool { ocr(file) } } }
         case "--rotate": rotate(Array(args.dropFirst(2)))
         case "--smart-lasso": smartLasso(Array(args.dropFirst(2)))
         case "--smart-lasso-eval": SmartLassoEval.run(Array(args.dropFirst(2)))
@@ -161,7 +161,12 @@ enum CLI {
 
     static func ocr(_ f: String) {
         guard let image = ImageLoader.load(URL(fileURLWithPath: f)).image else { print("\(f): cannot read"); status = 1; return }
-        for line in PixelOps.recognizeText(image) { print(line.text, "\t", line.box.integral) }
+        do {
+            for line in try PixelOps.recognizeText(image) { print(line.text, "\t", line.box.integral) }
+        } catch {
+            FileHandle.standardError.write(Data("\(f): OCR failed: \(error.localizedDescription)\n".utf8))
+            status = 1
+        }
     }
 
     static func rotate(_ a: [String]) {

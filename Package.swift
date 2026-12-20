@@ -10,14 +10,11 @@ let imageLibrary = Context.environment["OFF42_MAC_IMAGE_LIBRARY"]
 
 // DOC42 edits Markdown and HTML through the shared Rust document core (scripts/build-mac.sh builds it). Without the
 // library DOC42 still builds, and converts Markdown/HTML on opening instead of editing their source.
-let packageRoot = URL(fileURLWithPath: #filePath).deletingLastPathComponent().path
 let markupLibrary = Context.environment["OFF42_MAC_MARKUP_LIBRARY"]
-    ?? ["\(packageRoot)/rust/target/mobile-release/libdoc42_core.a"].first { FileManager.default.fileExists(atPath: $0) }
 
 // LBL42 draws, checks and prints labels entirely through the shared Rust label core (scripts/build-mac.sh builds it).
 // Without the library the LBL42 target is left out of the package.
 let labelLibrary = Context.environment["OFF42_MAC_LABEL_LIBRARY"]
-    ?? ["\(packageRoot)/rust/target/mobile-release/liblabel42.a"].first { FileManager.default.fileExists(atPath: $0) }
 let labelProducts: [Product] = labelLibrary == nil ? [] : [.executable(name: "LBL42", targets: ["LBL42"])]
 let labelTargets: [Target] = labelLibrary.map { [
     .systemLibrary(name: "COff42Label", path: "Sources/COff42Label"),
@@ -25,7 +22,8 @@ let labelTargets: [Target] = labelLibrary.map { [
                       linkerSettings: [.unsafeFlags([$0])]),
 ] } ?? []
 
-// Suite42: PDF42, DOC42, XLS42, IMG42, PPT42, SCN42, LBL42. Every app uses the Shared module (menus, toolbar, look, localization).
+// Suite42: PDF42, DOC42, XLS42, IMG42, PPT42, SCN42, LBL42, EML42, CAL42, NOT42, COM42. Every app uses the Shared module
+// (menus, toolbar, look, localization, interface icons).
 let package = Package(
     name: "Suite42",
     platforms: [.macOS(.v14)],
@@ -37,6 +35,10 @@ let package = Package(
         .executable(name: "IMG42", targets: ["IMG42"]),
         .executable(name: "PPT42", targets: ["PPT42"]),
         .executable(name: "SCN42", targets: ["SCN42"]),
+        .executable(name: "EML42", targets: ["EML42"]),
+        .executable(name: "CAL42", targets: ["CAL42"]),
+        .executable(name: "NOT42", targets: ["NOT42"]),
+        .executable(name: "COM42", targets: ["COM42"]),
         // PKCS#11 smart-card helper: runs the card's middleware module out of process (x86_64 under Rosetta if needed).
         .executable(name: "P11Bridge42", targets: ["P11Bridge42"]),
         // Quick Look extension binaries, packaged as .appex bundles by build.sh.
@@ -60,6 +62,12 @@ let package = Package(
                           linkerSettings: imageLibrary.map { [.unsafeFlags([$0])] } ?? []),
         .executableTarget(name: "PPT42", dependencies: ["Shared"], path: "Sources/PPT42"),
         .executableTarget(name: "SCN42", dependencies: ["Shared"], path: "Sources/SCN42"),
+        // Mail, calendar, notes and calls share the OFF42 account and contacts (package-level API).
+        .target(name: "SharedContacts", dependencies: ["Shared"], path: "Sources/SharedContacts"),
+        .executableTarget(name: "EML42", dependencies: ["Shared", "SharedContacts"], path: "Sources/EML42"),
+        .executableTarget(name: "CAL42", dependencies: ["Shared", "SharedContacts"], path: "Sources/CAL42"),
+        .executableTarget(name: "NOT42", dependencies: ["Shared", "SharedContacts"], path: "Sources/NOT42"),
+        .executableTarget(name: "COM42", dependencies: ["Shared", "SharedContacts"], path: "Sources/COM42"),
         .executableTarget(name: "P11Bridge42", path: "Sources/P11Bridge42"),
         // Quick Look for formats macOS shows as plain text or not at all: Markdown, OpenDocument spreadsheets, TSV.
         .target(name: "Previews42", dependencies: ["Shared"], path: "Sources/Previews42"),

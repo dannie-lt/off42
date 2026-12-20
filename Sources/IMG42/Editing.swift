@@ -307,6 +307,7 @@ extension ImageWindowController {
         markupBar.show(!markupBar.strip.isShown)
         rememberPanels()
         updateEditButton()
+        syncStageMode()
     }
 
     /// Edit (E) ↔ Done: the viewer shows no strip; editing shows it. Done ends text editing and keeps the edits.

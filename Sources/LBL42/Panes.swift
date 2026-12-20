@@ -10,13 +10,16 @@ final class DataPane: NSView {
     private let table = DataGrid()
     private let header = NSStackView()
     private let body = NSStackView()
+    /// The fill-mode switch (All the Same / Each Its Own / Numbered), for UI checks.
+    private(set) var modeSwitch: TabSwitch?
 
     init(owner: LabelWindowController) {
         self.owner = owner
         super.init(frame: .zero)
         header.orientation = .horizontal
         header.spacing = 8
-        header.edgeInsets = NSEdgeInsets(top: 8, left: 14, bottom: 6, right: 12)
+        header.alignment = .centerY
+        header.edgeInsets = NSEdgeInsets(top: 10, left: 16, bottom: 10, right: 16)
         body.orientation = .horizontal
         body.spacing = 0
         body.alignment = .height
@@ -96,21 +99,26 @@ final class DataPane: NSView {
         detail.textColor = .secondaryLabelColor
         detail.lineBreakMode = .byTruncatingTail
         detail.setContentCompressionResistancePriority(.init(250), for: .horizontal)
+        detail.isHidden = parts.isEmpty
         let modes = ["same", "list", "numbered"]
         let mode = form.segmented([L("All the Same"), L("Each Its Own"), L("Numbered")], selected: modes.firstIndex(of: model.batch.mode) ?? 0) { [weak self] i in
             self?.owner.setMode(modes[i])
         }
-        mode.controlSize = .small
-        mode.setToolTip(L("Every label the same text"), forSegment: 0)
-        mode.setToolTip(L("One label per table row"), forSegment: 1)
-        mode.setToolTip(L("Running numbers"), forSegment: 2)
-        func small(_ b: NSButton) -> NSButton { b.controlSize = .small; b.font = .systemFont(ofSize: 11.5); return b }
-        let paste = small(form.button(L("Paste from Excel")) { [weak self] in self?.owner.pasteTableAction(nil) })
+        mode.setToolTip(L("Every label the same text"), forTab: 0)
+        mode.setToolTip(L("One label per table row"), forTab: 1)
+        mode.setToolTip(L("Running numbers"), forTab: 2)
+        modeSwitch = mode
+        let paste = form.button(L("Paste from Excel"), symbol: "doc.on.clipboard") { [weak self] in self?.owner.pasteTableAction(nil) }
         paste.toolTip = L("Paste cells copied from XLS42, Excel or Numbers")
-        let open = small(form.button(L("Open Table…")) { [weak self] in self?.owner.importDataAction(nil) })
-        var views: [NSView] = [title, detail, NSView(), mode, paste, open]
+        let open = form.button(L("Open Table…"), symbol: "tablecells") { [weak self] in self?.owner.importDataAction(nil) }
+        let titles = NSStackView(views: [title, detail])
+        titles.orientation = .vertical
+        titles.alignment = .leading
+        titles.spacing = 1
+        let views: [NSView] = [titles, NSView(), mode, paste, open]
         views.forEach(header.addArrangedSubview)
-        header.arrangedSubviews[2].setContentHuggingPriority(.init(1), for: .horizontal)
+        header.setCustomSpacing(16, after: mode)
+        header.arrangedSubviews[1].setContentHuggingPriority(.init(1), for: .horizontal)
     }
 
     /// Updates the table cells in place (typing elsewhere must not lose its caret).
@@ -252,21 +260,30 @@ final class DataPane: NSView {
 enum PrintRows {
     /// 0-based indices of the rows a list selects ("" = all).
     static func parse(_ text: String, count: Int) -> Set<Int> {
-        let trimmed = text.trimmingCharacters(in: .whitespaces)
+        guard count > 0 else { return [] }
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return Set(0..<count) }
+        // Checkboxes show membership. The Rust core keeps the original order and repeats.
         var set = Set<Int>()
-        for part in trimmed.split(whereSeparator: { $0 == "," || $0 == ";" || $0 == " " }) where !part.isEmpty {
-            let ends = part.split(separator: "-", omittingEmptySubsequences: false).map { Int($0.trimmingCharacters(in: .whitespaces)) }
-            if ends.count == 1, let a = ends[0], a >= 1, a <= count { set.insert(a - 1) }
-            else if ends.count == 2, let a = ends[0], let b = ends[1], a >= 1, b >= a { for i in a...min(b, count) { set.insert(i - 1) } }
+        for part in trimmed.split(whereSeparator: { $0 == "," || $0 == ";" }) {
+            let ends = part.split(maxSplits: 1, omittingEmptySubsequences: false,
+                                  whereSeparator: { $0 == "-" || $0 == "–" })
+                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            guard let first = Int(ends[0]), (1...count).contains(first) else { continue }
+            let last = ends.count == 1 ? first : (ends[1].isEmpty ? count : Int(ends[1]))
+            guard let last, last > 0 else { continue }
+            let end = min(last, count)
+            set.formUnion((min(first, end) - 1)..<max(first, end))
+            if set.count == count { break }
         }
         return set
     }
 
     /// The shortest list for a set of checked rows; "" when every row is checked.
     static func format(_ checked: Set<Int>, count: Int) -> String {
-        if checked.count == count { return "" }
-        let sorted = checked.filter { $0 >= 0 && $0 < count }.sorted()
+        let valid = checked.filter { $0 >= 0 && $0 < count }
+        if valid.count == count { return "" }
+        let sorted = valid.sorted()
         guard !sorted.isEmpty else { return "0" }   // nothing checked: no row matches
         var parts: [String] = []
         var start = sorted[0], prev = sorted[0]
@@ -285,10 +302,11 @@ final class BoundHeaderCell: NSTableHeaderCell {
         let text = stringValue as NSString
         let attrs: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 11, weight: .semibold), .foregroundColor: NSColor.white]
         let size = text.size(withAttributes: attrs)
-        let chip = NSRect(x: cellFrame.minX + 4, y: cellFrame.midY - 8, width: min(cellFrame.width - 8, size.width + 14), height: 16)
+        // A tag: rounded rectangle (radius 6), not a capsule (Apple system shapes, 2026-12-19).
+        let chip = NSRect(x: cellFrame.minX + 4, y: cellFrame.midY - 9, width: min(cellFrame.width - 8, size.width + 14), height: 18)
         NSColor.systemBlue.setFill()
-        NSBezierPath(roundedRect: chip, xRadius: 8, yRadius: 8).fill()
-        text.draw(with: chip.insetBy(dx: 7, dy: 1.5), options: [.truncatesLastVisibleLine, .usesLineFragmentOrigin], attributes: attrs)
+        NSBezierPath(roundedRect: chip, xRadius: Stage42.tagRadius, yRadius: Stage42.tagRadius).fill()
+        text.draw(with: chip.insetBy(dx: 7, dy: 2.5), options: [.truncatesLastVisibleLine, .usesLineFragmentOrigin], attributes: attrs)
     }
 }
 

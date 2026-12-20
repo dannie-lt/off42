@@ -385,6 +385,8 @@ extension EditorWindowController {
                 check(await showsAllStampBars(64, in: stampBounds, on: page, window: window), "zoom resolves the same strokes after reopening the PDF")
             } else { check(false, "reopen stamped PDF") }
         }
+        // Polish pass (2026-12-19): colour card, docks, side-panel tabs, markup list, Sign into a field.
+        check(auditPolish(), "polish regressions pass")
         print("PDF markup UI regressions: \(checks - failures)/\(checks) passed")
         return failures == 0
     }

@@ -24,8 +24,23 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenu
     var signaturePopover: NSPopover?
     /// An edit was made to a signed document: the status bar warns that saving removes the signatures.
     var signedEditPending = false
-    private let toolbarController = ToolbarController(identifier: "PDF42.toolbar", elements: Cmd.toolbar, optional: Cmd.toolbarOptional)
-    private let colorButton = ColorButton(symbol: "paintpalette", toolTip: L("Colour of the tool or selected annotation"),
+    /// Read / Markup / Forms / Pages in the middle of the title bar (Apple design, 2026-12-19).
+    let modeSwitch = NSSegmentedControl(labels: [L("Read"), L("Markup"), L("Forms"), L("Pages")], trackingMode: .selectOne,
+                                        target: nil, action: nil)
+    var mode: Mode = .read
+    /// The four highlight colours shown in the Markup dock and next to a text selection.
+    var colourSwatches: [ColourSwatches] = []
+    let selectionBubble = SelectionBubble()
+    var bubbleTimer: Timer?
+    var signatureFieldCursor = -1
+    var markupRefreshPending = false
+    /// The signature field Sign Here fills (the one Sign last went to).
+    var currentSignatureField: (PDFAnnotation, PDFPage)?
+    var sidebarHiddenForPages = false
+    // A new identifier, so a toolbar customised for the old layout does not hide the mode switch.
+    private(set) lazy var toolbarController = ToolbarController(identifier: "PDF42.titlebar", elements: Cmd.toolbar(modes: modeSwitch),
+                                                                optional: Cmd.toolbarOptional + Cmd.toolbarExtras)
+    let colorButton = ColorButton(symbol: "paintpalette", toolTip: L("Colour of the tool or selected annotation"),
                                           color: .systemRed, allowsNone: false)
     private lazy var widthButton = StripButton(symbol: "lineweight", toolTip: L("Line width"), menu: widthMenu)
     private lazy var widthMenu: NSMenu = {
@@ -52,19 +67,31 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenu
         b.identifier = NSUserInterfaceItemIdentifier("PDF42.markup.fontSize")
         return b
     }()
-    /// Markup strip (approved 2026-12-08): select; highlight, underline, strike out; pencil and shapes; text and note;
-    /// edit text, redact, form fields, crop; on the right the chosen tool's colour, line width and font size.
+    /// Markup dock (Apple design, 2026-12-19): four colours, then highlight, underline, pen, shape, text, note and
+    /// eraser; the chosen tool's own colour, line width and font size; the rarer tools behind More.
     private(set) lazy var markupStrip = ToolStrip([
-        .group([.tool(Cmd.tool(.select))]),
-        .tools([Cmd.tool(.highlight), Cmd.tool(.underline), Cmd.tool(.strikeOut)]),
-        .tools([Cmd.tool(.ink), Cmd.tool(.rectangle), Cmd.tool(.oval)]),
-        .tools([Cmd.tool(.text), Cmd.tool(.note)]),
-        .group([.tool(Cmd.tool(.editText)), .tool(Cmd.tool(.whiteout)), .tool(Cmd.tool(.redact)), .tool(Cmd.tool(.textField)),
-                .tool(Cmd.tool(.checkBox)), .tool(Cmd.tool(.choiceField)), .tool(Cmd.tool(.crop))]),
-        .group([.view(colorButton), .view(widthButton), .view(fontSizeButton)]),
+        .group([.view(makeSwatches()), .view(colorButton)]),
+        .group([.tool(Cmd.tool(.highlight)), .tool(Cmd.tool(.underline)), .tool(Cmd.tool(.ink)), .tool(Cmd.tool(.rectangle)),
+                .tool(Cmd.tool(.text)), .tool(Cmd.tool(.note)), .tool(Cmd.tool(.eraser))]),
+        .group([.view(widthButton), .view(fontSizeButton), .view(makeMoreMarkupButton())]),
+    ])
+    /// Forms dock: select and fill, then the field tools and links. Short names under the icons (they fit in every
+    /// language); the full names stay in the tooltips and menus.
+    private(set) lazy var formsStrip = ToolStrip([
+        .group([.labeledTool(Cmd.tool(.select), L("Select")), .labeledTool(Cmd.tool(.textField), L("Field")),
+                .labeledTool(Cmd.tool(.checkBox), L("Checkbox")), .labeledTool(Cmd.tool(.choiceField), L("List")),
+                .labeledTool(Cmd.tool(.link), L("Link"))]),
+    ])
+    /// Pages dock: rotate, insert, extract, crop and (with a confirmation) delete; the pages fill the window as a grid.
+    /// One evenly spaced row; Delete keeps its own place at the end.
+    private(set) lazy var pagesStrip = ToolStrip([
+        .group([.view(dockButton(Cmd.rotateLeft, L("Turn Left"))), .view(dockButton(Cmd.rotateRight, L("Turn Right"))),
+                .view(dockButton(Cmd.insertBlank, L("Blank"))), .view(dockButton(Cmd.insertFromFile, L("From File"))),
+                .view(dockButton(Cmd.extractPages, L("Extract"), symbol: "external")), .view(dockButton(Cmd.crop, L("Crop")))]),
+        .group([.view(dockButton(Cmd.deletePages, L("Delete")))]),
     ])
 
-    private var colors: [Tool: NSColor] = Dictionary(uniqueKeysWithValues: Tool.allCases.map { ($0, $0.defaultColor) })
+    var colors: [Tool: NSColor] = Dictionary(uniqueKeysWithValues: Tool.allCases.map { ($0, $0.defaultColor) })
     private let widths: [CGFloat] = [1, 2, 3, 5, 8, 12]
     private var fontSize: CGFloat = 14
     private var warnedSignedEdit = false
@@ -94,8 +121,9 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenu
         setupContent()
         window.toolbar = toolbarController.toolbar
         toolbarController.searchItem?.visibilityPriority = .high
-        markupStrip.isShown = UserDefaults.standard.object(forKey: "pdf.markupBar") as? Bool ?? true
-        window.addTitlebarAccessoryViewController(markupStrip)
+        // Opens in Read: a clean page without a dock (Apple design, 2026-12-19).
+        for strip in [markupStrip, formsStrip, pagesStrip] { window.addTitlebarAccessoryViewController(strip) }
+        setupModes()
         window.setContentSize(Self.windowSize(for: pdf))
         window.center()
 
@@ -108,6 +136,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenu
         sidebar.thumbnails.onDropFiles = { [weak self] urls, target in self?.insertFiles(urls, at: target) }
         setTool(.select)
         updateSubtitle()
+        markupsChanged()
 
         NotificationCenter.default.addObserver(self, selector: #selector(pageChanged), name: .PDFViewPageChanged, object: pdfView)
         pdfView.postsFrameChangedNotifications = true
@@ -167,13 +196,15 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenu
         }
         guard size.width.isFinite, size.height.isFinite, size.width > 0, size.height > 0 else { return }
         let widthScale = (pdfView.bounds.width - 32) / size.width
-        let scale = zoomMode == .width ? widthScale : min(widthScale, (pdfView.bounds.height - 32) / size.height)
+        // Fit Page leaves room for the dock (it floats over the bottom of the page view).
+        let scale = zoomMode == .width ? widthScale : min(widthScale, (pdfView.bounds.height - 32 - dockInset) / size.height)
         pdfView.autoScales = false
         pdfView.scaleFactor = max(pdfView.minScaleFactor, min(pdfView.maxScaleFactor, scale))
         if zoomMode == .page { pdfView.go(to: page) }
     }
 
     @objc private func pdfViewResized(_ note: Notification) {
+        homeDocks()
         if zoomMode != .custom { applyZoom() }
     }
 
@@ -238,7 +269,11 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenu
         splitController.addSplitViewItem(sidebarItem)
         splitController.addSplitViewItem(contentItem)
         redactInspector.editor = self
-        let inspectorItem = NSSplitViewItem(inspectorWithViewController: redactInspector)
+        // The inspector: the markup list and Find and Redact, on two tabs (polish pass, 2026-12-19).
+        let inspectorPane = InspectorPane(redact: redactInspector)
+        inspectorPane.editor = self
+        inspectorPane.markups.editor = self
+        let inspectorItem = NSSplitViewItem(inspectorWithViewController: inspectorPane)
         inspectorItem.minimumThickness = 240
         inspectorItem.maximumThickness = 360
         inspectorItem.canCollapse = true
@@ -246,6 +281,11 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenu
         splitController.addSplitViewItem(inspectorItem)
         splitController.splitView.autosaveName = "PDF42.split"
         window?.contentViewController = splitController
+        // The split view's autosaved frames also restore a collapsed state; the inspector follows its own setting
+        // (hidden unless the user opened it), so apply it again after the restore.
+        let inspectorShown = UserDefaults.standard.bool(forKey: "pdf.inspector")
+        inspectorItem.isCollapsed = !inspectorShown
+        DispatchQueue.main.async { [weak inspectorItem] in inspectorItem?.isCollapsed = !inspectorShown }
 
         colorButton.target = self
         colorButton.action = #selector(colorChanged(_:))
@@ -279,7 +319,10 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenu
         updateSubtitle()
         warnedSignedEdit = false
         signedEditPending = false
+        currentSignatureField = nil
+        signatureFieldCursor = -1
         updateSignatureBanner()
+        markupsChanged()
     }
 
     func prepareForSave() {
@@ -369,7 +412,9 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenu
         markupStrip.select(tag: tool.rawValue)
         pdfView.color = colors[tool] ?? tool.defaultColor
         annotationSelectionChanged()
-        if tool != .select, !markupStrip.isShown { markupStrip.isShown = true }
+        formsStrip.select(tag: tool.rawValue)
+        if tool.isFormField || tool == .link { if mode != .forms { setMode(.forms) } }
+        else if tool != .select, mode != .markup { setMode(.markup) }
     }
 
     func annotationSelectionChanged() {
@@ -382,9 +427,14 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenu
         widthButton.isEnabled = annotation.map(\.hasEditableBorder)
             ?? [.ink, .rectangle, .oval].contains(tool)
         fontSizeButton.isEnabled = tool == .text || annotation?.isKind(.freeText) == true
+        // The dock shows only what applies to the current tool or selection (polish pass, 2026-12-19).
+        for control in [colorButton, widthButton, fontSizeButton] as [NSControl] where control.isHidden == control.isEnabled {
+            control.isHidden = !control.isEnabled
+        }
         fontSizeButton.dropDown?.items.forEach { $0.state = CGFloat($0.tag) == fontSize ? .on : .off }
         let width = annotation?.border?.lineWidth ?? pdfView.lineWidth
         widthMenu.items.forEach { $0.state = widths.indices.contains($0.tag) && widths[$0.tag] == width ? .on : .off }
+        syncSwatches()
     }
 
     @objc func selectToolAction(_ sender: Any?) {
@@ -392,9 +442,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenu
     }
 
     @objc func toggleMarkupAction(_ sender: Any?) {
-        markupStrip.isShown.toggle()
-        UserDefaults.standard.set(markupStrip.isShown, forKey: "pdf.markupBar")
-        if !markupStrip.isShown { setTool(.select) }
+        setMode(mode == .markup ? .read : .markup)
     }
 
     @objc private func fontSizeChosen(_ sender: NSMenuItem) {
@@ -402,7 +450,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenu
         annotationSelectionChanged()
     }
 
-    @objc private func colorChanged(_ sender: ColorButton) {
+    @objc func colorChanged(_ sender: ColorButton) {
         let color = sender.color ?? .black
         if let annotation = pdfView.selectedAnnotation, let page = pdfView.selectedPage {
             recolor(annotation, to: color, on: page)
@@ -744,7 +792,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenu
         }
         let vc = SignPopoverController(stampSelected: stamp != nil)
         vc.onSign = { [weak self] result in self?.sign(result, stamp: stamp, stampPage: stampPage, alreadySigned: alreadySigned) }
-        vc.popover = NSPopover.present(vc, from: sender, toolbarItems: [toolbarController.item(id: "sign"), toolbarController.item(for: Cmd.sign)],
+        vc.popover = NSPopover.present(vc, from: sender, toolbarItems: [toolbarController.item(for: Cmd.signFlow), toolbarController.item(id: "sign"), toolbarController.item(for: Cmd.sign)],
                                        fallback: (NSRect(x: pdfView.bounds.midX, y: pdfView.bounds.maxY - 20, width: 1, height: 1), pdfView))
     }
 
@@ -1407,16 +1455,22 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSMenu
         case #selector(setDisplayModeAction(_:)):
             menuItem?.state = tag == pdfView.displayMode.rawValue ? .on : .off
         case #selector(toggleMarkupAction(_:)):
-            menuItem?.title = markupStrip.isShown ? L("Hide Markup Toolbar") : L("Show Markup Toolbar")
+            menuItem?.title = mode == .markup ? L("Hide Markup Toolbar") : L("Show Markup Toolbar")
+        case #selector(chooseModeAction(_:)):
+            menuItem?.state = tag == mode.rawValue ? .on : .off
         case #selector(toggleInspectorAction(_:)):
             menuItem?.title = inspectorItem?.isCollapsed == false ? L("Hide Inspector") : L("Show Inspector")
+        case #selector(showMarkupListAction(_:)):
+            menuItem?.state = inspectorItem?.isCollapsed == false && inspectorPane?.tab == .markups ? .on : .off
+        case #selector(signHereAction(_:)):
+            return !emptySignatureFields.isEmpty
         case #selector(showThumbnailsAction(_:)):
             menuItem?.state = sidebar.mode == .thumbnails ? .on : .off
         case #selector(showOutlineAction(_:)):
             menuItem?.state = sidebar.mode == .outline ? .on : .off
         case #selector(deleteSelectedAnnotation(_:)):
             return pdfView.selectedAnnotation != nil
-        case #selector(deletePagesAction(_:)):
+        case #selector(deletePagesAction(_:)), #selector(confirmDeletePagesAction(_:)):
             return !targetIndices.isEmpty && targetIndices.count < pdf.pageCount
         case #selector(movePageUpAction(_:)):
             return targetIndices.min().map { $0 > 0 } ?? false

@@ -273,4 +273,15 @@ let scn42Strings: [[String]] = [
     ["Scan only the part marked on the overview", "Сканировать только часть, выделенную на обзоре", "Yalnızca önizlemede işaretlenen bölümü tara"],
     ["Select a page in the list to see its settings.", "Выберите страницу в списке, чтобы увидеть её параметры.", "Ayarlarını görmek için listeden bir sayfa seçin."],
     ["Split into documents at blank pages", "Разделить на документы по пустым листам", "Boş sayfalarda belgelere ayır"],
+    // Apple design (2026-12-19): title bar, dock and stage
+    ["Save PDF", "Сохранить PDF", "PDF Kaydet"],
+    ["Save PDF…", "Сохранить PDF…", "PDF Kaydet…"],
+    ["Save the pages as one PDF", "Сохранить страницы одним PDF", "Sayfaları tek PDF olarak kaydet"],
+    ["Scan (Space)", "Сканировать (пробел)", "Tara (Boşluk)"],
+    ["Space — Scan · ⌫ — Delete Page", "Пробел — сканировать · ⌫ — удалить страницу", "Boşluk — Tara · ⌫ — Sayfayı Sil"],
+    ["not saved", "не сохранено", "kaydedilmedi"],
+    ["Preset: colour, resolution and paper in one choice", "Набор настроек: цвет, разрешение и бумага сразу", "Hazır ayar: renk, çözünürlük ve kağıt tek seçimde"],
+    // Short dock names
+    ["Files", "Файлы", "Dosyalar"],
+    ["Presets", "Наборы", "Ön Ayarlar"],
 ]

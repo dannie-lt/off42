@@ -343,12 +343,11 @@ enum CLI {
         save.format = flags.contains("--pdfa") ? .pdfA : outputFormat
         let url = URL(fileURLWithPath: out)
         do {
-            let estimate = Exporter.estimate(pages.map(\.exportPage), save)
             let urls = try Exporter.write(pages.map(\.exportPage), folder: url.deletingLastPathComponent(), baseName: url.deletingPathExtension().lastPathComponent, options: save, explicitFile: url, textOutput: textOutput)
             if let textOutput { print("text: \(textOutput.0.path) \(textOutput.1.count) bytes") }
             for u in urls {
                 let size = (try? u.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
-                print("wrote \(u.path): \(Exporter.sizeText(size)) (estimate \(Exporter.sizeText(estimate)))")
+                print("wrote \(u.path): \(Exporter.sizeText(size))")
                 if save.format.isPDF, let doc = PDFDocument(url: u) {
                     let text = (doc.string ?? "").replacingOccurrences(of: "\n", with: " ")
                     print("pdf: \(doc.pageCount) pages, searchable text \(text.count) chars: \(text.prefix(100))")

@@ -11,6 +11,17 @@ import struct
 import zlib
 
 
+if not __debug__:
+    raise SystemExit("This audit requires Python assertions. Disable -O and PYTHONOPTIMIZE.")
+
+
+def require_rejected(source):
+    dest = source.with_suffix(".rejected.txt")
+    result = subprocess.run([str(binary), "--export", str(source), str(dest)], capture_output=True, timeout=30)
+    assert result.returncode == 2 and b"DOC42 input error:" in result.stderr, (source, result.returncode, result.stderr[-500:])
+    assert not dest.exists(), f"Rejected input produced {dest}"
+
+
 binary = Path(sys.argv[1] if len(sys.argv) > 1 else ".build/debug/DOC42").resolve()
 
 
@@ -112,20 +123,18 @@ with tempfile.TemporaryDirectory(prefix="suite42-document-cli-") as directory:
     ]:
         bad = root / (name + ".epub")
         fixture(bad, **options)
-        result = subprocess.run([str(binary), "--export", str(bad), str(root / "bad.txt")], capture_output=True, timeout=30)
-        assert result.returncode != 0, name
+        require_rejected(bad)
     for name, options in [
         ("deep-xml", {"chapter": '<html xmlns="http://www.w3.org/1999/xhtml"><body>' + '<div>' * 70 + 'deep' + '</div>' * 70 + '</body></html>'}),
         ("repeated-spine", {"package": opf.replace('<itemref idref="a"/><itemref idref="b"/>', '<itemref idref="a"/>' * 1025)}),
     ]:
         bad = root / (name + ".epub")
         fixture(bad, **options)
-        result = subprocess.run([str(binary), "--export", str(bad), str(root / "bad.txt")], capture_output=True, timeout=30)
-        assert result.returncode != 0, name
+        require_rejected(bad)
     print("PASS EPUB excessive nesting and repeated spine limits")
     malformed = root / "malformed.epub"
     malformed.write_bytes(b"not an epub")
-    assert subprocess.run([str(binary), "--export", str(malformed), str(root / "bad.txt")], capture_output=True, timeout=30).returncode != 0
+    require_rejected(malformed)
     print("PASS malformed, oversized, traversal, encrypted, fixed-layout and script EPUB rejection")
 
     # Markup files keep their own text: unedited blocks byte for byte, edited words only, container tags on deletion.
@@ -200,4 +209,24 @@ with tempfile.TemporaryDirectory(prefix="suite42-document-cli-") as directory:
         assert pages == information["pages"], (command, pages, information)
         assert all(heading in extracted for heading in ["Feature Test", "Introduction", "Conclusion"])
         print(f"PASS {command} produces {pages} PDF pages containing document text")
+
+    # A single wrapped link crosses page boundaries. Short neighbours must stay on their own pages.
+    source, linked = root / "links.md", root / "links.pdf"
+    base = "https://example.org/"
+    source.write_text(f"# Links\n\n[first]({base}first)\n\n[{'text ' * 2300}end]({base}long)\n\n[last]({base}last)\n", encoding="utf-8")
+    run("--export", source, linked)
+
+    def link_pages(path):
+        urls = subprocess.check_output(["pdfinfo", "-url", str(path)], text=True)
+        return [(int(n), url) for n, url in re.findall(r"^\s*(\d+)\s+Annotation\s+(\S+)", urls, re.MULTILINE)]
+
+    links = link_pages(linked)
+    metadata = subprocess.check_output(["pdfinfo", str(linked)], text=True)
+    count = int(re.search(r"^Pages:\s+(\d+)", metadata, re.MULTILINE).group(1))
+    assert count > 2 and links[0] == (1, base + "first") and links[-1] == (count, base + "last"), links
+    assert {n for n, url in links if url == base + "long"} == set(range(1, count + 1)), links
+    subset = root / "subset.pdf"
+    run("--pdf", source, subset, "--pages", "2")
+    assert set(link_pages(subset)) == {(1, base + "long")}
+    print(f"PASS wrapped hyperlink spans {count} pages and stays clickable after extracting page 2")
 print("All document CLI checks passed")

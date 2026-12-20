@@ -222,11 +222,14 @@ def main():
             reopened = ET.fromstring(archive.read("xl/worksheets/sheet1.xml"))
             require(reopened.find(f".//{{{S}}}c[@r='C4']/{{{S}}}f").text == cells["C4"].findtext(f"{{{S}}}f"), "reopened formula changed")
         bad = output / "unknown.xml"; bad.write_text("<not-a-workbook/>", encoding="utf-8")
-        result = subprocess.run([str(binary), "--convert", str(bad), str(output / "bad.xlsx")], capture_output=True, timeout=60)
-        require(result.returncode != 0, "unknown XML was accepted as CSV")
         wrong = output / "wrong-namespace.xml"; wrong.write_text('<Workbook xmlns="urn:unrelated"/>', encoding="utf-8")
-        result = subprocess.run([str(binary), "--convert", str(wrong), str(output / "bad.xlsx")], capture_output=True, timeout=60)
-        require(result.returncode != 0, "wrong-namespace workbook accepted")
+        for source in (bad, wrong):
+            target = source.with_suffix(".rejected.xlsx")
+            target.unlink(missing_ok=True)
+            result = subprocess.run([str(binary), "--convert", str(source), str(target)], capture_output=True, timeout=60)
+            require(result.returncode == 2 and b"XLS42 input error:" in result.stderr,
+                    f"{source.name} exit {result.returncode}, expected a controlled import error: {result.stderr[-500:]!r}")
+            require(not target.exists(), f"Rejected input produced {target}")
         return "alternate attribute prefix, nested rebinding, two sheets, merge, typed values and mixed/relative/cross-sheet formulas; emitted XML and reopened XLSX inspected"
 
     check("Excel 2003 XML conversion and reopen", spreadsheetml_roundtrip)

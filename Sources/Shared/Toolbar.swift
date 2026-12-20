@@ -128,6 +128,11 @@ public final class ToolbarController: NSObject, NSToolbarDelegate, NSSharingServ
             search.searchField.placeholderString = placeholder
             search.searchField.action = action
             search.searchField.target = nil
+            // Apple system: the search field no longer takes a quarter of the title bar; it widens when focused.
+            search.preferredWidthForSearchField = 150
+            let cap = search.searchField.widthAnchor.constraint(lessThanOrEqualToConstant: 200)
+            cap.priority = .defaultHigh
+            cap.isActive = true
             searchItem = search
             item = search
 

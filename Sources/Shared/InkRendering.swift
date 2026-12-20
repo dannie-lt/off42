@@ -203,9 +203,14 @@ enum InkDraw {
         var minX = w, minY = h, maxX = -1, maxY = -1
         for y in 0..<h {
             let row = data + y * w * 4
-            for x in 0..<w where row[x * 4 + 3] > 8 {
-                minX = min(minX, x); maxX = max(maxX, x); minY = min(minY, y); maxY = max(maxY, y)
-            }
+            // Interior pixels cannot change the bounds once the row's edges are known.
+            var left = 0
+            while left < w && row[left * 4 + 3] <= 8 { left += 1 }
+            guard left < w else { continue }
+            var right = w - 1
+            while right > left && row[right * 4 + 3] <= 8 { right -= 1 }
+            minX = min(minX, left); maxX = max(maxX, right)
+            minY = min(minY, y); maxY = y
         }
         guard maxX >= minX, maxY >= minY else { return image }
         // Bitmap rows run top-down in memory for this context, matching CGImage cropping coordinates.
@@ -299,11 +304,17 @@ enum InkTexture {
         return blur(textured, radius: strength.bleed * scale) ?? textured
     }
 
+    // The color space is fixed. Reuse the rendering context across impressions,
+    // without keeping intermediate images from a previous size.
+    private static let blurContext = CIContext(options: [
+        .workingColorSpace: CGColorSpace(name: CGColorSpace.sRGB)!,
+        .cacheIntermediates: false
+    ])
+
     static func blur(_ image: CGImage, radius: CGFloat) -> CGImage? {
         guard radius > 0 else { return image }
         let input = CIImage(cgImage: image)
         let blurred = input.clampedToExtent().applyingGaussianBlur(sigma: Double(radius)).cropped(to: input.extent)
-        return CIContext(options: [.workingColorSpace: CGColorSpace(name: CGColorSpace.sRGB)!])
-            .createCGImage(blurred, from: input.extent)
+        return autoreleasepool { blurContext.createCGImage(blurred, from: input.extent) }
     }
 }

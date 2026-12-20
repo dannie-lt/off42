@@ -1,0 +1,1879 @@
+{
+  "about": "OFF42 Apple icon set (macOS, iOS, iPadOS), derived from suite-icons.json; rules in APPLE-ICONS.md. Draft started 2026-12-19. Not used by the apps yet.",
+  "grid": 24,
+  "derivedFrom": "suite-icons.json",
+  "liveArea": [
+    3,
+    21
+  ],
+  "capHeight": 0.705,
+  "scales": {
+    "menu": {
+      "side": 16,
+      "text": 13
+    },
+    "toolbar": {
+      "side": 18,
+      "text": 13
+    },
+    "ios": {
+      "side": 22,
+      "text": 17
+    }
+  },
+  "weights": {
+    "light": {
+      "menu": 1.0,
+      "toolbar": 1.1,
+      "ios": 1.3
+    },
+    "regular": {
+      "menu": 1.25,
+      "toolbar": 1.35,
+      "ios": 1.6
+    },
+    "semibold": {
+      "menu": 1.55,
+      "toolbar": 1.65,
+      "ios": 1.95
+    }
+  },
+  "dotRadius": 0.68,
+  "icons": {
+    "plus": {
+      "outline": "M12 4.5v15 M4.5 12h15",
+      "fill": null,
+      "status": "redrawn",
+      "change": "arms 15 units (suite 14): plain lines read lighter than boxes"
+    },
+    "trash": {
+      "outline": "M3.5 6.5h17 M10 3.5h4 M6 6.5l.9 12.6a2 2 0 0 0 2 1.9h6.2a2 2 0 0 0 2-1.9l.9-12.6 M10 10.5v6.5 M14 10.5v6.5",
+      "fill": {
+        "solid": "M6 6.5h12l-.9 12.6a2 2 0 0 1-2 1.9H8.9a2 2 0 0 1-2-1.9z",
+        "cut": "M10 10.5v6.5 M14 10.5v6.5",
+        "line": "M3.5 6.5h17 M10 3.5h4"
+      },
+      "status": "redrawn",
+      "change": "lid 17 units and lowered by 0.5, body corners r 2, marks centred in the body"
+    },
+    "seal": {
+      "outline": "M12 2.8l2.1 1.6 2.6-.2.9 2.5 2.3 1.3-.6 2.5 1.2 2.4-2 1.7-.3 2.6-2.6.4-1.6 2.1-2.4-1-2.4 1-1.6-2.1-2.6-.4-.3-2.6-2-1.7 1.2-2.4-.6-2.5 2.3-1.3.9-2.5 2.6.2z M8.8 12l2.2 2.2 4.2-4.4",
+      "fill": {
+        "solid": "M12 2.8l2.1 1.6 2.6-.2.9 2.5 2.3 1.3-.6 2.5 1.2 2.4-2 1.7-.3 2.6-2.6.4-1.6 2.1-2.4-1-2.4 1-1.6-2.1-2.6-.4-.3-2.6-2-1.7 1.2-2.4-.6-2.5 2.3-1.3.9-2.5 2.6.2z",
+        "cut": "M8.8 12l2.2 2.2 4.2-4.4"
+      },
+      "smallFill": {
+        "solid": "M12 3 14.83 5.16 18.36 5.64 18.84 9.17 21 12 18.84 14.83 18.36 18.36 14.83 18.84 12 21 9.17 18.84 5.64 18.36 5.16 14.83 3 12 5.16 9.17 5.64 5.64 9.17 5.16z",
+        "cut": "M8.6 12l2.3 2.3 4.5-4.6"
+      },
+      "small": "M12 3 14.83 5.16 18.36 5.64 18.84 9.17 21 12 18.84 14.83 18.36 18.36 14.83 18.84 12 21 9.17 18.84 5.64 18.36 5.16 14.83 3 12 5.16 9.17 5.64 5.64 9.17 5.16z M8.6 12l2.3 2.3 4.5-4.6",
+      "status": "redrawn",
+      "change": "same rosette; at ≤ 16 pt an 8-point rosette (12 serrations clog at menu size)"
+    },
+    "undo": {
+      "outline": "M9 14 4 9l5-5 M4 9h10.5a5.5 5.5 0 0 1 0 11H11",
+      "fill": null,
+      "status": "kept",
+      "change": "same drawing as the suite; Apple weights only"
+    },
+    "close": {
+      "outline": "M6.5 6.5l11 11 M17.5 6.5l-11 11",
+      "fill": null,
+      "status": "redrawn",
+      "change": "11 × 11 (suite 12): diagonals are drawn smaller than the plus"
+    },
+    "check": {
+      "outline": "M4.5 12.5l5 5L19.5 7",
+      "fill": null,
+      "status": "redrawn",
+      "change": "slightly larger, same angle"
+    },
+    "picture": {
+      "outline": "M5.5 4h13a2.5 2.5 0 0 1 2.5 2.5v11a2.5 2.5 0 0 1 -2.5 2.5h-13a2.5 2.5 0 0 1 -2.5 -2.5v-11a2.5 2.5 0 0 1 2.5 -2.5z M9 8a2 2 0 1 0 0 4a2 2 0 1 0 0 -4z M21 16l-5-5-9 9",
+      "fill": {
+        "solid": "M5.5 4h13a2.5 2.5 0 0 1 2.5 2.5v11a2.5 2.5 0 0 1 -2.5 2.5h-13a2.5 2.5 0 0 1 -2.5 -2.5v-11a2.5 2.5 0 0 1 2.5 -2.5z",
+        "hole": "M9 8a2 2 0 1 0 0 4a2 2 0 1 0 0 -4z",
+        "cut": "M21 16l-5-5-9 9"
+      },
+      "status": "redrawn",
+      "change": "corner r 2.5 (suite 2)"
+    },
+    "redo": {
+      "outline": "M15 14l5-5-5-5 M20 9H9.5a5.5 5.5 0 0 0 0 11H13",
+      "fill": null,
+      "status": "kept",
+      "change": "same drawing as the suite; Apple weights only"
+    },
+    "warn": {
+      "outline": "M13.56 5.93L20.06 17.31A1.8 1.8 0 0 1 18.5 20L5.5 20A1.8 1.8 0 0 1 3.94 17.31L10.44 5.93A1.8 1.8 0 0 1 13.56 5.93z M12 9.5v4.25",
+      "fill": {
+        "solid": "M13.56 5.93L20.06 17.31A1.8 1.8 0 0 1 18.5 20L5.5 20A1.8 1.8 0 0 1 3.94 17.31L10.44 5.93A1.8 1.8 0 0 1 13.56 5.93z",
+        "cut": "M12 9.5v4.25",
+        "cutDots": "12,17"
+      },
+      "dots": "12,17",
+      "status": "redrawn",
+      "change": "triangle base 19.2 with rounded corners r 1.8 (suite: sharp, base 20); dot 1.36 strokes"
+    },
+    "down": {
+      "outline": "M5.5 8.75l6.5 6.5 6.5-6.5",
+      "fill": null,
+      "status": "redrawn",
+      "change": "13 × 6.5 chevron centred on its middle"
+    },
+    "table": {
+      "outline": "M5.5 4h13a2.5 2.5 0 0 1 2.5 2.5v11a2.5 2.5 0 0 1 -2.5 2.5h-13a2.5 2.5 0 0 1 -2.5 -2.5v-11a2.5 2.5 0 0 1 2.5 -2.5z M3 10h18 M3 15h18 M9 10v10 M15 10v10",
+      "fill": {
+        "solid": "M5.5 4h13a2.5 2.5 0 0 1 2.5 2.5v11a2.5 2.5 0 0 1 -2.5 2.5h-13a2.5 2.5 0 0 1 -2.5 -2.5v-11a2.5 2.5 0 0 1 2.5 -2.5z",
+        "cut": "M3 10h18 M3 15h18 M9 10v10 M15 10v10"
+      },
+      "status": "redrawn",
+      "change": "corner r 2.5; the fill splits into cells"
+    },
+    "share": {
+      "outline": "M12 3.5v11 M8.5 7l3.5-3.5L15.5 7 M8 10H6.5a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-7a2 2 0 0 0-2-2H16",
+      "fill": {
+        "solid": "M6.5 10h11a2 2 0 0 1 2 2v7a2 2 0 0 1 -2 2h-11a2 2 0 0 1 -2 -2v-7a2 2 0 0 1 2 -2z",
+        "cut": "M12 10v4.5",
+        "line": "M12 3.5V10 M8.5 7l3.5-3.5L15.5 7"
+      },
+      "status": "redrawn",
+      "change": "tray 15 × 11 r 2, arrow head 7 wide"
+    },
+    "alignLeft": {
+      "outline": "M4 6h16 M4 10h10 M4 14h16 M4 18h10",
+      "fill": null,
+      "status": "kept",
+      "change": "same drawing as the suite; Apple weights only; gap 1.7 u at semibold menu"
+    },
+    "duplicate": {
+      "outline": "M9 8h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2z M4 15V6a2 2 0 0 1 2-2h9",
+      "fill": {
+        "solid": "M9 8h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2z",
+        "line": "M4 15V6a2 2 0 0 1 2-2h9"
+      },
+      "status": "kept",
+      "change": "same drawing as the suite; Apple weights only; fill fills the front sheet only"
+    },
+    "notes": {
+      "outline": "M8.5 3h7a2.5 2.5 0 0 1 2.5 2.5v13a2.5 2.5 0 0 1 -2.5 2.5h-7a2.5 2.5 0 0 1 -2.5 -2.5v-13a2.5 2.5 0 0 1 2.5 -2.5z M9.5 8h5 M9.5 12h5 M9.5 16h3",
+      "fill": {
+        "solid": "M8.5 3h7a2.5 2.5 0 0 1 2.5 2.5v13a2.5 2.5 0 0 1 -2.5 2.5h-7a2.5 2.5 0 0 1 -2.5 -2.5v-13a2.5 2.5 0 0 1 2.5 -2.5z",
+        "cut": "M9.5 8h5 M9.5 12h5 M9.5 16h3"
+      },
+      "status": "redrawn",
+      "change": "corner r 2.5"
+    },
+    "pen": {
+      "outline": "M4 20l1-4L16.5 4.5a2.1 2.1 0 0 1 3 3L8 19z M14.5 6.5l3 3",
+      "fill": {
+        "solid": "M4 20l1-4L16.5 4.5a2.1 2.1 0 0 1 3 3L8 19z",
+        "cut": "M14.5 6.5l3 3"
+      },
+      "status": "kept",
+      "change": "same drawing as the suite; Apple weights only"
+    },
+    "zoomIn": {
+      "outline": "M10.8 3.6a7.2 7.2 0 1 0 0 14.4a7.2 7.2 0 1 0 0 -14.4z M15.9 15.9l4.6 4.6 M7.8 10.8h6 M10.8 7.8v6",
+      "fill": {
+        "solid": "M10.8 3.6a7.2 7.2 0 1 0 0 14.4a7.2 7.2 0 1 0 0 -14.4z",
+        "cut": "M7.8 10.8h6 M10.8 7.8v6",
+        "line": "M15.9 15.9l4.6 4.6"
+      },
+      "status": "redrawn",
+      "change": "as search; plus 6 units"
+    },
+    "checkCircle": {
+      "outline": "M12 3.3a8.7 8.7 0 1 0 0 17.4a8.7 8.7 0 1 0 0 -17.4z M8 12.4l2.8 2.8L16 10",
+      "fill": {
+        "solid": "M12 3.3a8.7 8.7 0 1 0 0 17.4a8.7 8.7 0 1 0 0 -17.4z",
+        "cut": "M8 12.4l2.8 2.8L16 10"
+      },
+      "status": "redrawn",
+      "change": "circle r 8.7 (suite 9): container circle = 1.08 × square"
+    },
+    "download": {
+      "outline": "M12 3.5v11.5 M7 10l5 5 5-5 M4.5 20h15",
+      "fill": null,
+      "status": "redrawn",
+      "change": "tray 15 units like plus"
+    },
+    "rotate": {
+      "outline": "M4 12a8 8 0 1 1 2.3 5.7 M4 20v-5h5",
+      "fill": null,
+      "status": "kept",
+      "change": "same drawing as the suite; Apple weights only"
+    },
+    "file": {
+      "outline": "M7.5 3H14l5 5v10.5a2.5 2.5 0 0 1-2.5 2.5h-9A2.5 2.5 0 0 1 5 18.5v-13A2.5 2.5 0 0 1 7.5 3z M14 3v3.5A1.5 1.5 0 0 0 15.5 8H19",
+      "fill": {
+        "solid": "M7.5 3H14l5 5v10.5a2.5 2.5 0 0 1-2.5 2.5h-9A2.5 2.5 0 0 1 5 18.5v-13A2.5 2.5 0 0 1 7.5 3z",
+        "cut": "M14 3v3.5A1.5 1.5 0 0 0 15.5 8H19"
+      },
+      "status": "redrawn",
+      "change": "corners r 2.5, fold rounded r 1.5"
+    },
+    "sign": {
+      "outline": "M3 17c2.5-3 4-7 5.5-7S8 17 10 17s2.5-5 4-5 1 4 2.5 4 2-2 3.5-2 M3 21h18",
+      "fill": null,
+      "status": "kept",
+      "change": "same drawing as the suite; Apple weights only"
+    },
+    "textFormat": {
+      "outline": "M3 19l5-13 5 13 M4.8 14.5h6.4 M15 12.5a2.8 2.8 0 1 0 0 5.6 2.8 2.8 0 0 0 0-5.6z M17.8 11v8",
+      "fill": null,
+      "status": "kept",
+      "change": "same drawing as the suite; Apple weights only"
+    },
+    "grid": {
+      "outline": "M6 4h12a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2v-12a2 2 0 0 1 2 -2z M4 9.3h16 M4 14.7h16 M9.3 4v16 M14.7 4v16",
+      "fill": {
+        "solid": "M6 4h12a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2v-12a2 2 0 0 1 2 -2z",
+        "cut": "M4 9.3h16 M4 14.7h16 M9.3 4v16 M14.7 4v16"
+      },
+      "status": "redrawn",
+      "change": "corner r 2 (suite 1)"
+    },
+    "inspector": {
+      "outline": "M6 4h12a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3z M15 4v16",
+      "fill": {
+        "solid": "M15 4h3a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3h-3z",
+        "line": "M6 4h12a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3z"
+      },
+      "status": "kept",
+      "change": "same drawing as the suite; Apple weights only; fill fills the panel only"
+    },
+    "alignCenter": {
+      "outline": "M4 6h16 M7 10h10 M4 14h16 M7 18h10",
+      "fill": null,
+      "status": "kept",
+      "change": "same drawing as the suite; Apple weights only; gap 1.7 u at semibold menu"
+    },
+    "alignRight": {
+      "outline": "M4 6h16 M10 10h10 M4 14h16 M10 18h10",
+      "fill": null,
+      "status": "kept",
+      "change": "same drawing as the suite; Apple weights only; gap 1.7 u at semibold menu"
+    },
+    "comment": {
+      "outline": "M5.5 5h13A2.5 2.5 0 0 1 21 7.5v7a2.5 2.5 0 0 1-2.5 2.5H11l-4 3v-3H5.5A2.5 2.5 0 0 1 3 14.5v-7A2.5 2.5 0 0 1 5.5 5z",
+      "fill": {
+        "solid": "M5.5 5h13A2.5 2.5 0 0 1 21 7.5v7a2.5 2.5 0 0 1-2.5 2.5H11l-4 3v-3H5.5A2.5 2.5 0 0 1 3 14.5v-7A2.5 2.5 0 0 1 5.5 5z"
+      },
+      "status": "redrawn",
+      "change": "corner r 2.5"
+    },
+    "dashedFrame": {
+      "outline": "M4 8V6a2 2 0 0 1 2-2h2 M11 4h2 M16 4h2a2 2 0 0 1 2 2v2 M20 11v2 M20 16v2a2 2 0 0 1-2 2h-2 M13 20h-2 M8 20H6a2 2 0 0 1-2-2v-2 M4 13v-2",
+      "fill": null,
+      "status": "kept",
+      "change": "same drawing as the suite; Apple weights only"
+    },
+    "print": {
+      "outline": "M7 9V3h10v6 M5 9h14a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2z M7 14h10v7H7z",
+      "fill": {
+        "solid": "M5 9h14a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2z",
+        "hole": "M7 14h10v3H7z",
+        "line": "M7 9V3h10v6 M7 14h10v7H7z"
+      },
+      "status": "kept",
+      "change": "same drawing as the suite; Apple weights only; fill: solid body, sheet stays outlined"
+    },
+    "star": {
+      "outline": "M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z",
+      "fill": {
+        "solid": "M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"
+      },
+      "status": "kept",
+      "change": "same drawing as the suite; Apple weights only"
+    },
+    "zoomOut": {
+      "outline": "M10.8 3.6a7.2 7.2 0 1 0 0 14.4a7.2 7.2 0 1 0 0 -14.4z M15.9 15.9l4.6 4.6 M7.8 10.8h6",
+      "fill": {
+        "solid": "M10.8 3.6a7.2 7.2 0 1 0 0 14.4a7.2 7.2 0 1 0 0 -14.4z",
+        "cut": "M7.8 10.8h6",
+        "line": "M15.9 15.9l4.6 4.6"
+      },
+      "status": "redrawn",
+      "change": "as search"
+    },
+    "bulletList": {
+      "outline": "M9 6h11 M9 12h11 M9 18h11",
+      "fill": null,
+      "dots": "4.5,6 4.5,12 4.5,18",
+      "status": "redrawn",
+      "change": "bullets are dots 1.36 strokes wide (suite: one stroke)"
+    },
+    "eyeOff": {
+      "outline": "M2.5 12S6 5.5 12 5.5c1.6 0 3 .4 4.3 1.1 M21.5 12s-1.4 2.6-4 4.5 M14.1 14.1A3 3 0 0 1 9.9 9.9 M12 18.5c-6 0-9.5-6.5-9.5-6.5 M4 4l16 16",
+      "fill": null,
+      "status": "kept",
+      "change": "same drawing as the suite; Apple weights only"
+    },
+    "folder": {
+      "outline": "M3 7.5A2.5 2.5 0 0 1 5.5 5h3.3a1.5 1.5 0 0 1 1.06.44L11.5 7h7A2.5 2.5 0 0 1 21 9.5v7a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 16.5z",
+      "fill": {
+        "solid": "M3 7.5A2.5 2.5 0 0 1 5.5 5h3.3a1.5 1.5 0 0 1 1.06.44L11.5 7h7A2.5 2.5 0 0 1 21 9.5v7a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 16.5z"
+      },
+      "status": "redrawn",
+      "change": "corners r 2.5 (suite 2), tab joint rounded"
+    },
+    "next": {
+      "outline": "M8.75 5.5l6.5 6.5-6.5 6.5",
+      "fill": null,
+      "status": "redrawn",
+      "change": "13 × 6.5 chevron centred on its middle"
+    },
+    "numberedList": {
+      "outline": "M10 6h10 M10 12h10 M10 18h10 M4 4.5 5.5 4v5 M3.8 14.2a1.4 1.4 0 1 1 2.3 1.2L3.8 18.5h2.6",
+      "fill": null,
+      "small": "M11 6h9 M11 12h9 M11 18h9 M3.9 4.9 5.6 4v5.6 M3.4 14.3a1.75 1.75 0 1 1 2.9 1.4L3.4 19h3.1",
+      "status": "redrawn",
+      "change": "same drawing; at ≤ 16 pt the lines start 1 unit later and the numerals are larger and simpler"
+    },
+    "scanner": {
+      "outline": "M4 14h16a1 1 0 0 1 1 1v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-3a1 1 0 0 1 1-1z M6 14V6a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v8 M9 8h6",
+      "fill": {
+        "solid": "M4 14h16a1 1 0 0 1 1 1v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-3a1 1 0 0 1 1-1z",
+        "line": "M6 14V6a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v8 M9 8h6",
+        "cutDots": "17,17"
+      },
+      "dots": "17,17",
+      "status": "kept",
+      "change": "same drawing as the suite; Apple weights only; dot 1.36 strokes"
+    },
+    "search": {
+      "outline": "M10.8 3.6a7.2 7.2 0 1 0 0 14.4a7.2 7.2 0 1 0 0 -14.4z M15.9 15.9l4.6 4.6",
+      "fill": {
+        "solid": "M10.8 3.6a7.2 7.2 0 1 0 0 14.4a7.2 7.2 0 1 0 0 -14.4z",
+        "line": "M15.9 15.9l4.6 4.6"
+      },
+      "status": "redrawn",
+      "change": "lens r 7.2 (suite 7), handle 6.5 long from the rim"
+    },
+    "bold": {
+      "outline": "M7 5h5.5a3.5 3.5 0 0 1 0 7H7z M7 12h6.5a3.5 3.5 0 0 1 0 7H7z",
+      "fill": null,
+      "status": "kept",
+      "change": "same drawing as the suite; Apple weights only"
+    },
+    "copy": {
+      "outline": "M10.5 9h8a1.5 1.5 0 0 1 1.5 1.5v8a1.5 1.5 0 0 1 -1.5 1.5h-8a1.5 1.5 0 0 1 -1.5 -1.5v-8a1.5 1.5 0 0 1 1.5 -1.5z M5.5 15A1.5 1.5 0 0 1 4 13.5v-8A1.5 1.5 0 0 1 5.5 4h8A1.5 1.5 0 0 1 15 5.5",
+      "fill": {
+        "solid": "M10.5 9h8a1.5 1.5 0 0 1 1.5 1.5v8a1.5 1.5 0 0 1 -1.5 1.5h-8a1.5 1.5 0 0 1 -1.5 -1.5v-8a1.5 1.5 0 0 1 1.5 -1.5z",
+        "line": "M5.5 15A1.5 1.5 0 0 1 4 13.5v-8A1.5 1.5 0 0 1 5.5 4h8A1.5 1.5 0 0 1 15 5.5"
+      },
+      "status": "redrawn",
+      "change": "corners r 1.5 (suite: sharp) — Apple containers are never sharp"
+    },
+    "filter": {
+      "outline": "M4 5h16l-6 7v6l-4 2v-8z",
+      "fill": {
+        "solid": "M4 5h16l-6 7v6l-4 2v-8z"
+      },
+      "status": "kept",
+      "change": "same drawing as the suite; Apple weights only"
+    },
+    "info": {
+      "outline": "M12 3.3a8.7 8.7 0 1 0 0 17.4a8.7 8.7 0 1 0 0 -17.4z M12 11v5.5",
+      "fill": {
+        "solid": "M12 3.3a8.7 8.7 0 1 0 0 17.4a8.7 8.7 0 1 0 0 -17.4z",
+        "cut": "M12 11v5.5",
+        "cutDots": "12,7.75"
+      },
+      "dots": "12,7.75",
+      "status": "redrawn",
+      "change": "circle r 8.7; dot 1.36 strokes"
+    },
+    "rename": {
+      "outline": "M4 20h4L19 9l-4-4L4 16z M13.5 6.5l4 4",
+      "fill": {
+        "solid": "M4 20h4L19 9l-4-4L4 16z",
+        "cut": "M13.5 6.5l4 4"
+      },
+      "status": "kept",
+      "change": "same drawing as the suite; Apple weights only"
+    },
+    "square": {
+      "outline": "M6.5 4.5h11a2 2 0 0 1 2 2v11a2 2 0 0 1 -2 2h-11a2 2 0 0 1 -2 -2v-11a2 2 0 0 1 2 -2z",
+      "fill": {
+        "solid": "M6.5 4.5h11a2 2 0 0 1 2 2v11a2 2 0 0 1 -2 2h-11a2 2 0 0 1 -2 -2v-11a2 2 0 0 1 2 -2z"
+      },
+      "status": "redrawn",
+      "change": "15 units r 2 (suite 14 r 1)"
+    },
+    "borderAll": {
+      "outline": "M4 4h16v16H4z M12 4v16 M4 12h16",
+      "fill": null,
+      "status": "kept",
+      "change": "same drawing as the suite; Apple weights only; sharp corners kept: they are cell borders"
+    },
+    "brush": {
+      "outline": "M18.5 3.5a2.1 2.1 0 0 1 3 3L13 15l-3-3z M10 12c-3 0-4 2-4 4s-1 3-3 3c2 2 8 2 9.5-1.5.6-1.4.5-2.5.5-2.5",
+      "fill": {
+        "solid": "M18.5 3.5a2.1 2.1 0 0 1 3 3L13 15l-3-3z",
+        "line": "M10 12c-3 0-4 2-4 4s-1 3-3 3c2 2 8 2 9.5-1.5.6-1.4.5-2.5.5-2.5"
+      },
+      "status": "kept",
+      "change": "same drawing as the suite; Apple weights only"
+    },
+    "circle": {
+      "outline": "M12 3.9a8.1 8.1 0 1 0 0 16.2a8.1 8.1 0 1 0 0 -16.2z",
+      "fill": {
+        "solid": "M12 3.9a8.1 8.1 0 1 0 0 16.2a8.1 8.1 0 1 0 0 -16.2z"
+      },
+      "status": "redrawn",
+      "change": "r 8.1 against the 15-unit square (suite r 8 vs 14)"
+    },
+    "expand": {
+      "outline": "M15 4h5v5 M20 4l-6 6 M9 20H4v-5 M4 20l6-6",
+      "fill": null,
+      "status": "kept",
+      "change": "same drawing as the suite; Apple weights only"
+    },
+    "flip": {
+      "outline": "M12 2v20 M9 5 3 18h6z M15 5l6 13h-6z",
+      "fill": {
+        "solid": "M9 5 3 18h6z M15 5l6 13h-6z",
+        "line": "M12 2v20"
+      },
+      "status": "kept",
+      "change": "same drawing as the suite; Apple weights only"
+    },
+    "italic": {
+      "outline": "M10 4h8 M6 20h8 M14 4 10 20",
+      "fill": null,
+      "status": "kept",
+      "change": "same drawing as the suite; Apple weights only"
+    },
+    "lock": {
+      "outline": "M7 11h10a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-6a2 2 0 0 1 2-2z M8 11V8a4 4 0 0 1 8 0v3",
+      "fill": {
+        "solid": "M7 11h10a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-6a2 2 0 0 1 2-2z",
+        "line": "M8 11V8a4 4 0 0 1 8 0v3"
+      },
+      "status": "kept",
+      "change": "same drawing as the suite; Apple weights only"
+    },
+    "minus": {
+      "outline": "M4.5 12h15",
+      "fill": null,
+      "status": "redrawn",
+      "change": "15 units, matches plus"
+    },
+    "number": {
+      "outline": "M10 4 8 20 M16 4l-2 16 M5 9h15 M4 15h15",
+      "fill": null,
+      "status": "kept",
+      "change": "same drawing as the suite; Apple weights only"
+    },
+    "pin": {
+      "outline": "M9 3h6 M10 3v6l-3 4h10l-3-4V3 M12 13v8",
+      "fill": {
+        "solid": "M10 3v6l-3 4h10l-3-4V3z",
+        "line": "M9 3h6 M12 13v8"
+      },
+      "status": "kept",
+      "change": "same drawing as the suite; Apple weights only"
+    },
+    "rotateLeft": {
+      "outline": "M20 12a8 8 0 1 0-2.3 5.7 M20 20v-5h-5",
+      "fill": null,
+      "status": "redrawn",
+      "change": "mirror of rotate (the suite drawing turned clockwise like rotate; fixed 2026-12-19 so Rotate Left turns counterclockwise)"
+    },
+    "textBox": {
+      "outline": "M6 5h12a2 2 0 0 1 2 2v10a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2v-10a2 2 0 0 1 2 -2z M8 9h8 M12 9v7",
+      "fill": {
+        "solid": "M6 5h12a2 2 0 0 1 2 2v10a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2v-10a2 2 0 0 1 2 -2z",
+        "cut": "M8 9h8 M12 9v7"
+      },
+      "status": "redrawn",
+      "change": "corners r 2 (suite: sharp)"
+    },
+    "alignJustify": {
+      "outline": "M4 6h16 M4 10h16 M4 14h16 M4 18h16",
+      "fill": null,
+      "status": "kept",
+      "change": "same drawing as the suite; Apple weights only; gap 1.7 u at semibold menu"
+    },
+    "chart": {
+      "outline": "M4 20h16 M7 16v-5 M11 16V6 M15 16v-7 M19 16v-3",
+      "fill": null,
+      "status": "kept",
+      "change": "same drawing as the suite; Apple weights only"
+    },
+    "code": {
+      "outline": "M8 7l-5 5 5 5 M16 7l5 5-5 5 M13.5 5l-3 14",
+      "fill": null,
+      "status": "kept",
+      "change": "same drawing as the suite; Apple weights only"
+    },
+    "frame": {
+      "outline": "M6 4h12a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2v-12a2 2 0 0 1 2 -2z",
+      "fill": {
+        "solid": "M6 4h12a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2v-12a2 2 0 0 1 2 -2z"
+      },
+      "status": "redrawn",
+      "change": "radius by rule (2)"
+    },
+    "indentLess": {
+      "outline": "M4 5h16 M11 10h9 M11 14h9 M4 19h16 M7 9.5l-3 2.5 3 2.5",
+      "fill": null,
+      "status": "kept",
+      "change": "same drawing as the suite; Apple weights only"
+    },
+    "indentMore": {
+      "outline": "M4 5h16 M11 10h9 M11 14h9 M4 19h16 M4 9.5l3 2.5-3 2.5",
+      "fill": null,
+      "status": "kept",
+      "change": "same drawing as the suite; Apple weights only"
+    },
+    "link": {
+      "outline": "M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1 M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1",
+      "fill": null,
+      "status": "kept",
+      "change": "same drawing as the suite; Apple weights only"
+    },
+    "moveUp": {
+      "outline": "M12 20V5 M6 11l6-6 6 6",
+      "fill": null,
+      "status": "kept",
+      "change": "same drawing as the suite; Apple weights only"
+    },
+    "play": {
+      "outline": "M7.2 5.5v13a1 1 0 0 0 1.5.9l10-6.5a1 1 0 0 0 0-1.7l-10-6.5A1 1 0 0 0 7.2 5.5z",
+      "fill": {
+        "solid": "M7.2 5.5v13a1 1 0 0 0 1.5.9l10-6.5a1 1 0 0 0 0-1.7l-10-6.5A1 1 0 0 0 7.2 5.5z"
+      },
+      "status": "redrawn",
+      "change": "moved 0.8 left: centred between its centroid and its box (suite: box centre 14)"
+    },
+    "prev": {
+      "outline": "M15.25 5.5l-6.5 6.5 6.5 6.5",
+      "fill": null,
+      "status": "redrawn",
+      "change": "13 × 6.5 chevron centred on its middle"
+    },
+    "qr": {
+      "outline": "M5.5 4h3a1.5 1.5 0 0 1 1.5 1.5v3a1.5 1.5 0 0 1 -1.5 1.5h-3a1.5 1.5 0 0 1 -1.5 -1.5v-3a1.5 1.5 0 0 1 1.5 -1.5z M15.5 4h3a1.5 1.5 0 0 1 1.5 1.5v3a1.5 1.5 0 0 1 -1.5 1.5h-3a1.5 1.5 0 0 1 -1.5 -1.5v-3a1.5 1.5 0 0 1 1.5 -1.5z M5.5 14h3a1.5 1.5 0 0 1 1.5 1.5v3a1.5 1.5 0 0 1 -1.5 1.5h-3a1.5 1.5 0 0 1 -1.5 -1.5v-3a1.5 1.5 0 0 1 1.5 -1.5z M14.6 14h0.8a0.6 0.6 0 0 1 0.6 0.6v0.8a0.6 0.6 0 0 1 -0.6 0.6h-0.8a0.6 0.6 0 0 1 -0.6 -0.6v-0.8a0.6 0.6 0 0 1 0.6 -0.6z M18.6 18h0.8a0.6 0.6 0 0 1 0.6 0.6v0.8a0.6 0.6 0 0 1 -0.6 0.6h-0.8a0.6 0.6 0 0 1 -0.6 -0.6v-0.8a0.6 0.6 0 0 1 0.6 -0.6z",
+      "fill": null,
+      "status": "redrawn",
+      "change": "finder squares r 1.5, modules r 0.6 (suite sharp)"
+    },
+    "slideAdd": {
+      "outline": "M5.5 4h13a2.5 2.5 0 0 1 2.5 2.5v8a2.5 2.5 0 0 1 -2.5 2.5h-13a2.5 2.5 0 0 1 -2.5 -2.5v-8a2.5 2.5 0 0 1 2.5 -2.5z M12 7.5v6 M9 10.5h6 M9 21h6",
+      "fill": {
+        "solid": "M5.5 4h13a2.5 2.5 0 0 1 2.5 2.5v8a2.5 2.5 0 0 1 -2.5 2.5h-13a2.5 2.5 0 0 1 -2.5 -2.5v-8a2.5 2.5 0 0 1 2.5 -2.5z",
+        "cut": "M12 7.5v6 M9 10.5h6",
+        "line": "M9 21h6"
+      },
+      "status": "redrawn",
+      "change": "corners r 2.5"
+    },
+    "toBottom": {
+      "outline": "M5 20h14 M12 4v12 M7 11l5 5 5-5",
+      "fill": null,
+      "status": "kept",
+      "change": "same drawing as the suite; Apple weights only"
+    },
+    "underline": {
+      "outline": "M7 4v6a5 5 0 0 0 10 0V4 M5 20h14",
+      "fill": null,
+      "status": "kept",
+      "change": "same drawing as the suite; Apple weights only"
+    },
+    "adjust": {
+      "outline": "M4 7h9 M17 7h3 M15 4.5v5 M4 17h3 M11 17h9 M9 14.5v5",
+      "fill": null,
+      "status": "kept",
+      "change": "same drawing as the suite; Apple weights only"
+    },
+    "attach": {
+      "outline": "M16 8l-6.5 6.5a2 2 0 0 0 2.8 2.8L19 10.6a4 4 0 0 0-5.7-5.7L6.6 11.6a6 6 0 0 0 8.5 8.5L20 15",
+      "fill": null,
+      "status": "kept",
+      "change": "same drawing as the suite; Apple weights only"
+    },
+    "shapes": {
+      "outline": "M9 3.5a5.5 5.5 0 1 0 0 11a5.5 5.5 0 1 0 0 -11z M13.5 12h6a1.5 1.5 0 0 1 1.5 1.5v6a1.5 1.5 0 0 1 -1.5 1.5h-6a1.5 1.5 0 0 1 -1.5 -1.5v-6a1.5 1.5 0 0 1 1.5 -1.5z",
+      "fill": {
+        "solid": "M13.5 12h6a1.5 1.5 0 0 1 1.5 1.5v6a1.5 1.5 0 0 1 -1.5 1.5h-6a1.5 1.5 0 0 1 -1.5 -1.5v-6a1.5 1.5 0 0 1 1.5 -1.5z",
+        "line": "M13.61 12A5.5 5.5 0 1 0 12 13.61"
+      },
+      "status": "redrawn",
+      "change": "square r 2 (suite 1); fill: the square, the circle stays outlined behind it"
+    },
+    "slides": {
+      "outline": "M6 5h12a2 2 0 0 1 2 2v7a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2v-7a2 2 0 0 1 2 -2z M9 20h6 M12 16v4",
+      "fill": {
+        "solid": "M6 5h12a2 2 0 0 1 2 2v7a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2v-7a2 2 0 0 1 2 -2z",
+        "line": "M9 20h6 M12 16v4"
+      },
+      "status": "redrawn",
+      "change": "screen corners r 2 (suite sharp)"
+    },
+    "sortAsc": {
+      "outline": "M7 4v16 M3 16l4 4 4-4 M14 6h3 M14 11h5 M14 16h7",
+      "fill": null,
+      "status": "kept",
+      "change": "same drawing as the suite; Apple weights only"
+    },
+    "up": {
+      "outline": "M5.5 15.25l6.5-6.5 6.5 6.5",
+      "fill": null,
+      "status": "redrawn",
+      "change": "13 × 6.5 chevron centred on its middle"
+    },
+    "bringFront": {
+      "outline": "M10 9h8a2 2 0 0 1 2 2v7a2 2 0 0 1 -2 2h-8a2 2 0 0 1 -2 -2v-7a2 2 0 0 1 2 -2z M5.5 16A1.5 1.5 0 0 1 4 14.5v-9A1.5 1.5 0 0 1 5.5 4h9A1.5 1.5 0 0 1 16 5.5",
+      "fill": {
+        "solid": "M10 9h8a2 2 0 0 1 2 2v7a2 2 0 0 1 -2 2h-8a2 2 0 0 1 -2 -2v-7a2 2 0 0 1 2 -2z",
+        "line": "M5.5 16A1.5 1.5 0 0 1 4 14.5v-9A1.5 1.5 0 0 1 5.5 4h9A1.5 1.5 0 0 1 16 5.5"
+      },
+      "status": "redrawn",
+      "change": "corners rounded (suite r 1); fill: the front object"
+    },
+    "function": {
+      "outline": "M14 4h-1.5A2.5 2.5 0 0 0 10 6.5V18a2.5 2.5 0 0 1-2.5 2.5H6 M7 11h7 M15 13l5 6 M20 13l-5 6",
+      "fill": null,
+      "status": "kept",
+      "change": "same drawing as the suite; Apple weights only"
+    },
+    "line": {
+      "outline": "M5 19 19 5",
+      "fill": null,
+      "status": "kept",
+      "change": "same drawing as the suite; Apple weights only"
+    },
+    "list": {
+      "outline": "M4 7h16 M4 12h16 M4 17h16",
+      "fill": null,
+      "status": "kept",
+      "change": "same drawing as the suite; Apple weights only"
+    },
+    "magic": {
+      "outline": "M4 20L15 9 M13.5 7.5l3 3 M18 3v3 M16.5 4.5h3 M20 9v2 M19 10h2 M10 3v2 M9 4h2",
+      "fill": null,
+      "status": "kept",
+      "change": "same drawing as the suite; Apple weights only"
+    },
+    "moveDown": {
+      "outline": "M12 4v15 M6 13l6 6 6-6",
+      "fill": null,
+      "status": "kept",
+      "change": "same drawing as the suite; Apple weights only"
+    },
+    "ocr": {
+      "outline": "M4 8V6a2 2 0 0 1 2-2h2 M16 4h2a2 2 0 0 1 2 2v2 M20 16v2a2 2 0 0 1-2 2h-2 M8 20H6a2 2 0 0 1-2-2v-2 M8 15l2.5-7h1L14 15 M9 12.7h4 M16 9v6",
+      "fill": null,
+      "status": "kept",
+      "change": "same drawing as the suite; Apple weights only"
+    },
+    "pages": {
+      "outline": "M9 3h7l4 4v10a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z M16 3v2.5A1.5 1.5 0 0 0 17.5 7H20 M4 7v12a2 2 0 0 0 2 2h9",
+      "fill": {
+        "solid": "M9 3h7l4 4v10a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z",
+        "cut": "M16 3v2.5A1.5 1.5 0 0 0 17.5 7H20",
+        "line": "M4 7v12a2 2 0 0 0 2 2h9"
+      },
+      "status": "redrawn",
+      "change": "rounded fold; fill: the front page"
+    },
+    "palette": {
+      "outline": "M12 3a9 9 0 0 0 0 18c1.3 0 2-.8 2-1.8 0-1.3-1-1.6-1-2.7 0-1 .8-1.5 1.8-1.5H17a4 4 0 0 0 4-4c0-4.4-4-8-9-8z",
+      "fill": {
+        "solid": "M12 3a9 9 0 0 0 0 18c1.3 0 2-.8 2-1.8 0-1.3-1-1.6-1-2.7 0-1 .8-1.5 1.8-1.5H17a4 4 0 0 0 4-4c0-4.4-4-8-9-8z",
+        "cutDots": "7.5,11.5 10,7.5 14.5,7.5 17,11"
+      },
+      "dots": "7.5,11.5 10,7.5 14.5,7.5 17,11",
+      "status": "redrawn",
+      "change": "paint wells are dots 1.36 strokes"
+    },
+    "sendBack": {
+      "outline": "M6 4h8a2 2 0 0 1 2 2v8a2 2 0 0 1 -2 2h-8a2 2 0 0 1 -2 -2v-8a2 2 0 0 1 2 -2z M18.5 8A1.5 1.5 0 0 1 20 9.5v9a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 8 18.5",
+      "fill": {
+        "solid": "M10 8h8a2 2 0 0 1 2 2v8a2 2 0 0 1 -2 2h-8a2 2 0 0 1 -2 -2v-8a2 2 0 0 1 2 -2z",
+        "hole": "M5 2h10a3 3 0 0 1 3 3v10a3 3 0 0 1 -3 3h-10a3 3 0 0 1 -3 -3v-10a3 3 0 0 1 3 -3z",
+        "line": "M6 4h8a2 2 0 0 1 2 2v8a2 2 0 0 1 -2 2h-8a2 2 0 0 1 -2 -2v-8a2 2 0 0 1 2 -2z"
+      },
+      "status": "redrawn",
+      "change": "corners rounded; fill: the object sent back, cleared around the front one"
+    },
+    "toTop": {
+      "outline": "M5 4h14 M12 20V8 M7 13l5-5 5 5",
+      "fill": null,
+      "status": "kept",
+      "change": "same drawing as the suite; Apple weights only"
+    },
+    "archive": {
+      "outline": "M4.3 4h15.4a1.3 1.3 0 0 1 1.3 1.3v1.4a1.3 1.3 0 0 1 -1.3 1.3h-15.4a1.3 1.3 0 0 1 -1.3 -1.3v-1.4a1.3 1.3 0 0 1 1.3 -1.3z M5 8v9.5A2.5 2.5 0 0 0 7.5 20h9a2.5 2.5 0 0 0 2.5-2.5V8 M10 12h4",
+      "fill": {
+        "solid": "M4.3 4h15.4a1.3 1.3 0 0 1 1.3 1.3v1.4a1.3 1.3 0 0 1 -1.3 1.3h-15.4a1.3 1.3 0 0 1 -1.3 -1.3v-1.4a1.3 1.3 0 0 1 1.3 -1.3z M5 8h14v9.5a2.5 2.5 0 0 1-2.5 2.5h-9A2.5 2.5 0 0 1 5 17.5z",
+        "cut": "M3 8h18 M10 12h4"
+      },
+      "status": "redrawn",
+      "change": "lid fully rounded r 1.3, body r 2.5; fill separates lid and box"
+    },
+    "back": {
+      "outline": "M19.5 12h-15 M10.5 6l-6 6 6 6",
+      "fill": null,
+      "status": "redrawn",
+      "change": "shaft 15 units like plus"
+    },
+    "bookmark": {
+      "outline": "M8.5 3h7A2.5 2.5 0 0 1 18 5.5V21l-6-4-6 4V5.5A2.5 2.5 0 0 1 8.5 3z",
+      "fill": {
+        "solid": "M8.5 3h7A2.5 2.5 0 0 1 18 5.5V21l-6-4-6 4V5.5A2.5 2.5 0 0 1 8.5 3z"
+      },
+      "status": "redrawn",
+      "change": "top corners r 2.5 (suite 2)"
+    },
+    "camera": {
+      "outline": "M5 7h2.5l1.5-2h6l1.5 2H19a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2z M12 10a3 3 0 1 0 0 6a3 3 0 1 0 0-6z",
+      "fill": {
+        "solid": "M5 7h2.5l1.5-2h6l1.5 2H19a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2z",
+        "cut": "M12 10a3 3 0 1 0 0 6a3 3 0 1 0 0 -6z"
+      },
+      "status": "kept",
+      "change": "same drawing as the suite; Apple weights only; fill knocks out the lens ring"
+    },
+    "eye": {
+      "outline": "M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z",
+      "fill": {
+        "solid": "M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z",
+        "cut": "M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"
+      },
+      "status": "kept",
+      "change": "same drawing as the suite; Apple weights only"
+    },
+    "fullscreen": {
+      "outline": "M4 9V4h5 M15 4h5v5 M20 15v5h-5 M9 20H4v-5",
+      "fill": null,
+      "status": "kept",
+      "change": "same drawing as the suite; Apple weights only"
+    },
+    "last": {
+      "outline": "M17.5 5.5v13 M6.5 5.5l6.5 6.5-6.5 6.5",
+      "fill": null,
+      "status": "redrawn",
+      "change": "chevron 13 × 6.5, bar 13; group centred"
+    },
+    "moveRight": {
+      "outline": "M4 12h15 M13 6l6 6-6 6",
+      "fill": null,
+      "status": "kept",
+      "change": "same drawing as the suite; Apple weights only"
+    },
+    "pageRemove": {
+      "outline": "M7.5 3H14l5 5v10.5a2.5 2.5 0 0 1-2.5 2.5h-9A2.5 2.5 0 0 1 5 18.5v-13A2.5 2.5 0 0 1 7.5 3z M14 3v3.5A1.5 1.5 0 0 0 15.5 8H19 M9 14h6",
+      "fill": {
+        "solid": "M7.5 3H14l5 5v10.5a2.5 2.5 0 0 1-2.5 2.5h-9A2.5 2.5 0 0 1 5 18.5v-13A2.5 2.5 0 0 1 7.5 3z",
+        "cut": "M14 3v3.5A1.5 1.5 0 0 0 15.5 8H19 M9 14h6"
+      },
+      "status": "redrawn",
+      "change": "the Apple file shape (corners r 2.5, rounded fold)"
+    },
+    "scanArea": {
+      "outline": "M4 8V6a2 2 0 0 1 2-2h2 M16 4h2a2 2 0 0 1 2 2v2 M20 16v2a2 2 0 0 1-2 2h-2 M8 20H6a2 2 0 0 1-2-2v-2",
+      "fill": null,
+      "status": "kept",
+      "change": "same drawing as the suite; Apple weights only"
+    },
+    "sidebar": {
+      "outline": "M6 4h12a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3z M9 4v16",
+      "fill": {
+        "solid": "M9 4H6a3 3 0 0 0-3 3v10a3 3 0 0 0 3 3h3z",
+        "line": "M6 4h12a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3z"
+      },
+      "status": "kept",
+      "change": "same drawing as the suite; Apple weights only; fill fills the panel only"
+    },
+    "speaker": {
+      "outline": "M4 9.5h3.5L12 5.5v13l-4.5-4H4z M15.5 9a4 4 0 0 1 0 6 M18 6.5a7.5 7.5 0 0 1 0 11",
+      "fill": {
+        "solid": "M4 9.5h3.5L12 5.5v13l-4.5-4H4z",
+        "line": "M15.5 9a4 4 0 0 1 0 6 M18 6.5a7.5 7.5 0 0 1 0 11"
+      },
+      "status": "kept",
+      "change": "same drawing as the suite; Apple weights only"
+    },
+    "tag": {
+      "outline": "M3.5 5.5v5.2a2 2 0 0 0 .6 1.4l8 8a2 2 0 0 0 2.8 0l5.2-5.2a2 2 0 0 0 0-2.8l-8-8a2 2 0 0 0-1.4-.6H5.5a2 2 0 0 0-2 2z",
+      "fill": {
+        "solid": "M3.5 5.5v5.2a2 2 0 0 0 .6 1.4l8 8a2 2 0 0 0 2.8 0l5.2-5.2a2 2 0 0 0 0-2.8l-8-8a2 2 0 0 0-1.4-.6H5.5a2 2 0 0 0-2 2z",
+        "cutDots": "8,7.5"
+      },
+      "dots": "8,7.5",
+      "status": "redrawn",
+      "change": "hole is a dot 1.36 strokes"
+    },
+    "borderInside": {
+      "outline": "M12 4v16 M4 12h16",
+      "fill": null,
+      "dots": "4,4 20,4 4,20 20,20",
+      "status": "redrawn",
+      "change": "the dotted cells are dots 1.36 strokes wide (suite: zero-length strokes)"
+    },
+    "crop": {
+      "outline": "M6 2v16h16 M2 6h16v16",
+      "fill": null,
+      "status": "kept",
+      "change": "same drawing as the suite; Apple weights only; sharp corners kept: crop marks"
+    },
+    "cut": {
+      "outline": "M6 3a3 3 0 1 0 0 6a3 3 0 1 0 0-6z M6 15a3 3 0 1 0 0 6a3 3 0 1 0 0-6z M8.6 7.5 20 18 M8.6 16.5 20 6",
+      "fill": {
+        "solid": "M6 3a3 3 0 1 0 0 6a3 3 0 1 0 0 -6z M6 15a3 3 0 1 0 0 6a3 3 0 1 0 0 -6z",
+        "line": "M8.6 7.5 20 18 M8.6 16.5 20 6"
+      },
+      "status": "kept",
+      "change": "same drawing as the suite; Apple weights only; fill: the rings"
+    },
+    "highlighter": {
+      "outline": "M9 15l-4 4h6l1-1 M8.5 14.5 16 4l4 4-10.5 7.5z M4 21h16",
+      "fill": {
+        "solid": "M8.5 14.5 16 4l4 4-10.5 7.5z",
+        "line": "M9 15l-4 4h6l1-1 M4 21h16"
+      },
+      "status": "kept",
+      "change": "same drawing as the suite; Apple weights only"
+    },
+    "moveLeft": {
+      "outline": "M20 12H5 M11 6l-6 6 6 6",
+      "fill": null,
+      "status": "kept",
+      "change": "same drawing as the suite; Apple weights only"
+    },
+    "movie": {
+      "outline": "M5.5 4h13a2.5 2.5 0 0 1 2.5 2.5v11a2.5 2.5 0 0 1 -2.5 2.5h-13a2.5 2.5 0 0 1 -2.5 -2.5v-11a2.5 2.5 0 0 1 2.5 -2.5z M7 4v16 M17 4v16 M3 9h4 M3 15h4 M17 9h4 M17 15h4",
+      "fill": {
+        "solid": "M5.5 4h13a2.5 2.5 0 0 1 2.5 2.5v11a2.5 2.5 0 0 1 -2.5 2.5h-13a2.5 2.5 0 0 1 -2.5 -2.5v-11a2.5 2.5 0 0 1 2.5 -2.5z",
+        "cut": "M7 4v16 M17 4v16 M3 9h4 M3 15h4 M17 9h4 M17 15h4"
+      },
+      "status": "redrawn",
+      "change": "corners r 2.5 (suite 2)"
+    },
+    "opacity": {
+      "outline": "M12 3.5c3 3.6 6 7 6 10.5a6 6 0 0 1-12 0c0-3.5 3-6.9 6-10.5z M6 14h12",
+      "fill": {
+        "solid": "M6 14a6 6 0 0 0 12 0z",
+        "line": "M12 3.5c3 3.6 6 7 6 10.5a6 6 0 0 1-12 0c0-3.5 3-6.9 6-10.5z"
+      },
+      "status": "kept",
+      "change": "same drawing as the suite; Apple weights only; fill: the lower half"
+    },
+    "pageSearch": {
+      "outline": "M7.5 3H14l5 5v4 M14 3v3.5A1.5 1.5 0 0 0 15.5 8H19 M11 21H7.5A2.5 2.5 0 0 1 5 18.5v-13A2.5 2.5 0 0 1 7.5 3 M16.5 13a3 3 0 1 0 0 6a3 3 0 1 0 0 -6z M21 21l-2.3-2.3",
+      "fill": {
+        "solid": "M16.5 13a3 3 0 1 0 0 6a3 3 0 1 0 0 -6z",
+        "line": "M7.5 3H14l5 5v4 M14 3v3.5A1.5 1.5 0 0 0 15.5 8H19 M11 21H7.5A2.5 2.5 0 0 1 5 18.5v-13A2.5 2.5 0 0 1 7.5 3 M21 21l-2.3-2.3"
+      },
+      "status": "redrawn",
+      "change": "Apple file shape; fill: the lens"
+    },
+    "paragraph": {
+      "outline": "M17 4v16 M13 4v16 M19 4h-8.5a4.5 4.5 0 0 0 0 9H13",
+      "fill": null,
+      "status": "kept",
+      "change": "same drawing as the suite; Apple weights only"
+    },
+    "paste": {
+      "outline": "M8 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-1 M9 3h6a1 1 0 0 1 1 1v1a1 1 0 0 1 -1 1h-6a1 1 0 0 1 -1 -1v-1a1 1 0 0 1 1 -1z M9 12h6 M9 16h6",
+      "fill": {
+        "solid": "M7 5h10a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z",
+        "hole": "M8.6 1.6h6.8a2 2 0 0 1 2 2v1.8a2 2 0 0 1 -2 2h-6.8a2 2 0 0 1 -2 -2v-1.8a2 2 0 0 1 2 -2z",
+        "cut": "M9 12h6 M9 16h6",
+        "line": "M9 3h6a1 1 0 0 1 1 1v1a1 1 0 0 1 -1 1h-6a1 1 0 0 1 -1 -1v-1a1 1 0 0 1 1 -1z"
+      },
+      "status": "redrawn",
+      "change": "clipboard corners r 2, clip r 1 (suite sharp)"
+    },
+    "person": {
+      "outline": "M12 4a4 4 0 1 0 0 8a4 4 0 1 0 0-8z M4.5 20.5a7.5 7.5 0 0 1 15 0",
+      "fill": {
+        "solid": "M12 4a4 4 0 1 0 0 8a4 4 0 1 0 0-8z M4.5 20.5a7.5 7.5 0 0 1 15 0z"
+      },
+      "status": "kept",
+      "change": "same drawing as the suite; Apple weights only"
+    },
+    "pointer": {
+      "outline": "M6 3l12 9-5.5 1.2L16 19.5 13.7 21l-3.4-6.3L6 18.5z",
+      "fill": {
+        "solid": "M6 3l12 9-5.5 1.2L16 19.5 13.7 21l-3.4-6.3L6 18.5z"
+      },
+      "status": "kept",
+      "change": "same drawing as the suite; Apple weights only"
+    },
+    "slideRemove": {
+      "outline": "M5.5 4h13a2.5 2.5 0 0 1 2.5 2.5v8a2.5 2.5 0 0 1 -2.5 2.5h-13a2.5 2.5 0 0 1 -2.5 -2.5v-8a2.5 2.5 0 0 1 2.5 -2.5z M9 10.5h6 M9 21h6",
+      "fill": {
+        "solid": "M5.5 4h13a2.5 2.5 0 0 1 2.5 2.5v8a2.5 2.5 0 0 1 -2.5 2.5h-13a2.5 2.5 0 0 1 -2.5 -2.5v-8a2.5 2.5 0 0 1 2.5 -2.5z",
+        "cut": "M9 10.5h6",
+        "line": "M9 21h6"
+      },
+      "status": "redrawn",
+      "change": "corners r 2.5"
+    },
+    "stop": {
+      "outline": "M12 3.3a8.7 8.7 0 1 0 0 17.4a8.7 8.7 0 1 0 0 -17.4z M10.5 9.5h3a1 1 0 0 1 1 1v3a1 1 0 0 1 -1 1h-3a1 1 0 0 1 -1 -1v-3a1 1 0 0 1 1 -1z",
+      "fill": {
+        "solid": "M12 3.3a8.7 8.7 0 1 0 0 17.4a8.7 8.7 0 1 0 0 -17.4z",
+        "cut": "M10.5 9.5h3a1 1 0 0 1 1 1v3a1 1 0 0 1 -1 1h-3a1 1 0 0 1 -1 -1v-3a1 1 0 0 1 1 -1z",
+        "hole": "M10.5 9.5h3a1 1 0 0 1 1 1v3a1 1 0 0 1 -1 1h-3a1 1 0 0 1 -1 -1v-3a1 1 0 0 1 1 -1z"
+      },
+      "status": "redrawn",
+      "change": "circle r 8.7, square r 1"
+    },
+    "strike": {
+      "outline": "M5 12h14 M16 7.5A4 3 0 0 0 12 5c-2.2 0-4 1.2-4 3s2 2.6 4 3 M8.2 16.5A4 3 0 0 0 12 19c2.2 0 4-1.2 4-3",
+      "fill": null,
+      "status": "kept",
+      "change": "same drawing as the suite; Apple weights only"
+    },
+    "sum": {
+      "outline": "M18 5H6l6 7-6 7h12",
+      "fill": null,
+      "status": "kept",
+      "change": "same drawing as the suite; Apple weights only"
+    },
+    "textCursor": {
+      "outline": "M9 4h6 M9 20h6 M12 4v16",
+      "fill": null,
+      "status": "kept",
+      "change": "same drawing as the suite; Apple weights only"
+    },
+    "wordSpacing": {
+      "outline": "M4 8v8 M20 8v8 M4 12h16 M7 9.5L4 12l3 2.5 M17 9.5l3 2.5-3 2.5",
+      "fill": null,
+      "status": "kept",
+      "change": "same drawing as the suite; Apple weights only"
+    },
+    "alignObjCenter": {
+      "outline": "M12 3v18 M7.67 6h8.66a1.67 1.67 0 0 1 1.67 1.67v1.66a1.67 1.67 0 0 1 -1.67 1.67h-8.66a1.67 1.67 0 0 1 -1.67 -1.67v-1.66a1.67 1.67 0 0 1 1.67 -1.67z M5.67 14h12.66a1.67 1.67 0 0 1 1.67 1.67v1.66a1.67 1.67 0 0 1 -1.67 1.67h-12.66a1.67 1.67 0 0 1 -1.67 -1.67v-1.66a1.67 1.67 0 0 1 1.67 -1.67z",
+      "fill": {
+        "solid": "M7.67 6h8.66a1.67 1.67 0 0 1 1.67 1.67v1.66a1.67 1.67 0 0 1 -1.67 1.67h-8.66a1.67 1.67 0 0 1 -1.67 -1.67v-1.66a1.67 1.67 0 0 1 1.67 -1.67z M5.67 14h12.66a1.67 1.67 0 0 1 1.67 1.67v1.66a1.67 1.67 0 0 1 -1.67 1.67h-12.66a1.67 1.67 0 0 1 -1.67 -1.67v-1.66a1.67 1.67 0 0 1 1.67 -1.67z",
+        "cut": "M12 6v5 M12 14v5",
+        "line": "M12 3v3 M12 11v3 M12 19v2"
+      },
+      "status": "redrawn",
+      "change": "radius by rule; in the fill the axis is knocked through the boxes"
+    },
+    "compress": {
+      "outline": "M12 3v6 M9 6l3 3 3-3 M12 21v-6 M9 18l3-3 3 3 M4 12h16",
+      "fill": null,
+      "status": "kept",
+      "change": "same drawing as the suite; Apple weights only"
+    },
+    "deleteBack": {
+      "outline": "M9 5h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-6-7z M12 9.5l5 5 M17 9.5l-5 5",
+      "fill": {
+        "solid": "M9 5h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-6-7z",
+        "cut": "M12 9.5l5 5 M17 9.5l-5 5"
+      },
+      "status": "kept",
+      "change": "same drawing as the suite; Apple weights only"
+    },
+    "distributeH": {
+      "outline": "M4 4v16 M20 4v16 M10.5 7h3a1.5 1.5 0 0 1 1.5 1.5v7a1.5 1.5 0 0 1 -1.5 1.5h-3a1.5 1.5 0 0 1 -1.5 -1.5v-7a1.5 1.5 0 0 1 1.5 -1.5z",
+      "fill": {
+        "solid": "M10.5 7h3a1.5 1.5 0 0 1 1.5 1.5v7a1.5 1.5 0 0 1 -1.5 1.5h-3a1.5 1.5 0 0 1 -1.5 -1.5v-7a1.5 1.5 0 0 1 1.5 -1.5z",
+        "line": "M4 4v16 M20 4v16"
+      },
+      "status": "redrawn",
+      "change": "box radius by rule"
+    },
+    "eraser": {
+      "outline": "M8 20h12 M4.6 15.4 13.4 6.6a2 2 0 0 1 2.8 0l3.2 3.2a2 2 0 0 1 0 2.8L12 20H8.6L4.6 16a.4.4 0 0 1 0-.6z M9 11l5.5 5.5",
+      "fill": {
+        "solid": "M4.6 15.4 13.4 6.6a2 2 0 0 1 2.8 0l3.2 3.2a2 2 0 0 1 0 2.8L12 20H8.6L4.6 16a.4.4 0 0 1 0-.6z",
+        "cut": "M9 11l5.5 5.5",
+        "line": "M8 20h12"
+      },
+      "status": "kept",
+      "change": "same drawing as the suite; Apple weights only"
+    },
+    "fillColor": {
+      "outline": "M5 11l7-7 7 7-7 7z M5 11h14 M20 15c0 1.2-.8 2-1.5 2s-1.5-.8-1.5-2c0-.8 1.5-2.5 1.5-2.5S20 14.2 20 15z M4 21h16",
+      "fill": {
+        "solid": "M5 11h14l-7 7z M20 15c0 1.2-.8 2-1.5 2s-1.5-.8-1.5-2c0-.8 1.5-2.5 1.5-2.5S20 14.2 20 15z",
+        "line": "M5 11l7-7 7 7-7 7z M4 21h16"
+      },
+      "status": "kept",
+      "change": "same drawing as the suite; Apple weights only; fill: the paint in the bucket and the drop"
+    },
+    "globe": {
+      "outline": "M12 3.3a8.7 8.7 0 1 0 0 17.4a8.7 8.7 0 1 0 0 -17.4z M3.3 12h17.4 M12 3.3c2.4 2.7 3.6 5.6 3.6 8.7s-1.2 6-3.6 8.7c-2.4-2.7-3.6-5.6-3.6-8.7S9.6 6 12 3.3z",
+      "fill": {
+        "solid": "M12 3.3a8.7 8.7 0 1 0 0 17.4a8.7 8.7 0 1 0 0 -17.4z",
+        "cut": "M3.3 12h17.4 M12 3.3c2.4 2.7 3.6 5.6 3.6 8.7s-1.2 6-3.6 8.7c-2.4-2.7-3.6-5.6-3.6-8.7S9.6 6 12 3.3z"
+      },
+      "status": "redrawn",
+      "change": "circle r 8.7 (suite 9)"
+    },
+    "key": {
+      "outline": "M8 6.5a4.5 4.5 0 1 0 0 9a4.5 4.5 0 1 0 0-9z M11.5 13.5L20 20 M16.5 17.3l1.8-2 M18.6 19l1.4-1.6",
+      "fill": {
+        "solid": "M8 6.5a4.5 4.5 0 1 0 0 9a4.5 4.5 0 1 0 0 -9z",
+        "line": "M11.5 13.5L20 20 M16.5 17.3l1.8-2 M18.6 19l1.4-1.6"
+      },
+      "status": "kept",
+      "change": "same drawing as the suite; Apple weights only"
+    },
+    "map": {
+      "outline": "M3 6.5l6-2.5 6 2.5 6-2.5v13.5l-6 2.5-6-2.5-6 2.5z M9 4v13.5 M15 6.5V20",
+      "fill": {
+        "solid": "M3 6.5l6-2.5 6 2.5 6-2.5v13.5l-6 2.5-6-2.5-6 2.5z",
+        "cut": "M9 4v13.5 M15 6.5V20"
+      },
+      "status": "kept",
+      "change": "same drawing as the suite; Apple weights only"
+    },
+    "menu": {
+      "outline": "M4 7h16 M4 12h16 M4 17h16",
+      "fill": null,
+      "status": "kept",
+      "change": "same drawing as the suite; Apple weights only"
+    },
+    "more": {
+      "outline": "",
+      "fill": null,
+      "dots": "12,5,1.8 12,12,1.8 12,19,1.8",
+      "status": "redrawn",
+      "change": "dots grow with the weight (suite: fixed filled circles r 1.8)"
+    },
+    "newFile": {
+      "outline": "M7.5 3H14l5 5v10.5a2.5 2.5 0 0 1-2.5 2.5h-9A2.5 2.5 0 0 1 5 18.5v-13A2.5 2.5 0 0 1 7.5 3z M14 3v3.5A1.5 1.5 0 0 0 15.5 8H19 M12 11v6 M9 14h6",
+      "fill": {
+        "solid": "M7.5 3H14l5 5v10.5a2.5 2.5 0 0 1-2.5 2.5h-9A2.5 2.5 0 0 1 5 18.5v-13A2.5 2.5 0 0 1 7.5 3z",
+        "cut": "M14 3v3.5A1.5 1.5 0 0 0 15.5 8H19 M12 11v6 M9 14h6"
+      },
+      "status": "redrawn",
+      "change": "the Apple file shape (corners r 2.5, rounded fold)"
+    },
+    "outline": {
+      "outline": "M4 6h16 M8 12h12 M8 18h12",
+      "fill": null,
+      "status": "kept",
+      "change": "same drawing as the suite; Apple weights only"
+    },
+    "pageAdd": {
+      "outline": "M7.5 3H14l5 5v10.5a2.5 2.5 0 0 1-2.5 2.5h-9A2.5 2.5 0 0 1 5 18.5v-13A2.5 2.5 0 0 1 7.5 3z M14 3v3.5A1.5 1.5 0 0 0 15.5 8H19 M12 11v6 M9 14h6",
+      "fill": {
+        "solid": "M7.5 3H14l5 5v10.5a2.5 2.5 0 0 1-2.5 2.5h-9A2.5 2.5 0 0 1 5 18.5v-13A2.5 2.5 0 0 1 7.5 3z",
+        "cut": "M14 3v3.5A1.5 1.5 0 0 0 15.5 8H19 M12 11v6 M9 14h6"
+      },
+      "status": "redrawn",
+      "change": "the Apple file shape (corners r 2.5, rounded fold)"
+    },
+    "pageCheck": {
+      "outline": "M7.5 3H14l5 5v10.5a2.5 2.5 0 0 1-2.5 2.5h-9A2.5 2.5 0 0 1 5 18.5v-13A2.5 2.5 0 0 1 7.5 3z M14 3v3.5A1.5 1.5 0 0 0 15.5 8H19 M9 14.5l2 2 4-4",
+      "fill": {
+        "solid": "M7.5 3H14l5 5v10.5a2.5 2.5 0 0 1-2.5 2.5h-9A2.5 2.5 0 0 1 5 18.5v-13A2.5 2.5 0 0 1 7.5 3z",
+        "cut": "M14 3v3.5A1.5 1.5 0 0 0 15.5 8H19 M9 14.5l2 2 4-4"
+      },
+      "status": "redrawn",
+      "change": "the Apple file shape (corners r 2.5, rounded fold)"
+    },
+    "pageLock": {
+      "outline": "M12 21H7.5A2.5 2.5 0 0 1 5 18.5v-13A2.5 2.5 0 0 1 7.5 3H14l5 5v3 M14 3v3.5A1.5 1.5 0 0 0 15.5 8H19 M16.2 16h3.6a1.2 1.2 0 0 1 1.2 1.2v2.6a1.2 1.2 0 0 1 -1.2 1.2h-3.6a1.2 1.2 0 0 1 -1.2 -1.2v-2.6a1.2 1.2 0 0 1 1.2 -1.2z M16.5 16v-1.5a1.5 1.5 0 0 1 3 0V16",
+      "fill": {
+        "solid": "M16.2 16h3.6a1.2 1.2 0 0 1 1.2 1.2v2.6a1.2 1.2 0 0 1 -1.2 1.2h-3.6a1.2 1.2 0 0 1 -1.2 -1.2v-2.6a1.2 1.2 0 0 1 1.2 -1.2z",
+        "line": "M12 21H7.5A2.5 2.5 0 0 1 5 18.5v-13A2.5 2.5 0 0 1 7.5 3H14l5 5v3 M14 3v3.5A1.5 1.5 0 0 0 15.5 8H19 M16.5 16v-1.5a1.5 1.5 0 0 1 3 0V16"
+      },
+      "status": "redrawn",
+      "change": "Apple file shape; lock body r 1.2; fill: the lock"
+    },
+    "phone": {
+      "outline": "M8.5 2.5h7A2.5 2.5 0 0 1 18 5v14a2.5 2.5 0 0 1-2.5 2.5h-7A2.5 2.5 0 0 1 6 19V5a2.5 2.5 0 0 1 2.5-2.5z M11 18.5h2",
+      "fill": {
+        "solid": "M8.5 2.5h7A2.5 2.5 0 0 1 18 5v14a2.5 2.5 0 0 1-2.5 2.5h-7A2.5 2.5 0 0 1 6 19V5a2.5 2.5 0 0 1 2.5-2.5z",
+        "cut": "M11 18.5h2"
+      },
+      "status": "redrawn",
+      "change": "corners r 2.5 (suite 2)"
+    },
+    "printerDots": {
+      "outline": "M7 9V3h10v6 M5 9h14a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2z M7 14h10v7H7z",
+      "fill": {
+        "solid": "M5 9h14a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2z",
+        "hole": "M7 14h10v3H7z",
+        "line": "M7 9V3h10v6 M7 14h10v7H7z",
+        "dots": "9.5,17.5 12,17.5 14.5,17.5"
+      },
+      "dots": "9.5,17.5 12,17.5 14.5,17.5",
+      "status": "redrawn",
+      "change": "as print; dots 1.36 strokes, lowered 0.5 into the sheet"
+    },
+    "scanText": {
+      "outline": "M4 8V6a2 2 0 0 1 2-2h2 M16 4h2a2 2 0 0 1 2 2v2 M20 16v2a2 2 0 0 1-2 2h-2 M8 20H6a2 2 0 0 1-2-2v-2 M8 9h8 M8 12h8 M8 15h5",
+      "fill": null,
+      "status": "kept",
+      "change": "same drawing as the suite; Apple weights only"
+    },
+    "searchText": {
+      "outline": "M10.8 3.6a7.2 7.2 0 1 0 0 14.4a7.2 7.2 0 1 0 0 -14.4z M15.9 15.9l4.6 4.6 M7.8 9.3h6 M7.8 12.3h4",
+      "fill": {
+        "solid": "M10.8 3.6a7.2 7.2 0 1 0 0 14.4a7.2 7.2 0 1 0 0 -14.4z",
+        "cut": "M7.8 9.3h6 M7.8 12.3h4",
+        "line": "M15.9 15.9l4.6 4.6"
+      },
+      "status": "redrawn",
+      "change": "lens as search"
+    },
+    "settings": {
+      "outline": "M4 6h10 M18 6h2 M16 4v4 M4 12h3 M11 12h9 M9 10v4 M4 18h11 M19 18h1 M17 16v4",
+      "fill": null,
+      "status": "kept",
+      "change": "same drawing as the suite; Apple weights only"
+    },
+    "shadow": {
+      "outline": "M6 4h8a2 2 0 0 1 2 2v8a2 2 0 0 1 -2 2h-8a2 2 0 0 1 -2 -2v-8a2 2 0 0 1 2 -2z M8 20h10.5a1.5 1.5 0 0 0 1.5-1.5V8",
+      "fill": {
+        "solid": "M6 4h8a2 2 0 0 1 2 2v8a2 2 0 0 1 -2 2h-8a2 2 0 0 1 -2 -2v-8a2 2 0 0 1 2 -2z",
+        "line": "M8 20h10.5a1.5 1.5 0 0 0 1.5-1.5V8"
+      },
+      "status": "redrawn",
+      "change": "corners rounded (suite r 1)"
+    },
+    "subject": {
+      "outline": "M12 6a3 3 0 1 0 0 6a3 3 0 1 0 0-6z M6.5 19a5.5 5.5 0 0 1 11 0 M4 8V6a2 2 0 0 1 2-2h2 M16 4h2a2 2 0 0 1 2 2v2 M20 16v2a2 2 0 0 1-2 2h-2 M8 20H6a2 2 0 0 1-2-2v-2",
+      "fill": {
+        "solid": "M12 6a3 3 0 1 0 0 6a3 3 0 1 0 0-6z M6.5 19a5.5 5.5 0 0 1 11 0z",
+        "line": "M4 8V6a2 2 0 0 1 2-2h2 M16 4h2a2 2 0 0 1 2 2v2 M20 16v2a2 2 0 0 1-2 2h-2 M8 20H6a2 2 0 0 1-2-2v-2"
+      },
+      "status": "kept",
+      "change": "same drawing as the suite; Apple weights only"
+    },
+    "swap": {
+      "outline": "M4 8h15 M15 4l4 4-4 4 M20 16H5 M9 12l-4 4 4 4",
+      "fill": null,
+      "status": "kept",
+      "change": "same drawing as the suite; Apple weights only"
+    },
+    "alignObjBottom": {
+      "outline": "M3 20h18 M7.67 3h1.66a1.67 1.67 0 0 1 1.67 1.67v9.66a1.67 1.67 0 0 1 -1.67 1.67h-1.66a1.67 1.67 0 0 1 -1.67 -1.67v-9.66a1.67 1.67 0 0 1 1.67 -1.67z M15.5 7h2a1.5 1.5 0 0 1 1.5 1.5v6a1.5 1.5 0 0 1 -1.5 1.5h-2a1.5 1.5 0 0 1 -1.5 -1.5v-6a1.5 1.5 0 0 1 1.5 -1.5z",
+      "fill": {
+        "solid": "M7.67 3h1.66a1.67 1.67 0 0 1 1.67 1.67v9.66a1.67 1.67 0 0 1 -1.67 1.67h-1.66a1.67 1.67 0 0 1 -1.67 -1.67v-9.66a1.67 1.67 0 0 1 1.67 -1.67z M15.5 7h2a1.5 1.5 0 0 1 1.5 1.5v6a1.5 1.5 0 0 1 -1.5 1.5h-2a1.5 1.5 0 0 1 -1.5 -1.5v-6a1.5 1.5 0 0 1 1.5 -1.5z",
+        "line": "M3 20h18"
+      },
+      "status": "redrawn",
+      "change": "boxes with rounded corners (suite: open bottom corners)"
+    },
+    "alignObjLeft": {
+      "outline": "M4 3v18 M9.5 6h6a1.5 1.5 0 0 1 1.5 1.5v2a1.5 1.5 0 0 1 -1.5 1.5h-6a1.5 1.5 0 0 1 -1.5 -1.5v-2a1.5 1.5 0 0 1 1.5 -1.5z M9.67 14h9.66a1.67 1.67 0 0 1 1.67 1.67v1.66a1.67 1.67 0 0 1 -1.67 1.67h-9.66a1.67 1.67 0 0 1 -1.67 -1.67v-1.66a1.67 1.67 0 0 1 1.67 -1.67z",
+      "fill": {
+        "solid": "M9.5 6h6a1.5 1.5 0 0 1 1.5 1.5v2a1.5 1.5 0 0 1 -1.5 1.5h-6a1.5 1.5 0 0 1 -1.5 -1.5v-2a1.5 1.5 0 0 1 1.5 -1.5z M9.67 14h9.66a1.67 1.67 0 0 1 1.67 1.67v1.66a1.67 1.67 0 0 1 -1.67 1.67h-9.66a1.67 1.67 0 0 1 -1.67 -1.67v-1.66a1.67 1.67 0 0 1 1.67 -1.67z",
+        "line": "M4 3v18"
+      },
+      "status": "redrawn",
+      "change": "boxes with rounded corners"
+    },
+    "alignObjMiddle": {
+      "outline": "M3 12h18 M7.67 5h1.66a1.67 1.67 0 0 1 1.67 1.67v10.66a1.67 1.67 0 0 1 -1.67 1.67h-1.66a1.67 1.67 0 0 1 -1.67 -1.67v-10.66a1.67 1.67 0 0 1 1.67 -1.67z M15.5 8h2a1.5 1.5 0 0 1 1.5 1.5v5a1.5 1.5 0 0 1 -1.5 1.5h-2a1.5 1.5 0 0 1 -1.5 -1.5v-5a1.5 1.5 0 0 1 1.5 -1.5z",
+      "fill": {
+        "solid": "M7.67 5h1.66a1.67 1.67 0 0 1 1.67 1.67v10.66a1.67 1.67 0 0 1 -1.67 1.67h-1.66a1.67 1.67 0 0 1 -1.67 -1.67v-10.66a1.67 1.67 0 0 1 1.67 -1.67z M15.5 8h2a1.5 1.5 0 0 1 1.5 1.5v5a1.5 1.5 0 0 1 -1.5 1.5h-2a1.5 1.5 0 0 1 -1.5 -1.5v-5a1.5 1.5 0 0 1 1.5 -1.5z",
+        "cut": "M6 12h5 M14 12h5",
+        "line": "M3 12h3 M11 12h3 M19 12h2"
+      },
+      "status": "redrawn",
+      "change": "radius by rule; in the fill the axis is knocked through the boxes"
+    },
+    "alignObjRight": {
+      "outline": "M20 3v18 M8.5 6h6a1.5 1.5 0 0 1 1.5 1.5v2a1.5 1.5 0 0 1 -1.5 1.5h-6a1.5 1.5 0 0 1 -1.5 -1.5v-2a1.5 1.5 0 0 1 1.5 -1.5z M4.67 14h9.66a1.67 1.67 0 0 1 1.67 1.67v1.66a1.67 1.67 0 0 1 -1.67 1.67h-9.66a1.67 1.67 0 0 1 -1.67 -1.67v-1.66a1.67 1.67 0 0 1 1.67 -1.67z",
+      "fill": {
+        "solid": "M8.5 6h6a1.5 1.5 0 0 1 1.5 1.5v2a1.5 1.5 0 0 1 -1.5 1.5h-6a1.5 1.5 0 0 1 -1.5 -1.5v-2a1.5 1.5 0 0 1 1.5 -1.5z M4.67 14h9.66a1.67 1.67 0 0 1 1.67 1.67v1.66a1.67 1.67 0 0 1 -1.67 1.67h-9.66a1.67 1.67 0 0 1 -1.67 -1.67v-1.66a1.67 1.67 0 0 1 1.67 -1.67z",
+        "line": "M20 3v18"
+      },
+      "status": "redrawn",
+      "change": "boxes with rounded corners"
+    },
+    "alignObjTop": {
+      "outline": "M3 4h18 M7.67 8h1.66a1.67 1.67 0 0 1 1.67 1.67v9.66a1.67 1.67 0 0 1 -1.67 1.67h-1.66a1.67 1.67 0 0 1 -1.67 -1.67v-9.66a1.67 1.67 0 0 1 1.67 -1.67z M15.5 8h2a1.5 1.5 0 0 1 1.5 1.5v6a1.5 1.5 0 0 1 -1.5 1.5h-2a1.5 1.5 0 0 1 -1.5 -1.5v-6a1.5 1.5 0 0 1 1.5 -1.5z",
+      "fill": {
+        "solid": "M7.67 8h1.66a1.67 1.67 0 0 1 1.67 1.67v9.66a1.67 1.67 0 0 1 -1.67 1.67h-1.66a1.67 1.67 0 0 1 -1.67 -1.67v-9.66a1.67 1.67 0 0 1 1.67 -1.67z M15.5 8h2a1.5 1.5 0 0 1 1.5 1.5v6a1.5 1.5 0 0 1 -1.5 1.5h-2a1.5 1.5 0 0 1 -1.5 -1.5v-6a1.5 1.5 0 0 1 1.5 -1.5z",
+        "line": "M3 4h18"
+      },
+      "status": "redrawn",
+      "change": "boxes with rounded corners"
+    },
+    "barcode": {
+      "outline": "M4 5v14 M7.5 5v14 M10.5 5v14 M14 5v14 M17 5v14 M20 5v14",
+      "fill": null,
+      "small": "M4.5 5v14 M8.5 5v14 M11.5 5v14 M15.5 5v14 M19.5 5v14",
+      "status": "redrawn",
+      "change": "gaps at least 3 units (suite 2.5 closes at semibold); 5 bars at ≤ 16 pt"
+    },
+    "calendar": {
+      "outline": "M6 6h12a2 2 0 0 1 2 2v10a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2v-10a2 2 0 0 1 2 -2z M4 10h16 M8 3v5 M16 3v5",
+      "fill": {
+        "solid": "M6 6h12a2 2 0 0 1 2 2v10a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2v-10a2 2 0 0 1 2 -2z",
+        "cut": "M4 10h16 M8 3.5v5.5 M16 3.5v5.5",
+        "line": "M8 3v5 M16 3v5"
+      },
+      "status": "redrawn",
+      "change": "corners r 2 (suite sharp); fill: header and body, rings stay"
+    },
+    "character": {
+      "outline": "M6 19l6-14 6 14 M8.2 14h7.6",
+      "fill": null,
+      "status": "kept",
+      "change": "same drawing as the suite; Apple weights only"
+    },
+    "collapse": {
+      "outline": "M14 10l6-6 M14 10V5.5 M14 10h4.5 M10 14l-6 6 M10 14v4.5 M10 14H5.5",
+      "fill": null,
+      "status": "kept",
+      "change": "same drawing as the suite; Apple weights only"
+    },
+    "continuous": {
+      "outline": "M4 5h16 M4 9h16 M4 13h16 M4 17h10",
+      "fill": null,
+      "status": "kept",
+      "change": "same drawing as the suite; Apple weights only"
+    },
+    "cropRotate": {
+      "outline": "M6 2v14a2 2 0 0 0 2 2h14 M2 6h14a2 2 0 0 1 2 2v14 M15 3.5a6 6 0 0 1 5.5 5.5",
+      "fill": null,
+      "status": "kept",
+      "change": "same drawing as the suite; Apple weights only; crop marks kept"
+    },
+    "deleteColumn": {
+      "outline": "M14 3h6v18h-6z M3 12h8",
+      "fill": {
+        "solid": "M14 3h6v18h-6z",
+        "line": "M3 12h8"
+      },
+      "status": "kept",
+      "change": "same drawing as the suite; Apple weights only; sharp corners kept: table column"
+    },
+    "deleteRow": {
+      "outline": "M3 14h18v6H3z M8 7h8",
+      "fill": {
+        "solid": "M3 14h18v6H3z",
+        "line": "M8 7h8"
+      },
+      "status": "kept",
+      "change": "same drawing as the suite; Apple weights only; sharp corners kept: table row"
+    },
+    "distributeV": {
+      "outline": "M4 4h16 M4 20h16 M8.5 9h7a1.5 1.5 0 0 1 1.5 1.5v3a1.5 1.5 0 0 1 -1.5 1.5h-7a1.5 1.5 0 0 1 -1.5 -1.5v-3a1.5 1.5 0 0 1 1.5 -1.5z",
+      "fill": {
+        "solid": "M8.5 9h7a1.5 1.5 0 0 1 1.5 1.5v3a1.5 1.5 0 0 1 -1.5 1.5h-7a1.5 1.5 0 0 1 -1.5 -1.5v-3a1.5 1.5 0 0 1 1.5 -1.5z",
+        "line": "M4 4h16 M4 20h16"
+      },
+      "status": "redrawn",
+      "change": "box radius by rule"
+    },
+    "ellipse": {
+      "outline": "M12 5c4.4 0 8 3.1 8 7s-3.6 7-8 7-8-3.1-8-7 3.6-7 8-7z",
+      "fill": {
+        "solid": "M12 5c4.4 0 8 3.1 8 7s-3.6 7-8 7-8-3.1-8-7 3.6-7 8-7z"
+      },
+      "status": "kept",
+      "change": "same drawing as the suite; Apple weights only"
+    },
+    "envelope": {
+      "outline": "M5.5 5h13a2.5 2.5 0 0 1 2.5 2.5v9a2.5 2.5 0 0 1 -2.5 2.5h-13a2.5 2.5 0 0 1 -2.5 -2.5v-9a2.5 2.5 0 0 1 2.5 -2.5z M3.5 6.5L12 13l8.5-6.5",
+      "fill": {
+        "solid": "M5.5 5h13a2.5 2.5 0 0 1 2.5 2.5v9a2.5 2.5 0 0 1 -2.5 2.5h-13a2.5 2.5 0 0 1 -2.5 -2.5v-9a2.5 2.5 0 0 1 2.5 -2.5z",
+        "cut": "M3.5 6.5L12 13l8.5-6.5"
+      },
+      "status": "redrawn",
+      "change": "corners r 2.5 (suite 2)"
+    },
+    "eyedropper": {
+      "outline": "M14.5 4.5l5 5 M16.5 2.5a2.1 2.1 0 0 1 3 3l-1.5 1.5-3-3z M15 6l-9.5 9.5L4 20l4.5-1.5L18 9",
+      "fill": {
+        "solid": "M16.5 2.5a2.1 2.1 0 0 1 3 3l-1.5 1.5-3-3z",
+        "line": "M14.5 4.5l5 5 M15 6l-9.5 9.5L4 20l4.5-1.5L18 9"
+      },
+      "status": "kept",
+      "change": "same drawing as the suite; Apple weights only"
+    },
+    "field": {
+      "outline": "M5.5 7h13a2.5 2.5 0 0 1 2.5 2.5v5a2.5 2.5 0 0 1 -2.5 2.5h-13a2.5 2.5 0 0 1 -2.5 -2.5v-5a2.5 2.5 0 0 1 2.5 -2.5z M7 10v4",
+      "fill": {
+        "solid": "M5.5 7h13a2.5 2.5 0 0 1 2.5 2.5v5a2.5 2.5 0 0 1 -2.5 2.5h-13a2.5 2.5 0 0 1 -2.5 -2.5v-5a2.5 2.5 0 0 1 2.5 -2.5z",
+        "cut": "M7 10v4"
+      },
+      "status": "redrawn",
+      "change": "corners r 2.5 (suite 2)"
+    },
+    "help": {
+      "outline": "M12 3.3a8.7 8.7 0 1 0 0 17.4a8.7 8.7 0 1 0 0 -17.4z M9.6 9.3a2.5 2.5 0 1 1 3.4 2.3c-.6.3-1 .8-1 1.5v.4",
+      "fill": {
+        "solid": "M12 3.3a8.7 8.7 0 1 0 0 17.4a8.7 8.7 0 1 0 0 -17.4z",
+        "cut": "M9.6 9.3a2.5 2.5 0 1 1 3.4 2.3c-.6.3-1 .8-1 1.5v.4",
+        "cutDots": "12,16.9"
+      },
+      "dots": "12,16.9",
+      "status": "redrawn",
+      "change": "circle r 8.7; dot 1.36 strokes"
+    },
+    "hexagon": {
+      "outline": "M12 3l7.8 4.5v9L12 21l-7.8-4.5v-9z",
+      "fill": {
+        "solid": "M12 3l7.8 4.5v9L12 21l-7.8-4.5v-9z"
+      },
+      "status": "kept",
+      "change": "same drawing as the suite; Apple weights only"
+    },
+    "history": {
+      "outline": "M4 12a8 8 0 1 0 2.3-5.7 M4 3.5V7h3.5 M12 8v4.5l3 2",
+      "fill": null,
+      "status": "kept",
+      "change": "same drawing as the suite; Apple weights only"
+    },
+    "layers": {
+      "outline": "M12 3l9 5-9 5-9-5z M3 12.5l9 5 9-5 M3 16.5l9 5 9-5",
+      "fill": {
+        "solid": "M12 3l9 5-9 5-9-5z",
+        "line": "M3 12.5l9 5 9-5 M3 16.5l9 5 9-5"
+      },
+      "status": "kept",
+      "change": "same drawing as the suite; Apple weights only; fill: the top layer"
+    },
+    "lineSpacing": {
+      "outline": "M10 6h10 M10 12h10 M10 18h10 M5 4v16 M3 6l2-2 2 2 M3 18l2 2 2-2",
+      "fill": null,
+      "status": "kept",
+      "change": "same drawing as the suite; Apple weights only"
+    },
+    "lineWeight": {
+      "outline": "M4 6h16 M4 11.5h16 M4 17.5h16",
+      "fill": null,
+      "status": "kept",
+      "change": "same drawing as the suite; Apple weights only"
+    },
+    "photoStack": {
+      "outline": "M8 7h11a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2z M3 15V6a2 2 0 0 1 2-2h11 M21 16l-4-4-7 7",
+      "fill": {
+        "solid": "M8 7h11a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2z",
+        "cut": "M21 16l-4-4-7 7",
+        "line": "M3 15V6a2 2 0 0 1 2-2h11"
+      },
+      "status": "kept",
+      "change": "same drawing as the suite; Apple weights only; fill: the front photo"
+    },
+    "quote": {
+      "outline": "M5.5 5h13A2.5 2.5 0 0 1 21 7.5v7a2.5 2.5 0 0 1-2.5 2.5H11l-4 3v-3H5.5A2.5 2.5 0 0 1 3 14.5v-7A2.5 2.5 0 0 1 5.5 5z M8 13v-2a2 2 0 0 1 2-2 M13 13v-2a2 2 0 0 1 2-2",
+      "fill": {
+        "solid": "M5.5 5h13A2.5 2.5 0 0 1 21 7.5v7a2.5 2.5 0 0 1-2.5 2.5H11l-4 3v-3H5.5A2.5 2.5 0 0 1 3 14.5v-7A2.5 2.5 0 0 1 5.5 5z",
+        "cut": "M8 13v-2a2 2 0 0 1 2-2 M13 13v-2a2 2 0 0 1 2-2"
+      },
+      "status": "redrawn",
+      "change": "bubble as comment (r 2.5)"
+    },
+    "refresh": {
+      "outline": "M20 8a8 8 0 1 0 .8 6 M20 3v5h-5",
+      "fill": null,
+      "status": "kept",
+      "change": "same drawing as the suite; Apple weights only"
+    },
+    "resize": {
+      "outline": "M4 4h7 M4 4v7 M4 4l7 7 M20 20h-7 M20 20v-7 M20 20l-7-7",
+      "fill": null,
+      "status": "kept",
+      "change": "same drawing as the suite; Apple weights only"
+    },
+    "shield": {
+      "outline": "M12 3l7 3v5.5c0 4.5-3 8-7 9.5-4-1.5-7-5-7-9.5V6z M8.8 12l2.2 2.2 4.2-4.4",
+      "fill": {
+        "solid": "M12 3l7 3v5.5c0 4.5-3 8-7 9.5-4-1.5-7-5-7-9.5V6z",
+        "cut": "M8.8 12l2.2 2.2 4.2-4.4"
+      },
+      "status": "kept",
+      "change": "same drawing as the suite; Apple weights only"
+    },
+    "slideshow": {
+      "outline": "M5.5 4h13a2.5 2.5 0 0 1 2.5 2.5v7a2.5 2.5 0 0 1 -2.5 2.5h-13a2.5 2.5 0 0 1 -2.5 -2.5v-7a2.5 2.5 0 0 1 2.5 -2.5z M10 7.5v5l4-2.5z M12 16v4 M8 21h8",
+      "fill": {
+        "solid": "M5.5 4h13a2.5 2.5 0 0 1 2.5 2.5v7a2.5 2.5 0 0 1 -2.5 2.5h-13a2.5 2.5 0 0 1 -2.5 -2.5v-7a2.5 2.5 0 0 1 2.5 -2.5z",
+        "cut": "M10 7.5v5l4-2.5z",
+        "hole": "M10 7.5v5l4-2.5z",
+        "line": "M12 16v4 M8 21h8"
+      },
+      "status": "redrawn",
+      "change": "screen corners r 2.5 (suite 1)"
+    },
+    "sortDesc": {
+      "outline": "M7 4v16 M3 16l4 4 4-4 M14 6h7 M14 11h5 M14 16h3",
+      "fill": null,
+      "status": "kept",
+      "change": "same drawing as the suite; Apple weights only"
+    },
+    "superscript": {
+      "outline": "M4 8l8 10 M12 8l-8 10 M16 9.5c0-1.5 1-2.5 2.2-2.5 1.3 0 2.1.8 2.1 1.9 0 2.2-4.3 3-4.3 5.1h4.4",
+      "fill": null,
+      "status": "kept",
+      "change": "same drawing as the suite; Apple weights only"
+    },
+    "target": {
+      "outline": "M12 3.3a8.7 8.7 0 1 0 0 17.4a8.7 8.7 0 1 0 0 -17.4z M12 8a4 4 0 1 0 0 8a4 4 0 1 0 0 -8z",
+      "fill": {
+        "solid": "M12 3.3a8.7 8.7 0 1 0 0 17.4a8.7 8.7 0 1 0 0 -17.4z",
+        "cut": "M12 8a4 4 0 1 0 0 8a4 4 0 1 0 0 -8z",
+        "dots": ""
+      },
+      "dots": "12,12",
+      "status": "redrawn",
+      "change": "outer circle r 8.7; centre is a dot"
+    },
+    "textColor": {
+      "outline": "M7 16l5-12 5 12 M8.7 12h6.6 M5 20h14",
+      "fill": null,
+      "status": "kept",
+      "change": "same drawing as the suite; Apple weights only"
+    },
+    "transition": {
+      "outline": "M5 5h7a2 2 0 0 1 2 2v10a2 2 0 0 1 -2 2h-7a2 2 0 0 1 -2 -2v-10a2 2 0 0 1 2 -2z M17 8l3 4-3 4 M14 12h6",
+      "fill": {
+        "solid": "M5 5h7a2 2 0 0 1 2 2v10a2 2 0 0 1 -2 2h-7a2 2 0 0 1 -2 -2v-10a2 2 0 0 1 2 -2z",
+        "line": "M17 8l3 4-3 4 M14 12h6"
+      },
+      "status": "redrawn",
+      "change": "slide r 2 (suite 1)"
+    },
+    "upload": {
+      "outline": "M12 20V9 M7 14l5-5 5 5 M5 4h14",
+      "fill": null,
+      "status": "kept",
+      "change": "same drawing as the suite; Apple weights only"
+    },
+    "valignTop": {
+      "outline": "M4 4h16 M12 20V8 M8 12l4-4 4 4",
+      "fill": null,
+      "status": "kept",
+      "change": "same drawing as the suite; Apple weights only"
+    },
+    "window": {
+      "outline": "M5.5 4h13a2.5 2.5 0 0 1 2.5 2.5v11a2.5 2.5 0 0 1 -2.5 2.5h-13a2.5 2.5 0 0 1 -2.5 -2.5v-11a2.5 2.5 0 0 1 2.5 -2.5z M3 8.5h18",
+      "fill": {
+        "solid": "M5.5 4h13a2.5 2.5 0 0 1 2.5 2.5v11a2.5 2.5 0 0 1 -2.5 2.5h-13a2.5 2.5 0 0 1 -2.5 -2.5v-11a2.5 2.5 0 0 1 2.5 -2.5z",
+        "cut": "M3 8.5h18",
+        "cutDots": "6,6.3 8.5,6.3"
+      },
+      "dots": "6,6.3 8.5,6.3",
+      "status": "redrawn",
+      "change": "corners r 2.5; title-bar buttons are dots"
+    },
+    "wrap": {
+      "outline": "M4 6h16 M4 12h13a3 3 0 0 1 0 6h-4 M15 16l-2 2 2 2 M4 18h5",
+      "fill": null,
+      "status": "kept",
+      "change": "same drawing as the suite; Apple weights only"
+    },
+    "xCircle": {
+      "outline": "M12 3.3a8.7 8.7 0 1 0 0 17.4a8.7 8.7 0 1 0 0 -17.4z M5.85 18.15 18.15 5.85",
+      "fill": {
+        "solid": "M12 3.3a8.7 8.7 0 1 0 0 17.4a8.7 8.7 0 1 0 0 -17.4z",
+        "cut": "M5.85 18.15 18.15 5.85"
+      },
+      "status": "redrawn",
+      "change": "circle r 8.7, slash meets it"
+    },
+    "arrow": {
+      "outline": "M5 19 19 5 M10 5h9v9",
+      "fill": null,
+      "status": "kept",
+      "change": "same drawing as the suite; Apple weights only"
+    },
+    "assistant": {
+      "outline": "M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z M18.5 15.5l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7z",
+      "fill": {
+        "solid": "M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z M18.5 15.5l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7z"
+      },
+      "status": "kept",
+      "change": "same drawing as the suite; Apple weights only"
+    },
+    "borderBottom": {
+      "outline": "M4 20h16",
+      "fill": null,
+      "dots": "4,4 12,4 20,4 4,12 12,12 20,12",
+      "status": "redrawn",
+      "change": "the dotted cells are dots 1.36 strokes wide (suite: zero-length strokes)"
+    },
+    "borderLeft": {
+      "outline": "M4 4v16",
+      "fill": null,
+      "dots": "12,4 20,4 12,12 20,12 12,20 20,20",
+      "status": "redrawn",
+      "change": "the dotted cells are dots 1.36 strokes wide (suite: zero-length strokes)"
+    },
+    "borderNone": {
+      "outline": "",
+      "fill": null,
+      "dots": "4,4 12,4 20,4 4,12 12,12 20,12 4,20 12,20 20,20",
+      "status": "redrawn",
+      "change": "the dotted cells are dots 1.36 strokes wide (suite: zero-length strokes)"
+    },
+    "borderOuter": {
+      "outline": "M4 4h16v16H4z",
+      "fill": null,
+      "status": "kept",
+      "change": "same drawing as the suite; Apple weights only; sharp corners kept: cell border"
+    },
+    "borderRight": {
+      "outline": "M20 4v16",
+      "fill": null,
+      "dots": "4,4 12,4 4,12 12,12 4,20 12,20",
+      "status": "redrawn",
+      "change": "the dotted cells are dots 1.36 strokes wide (suite: zero-length strokes)"
+    },
+    "borderTop": {
+      "outline": "M4 4h16",
+      "fill": null,
+      "dots": "4,12 12,12 20,12 4,20 12,20 20,20",
+      "status": "redrawn",
+      "change": "the dotted cells are dots 1.36 strokes wide (suite: zero-length strokes)"
+    },
+    "external": {
+      "outline": "M14 4h6v6 M20 4l-9 9 M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4",
+      "fill": null,
+      "status": "redrawn",
+      "change": "frame corners r 2 (suite 1)"
+    },
+    "first": {
+      "outline": "M6.5 5.5v13 M17.5 5.5l-6.5 6.5 6.5 6.5",
+      "fill": null,
+      "status": "redrawn",
+      "change": "chevron 13 × 6.5, bar 13; group centred"
+    },
+    "gauge": {
+      "outline": "M4 17a8 8 0 1 1 16 0 M12 17l4-5",
+      "fill": null,
+      "status": "kept",
+      "change": "same drawing as the suite; Apple weights only"
+    },
+    "hand": {
+      "outline": "M8 13V5.5a1.5 1.5 0 0 1 3 0V12 M11 11V4.5a1.5 1.5 0 0 1 3 0V12 M14 11.5V6a1.5 1.5 0 0 1 3 0v8c0 4-2.5 7-6.5 7-2.6 0-4.1-1.3-5.4-3.5L3.6 14a1.5 1.5 0 0 1 2.6-1.5L8 15",
+      "fill": null,
+      "status": "kept",
+      "change": "same drawing as the suite; Apple weights only"
+    },
+    "insertColumn": {
+      "outline": "M14 3h6v18h-6z M3 12h8 M7 8v8",
+      "fill": {
+        "solid": "M14 3h6v18h-6z",
+        "line": "M3 12h8 M7 8v8"
+      },
+      "status": "kept",
+      "change": "same drawing as the suite; Apple weights only; sharp corners kept: table column"
+    },
+    "insertRow": {
+      "outline": "M3 14h18v6H3z M12 3v8 M8 7h8",
+      "fill": {
+        "solid": "M3 14h18v6H3z",
+        "line": "M12 3v8 M8 7h8"
+      },
+      "status": "kept",
+      "change": "same drawing as the suite; Apple weights only; sharp corners kept: table row"
+    },
+    "merge": {
+      "outline": "M4 5h16v14H4z M7 12h10 M9 10l-2 2 2 2 M15 10l2 2-2 2",
+      "fill": {
+        "solid": "M4 5h16v14H4z",
+        "cut": "M7 12h10 M9 10l-2 2 2 2 M15 10l2 2-2 2"
+      },
+      "status": "kept",
+      "change": "same drawing as the suite; Apple weights only; sharp corners kept: merged cell"
+    },
+    "open": {
+      "outline": "M3 7.5A2.5 2.5 0 0 1 5.5 5h3.3a1.5 1.5 0 0 1 1.06.44L11.5 7h7A2.5 2.5 0 0 1 21 9.5v7a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 16.5z M12 16v-6 M9.5 12.5 12 10l2.5 2.5",
+      "fill": {
+        "solid": "M3 7.5A2.5 2.5 0 0 1 5.5 5h3.3a1.5 1.5 0 0 1 1.06.44L11.5 7h7A2.5 2.5 0 0 1 21 9.5v7a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 16.5z",
+        "cut": "M12 16v-6 M9.5 12.5 12 10l2.5 2.5"
+      },
+      "status": "redrawn",
+      "change": "the Apple folder shape"
+    },
+    "redact": {
+      "outline": "",
+      "fill": null,
+      "solid": "M4.5 8h15a1.5 1.5 0 0 1 1.5 1.5v5a1.5 1.5 0 0 1 -1.5 1.5h-15a1.5 1.5 0 0 1 -1.5 -1.5v-5a1.5 1.5 0 0 1 1.5 -1.5z",
+      "status": "redrawn",
+      "change": "still a solid bar, corners r 1.5; drawn filled and stroked so it follows the weight"
+    },
+    "sheet": {
+      "outline": "M5 3h14v18H5z M5 9h14 M5 15h14 M12 3v18",
+      "fill": {
+        "solid": "M5 3h14v18H5z",
+        "cut": "M5 9h14 M5 15h14 M12 3v18"
+      },
+      "status": "kept",
+      "change": "same drawing as the suite; Apple weights only; sharp corners kept: cells"
+    },
+    "shortcut": {
+      "outline": "M6 4h12a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2v-12a2 2 0 0 1 2 -2z M8.5 9l3 3-3 3 M13 15h3",
+      "fill": {
+        "solid": "M6 4h12a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2v-12a2 2 0 0 1 2 -2z",
+        "cut": "M8.5 9l3 3-3 3 M13 15h3"
+      },
+      "status": "redrawn",
+      "change": "radius by rule"
+    },
+    "stamp": {
+      "outline": "M9 4h6l-1 7h4a2 2 0 0 1 2 2v3H4v-3a2 2 0 0 1 2-2h4z M5 20h14",
+      "fill": {
+        "solid": "M9 4h6l-1 7h4a2 2 0 0 1 2 2v3H4v-3a2 2 0 0 1 2-2h4z",
+        "line": "M5 20h14"
+      },
+      "status": "kept",
+      "change": "same drawing as the suite; Apple weights only"
+    },
+    "stats": {
+      "outline": "M5 20V10 M10 20V4 M15 20v-7 M20 20v-4 M3 20h18",
+      "fill": null,
+      "status": "kept",
+      "change": "same drawing as the suite; Apple weights only"
+    },
+    "text": {
+      "outline": "M5 6V5h14v1 M12 5v14 M9 19h6",
+      "fill": null,
+      "status": "kept",
+      "change": "same drawing as the suite; Apple weights only"
+    },
+    "valignBottom": {
+      "outline": "M4 20h16 M12 4v12 M8 12l4 4 4-4",
+      "fill": null,
+      "status": "kept",
+      "change": "same drawing as the suite; Apple weights only"
+    },
+    "valignMiddle": {
+      "outline": "M4 12h16 M12 3v5 M9 6l3 2 3-2 M12 21v-5 M9 18l3-2 3 2",
+      "fill": null,
+      "status": "kept",
+      "change": "same drawing as the suite; Apple weights only"
+    },
+    "wave": {
+      "outline": "M3 12c2-4 4-4 6 0s4 4 6 0 4-4 6 0",
+      "fill": null,
+      "status": "kept",
+      "change": "same drawing as the suite; Apple weights only"
+    },
+    "whiteout": {
+      "outline": "M6 7h12a2 2 0 0 1 2 2v6a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2v-6a2 2 0 0 1 2 -2z M8 11h8",
+      "fill": {
+        "solid": "M6 7h12a2 2 0 0 1 2 2v6a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2v-6a2 2 0 0 1 2 -2z",
+        "cut": "M8 11h8"
+      },
+      "status": "redrawn",
+      "change": "corners r 2 (suite sharp)"
+    },
+    "handset": {
+      "outline": "M5.5 3.5h2.2a1.5 1.5 0 0 1 1.4 1l1.1 3.2a1.5 1.5 0 0 1-.45 1.65l-1.6 1.3A7 7 0 0 0 13.35 15.85l1.3-1.6a1.5 1.5 0 0 1 1.65-.45l3.2 1.1a1.5 1.5 0 0 1 1 1.4v2.2a2 2 0 0 1-2 2C10 20.5 3.5 14 3.5 5.5a2 2 0 0 1 2-2z",
+      "fill": {
+        "solid": "M5.5 3.5h2.2a1.5 1.5 0 0 1 1.4 1l1.1 3.2a1.5 1.5 0 0 1-.45 1.65l-1.6 1.3A7 7 0 0 0 13.35 15.85l1.3-1.6a1.5 1.5 0 0 1 1.65-.45l3.2 1.1a1.5 1.5 0 0 1 1 1.4v2.2a2 2 0 0 1-2 2C10 20.5 3.5 14 3.5 5.5a2 2 0 0 1 2-2z"
+      },
+      "status": "redrawn",
+      "change": "Apple only (no suite counterpart yet): phone handset for voice calls; earpiece and mouthpiece pads r 1.5, symmetric about the anti-diagonal"
+    },
+    "hangUp": {
+      "outline": "M21.546 14.473 L20.146 15.873 C19.741 16.27 19.131 16.372 18.619 16.127 L15.882 14.791 C15.374 14.548 15.069 14.016 15.118 13.455 L15.309 11.609 C13.281 10.357 10.719 10.357 8.691 11.609 L8.882 13.455 C8.931 14.016 8.626 14.548 8.118 14.791 L5.381 16.127 C4.869 16.372 4.259 16.27 3.854 15.873 L2.454 14.473 C1.751 13.77 1.751 12.63 2.454 11.927 C7.863 6.518 16.137 6.518 21.546 11.927 C22.249 12.63 22.249 13.77 21.546 14.473 Z",
+      "fill": {
+        "solid": "M21.546 14.473 L20.146 15.873 C19.741 16.27 19.131 16.372 18.619 16.127 L15.882 14.791 C15.374 14.548 15.069 14.016 15.118 13.455 L15.309 11.609 C13.281 10.357 10.719 10.357 8.691 11.609 L8.882 13.455 C8.931 14.016 8.626 14.548 8.118 14.791 L5.381 16.127 C4.869 16.372 4.259 16.27 3.854 15.873 L2.454 14.473 C1.751 13.77 1.751 12.63 2.454 11.927 C7.863 6.518 16.137 6.518 21.546 11.927 C22.249 12.63 22.249 13.77 21.546 14.473 Z"
+      },
+      "status": "redrawn",
+      "change": "Apple only: the handset turned 135° and scaled 0.9 (end call)"
+    },
+    "video": {
+      "outline": "M5.5 6.5h8a2.5 2.5 0 0 1 2.5 2.5v6a2.5 2.5 0 0 1-2.5 2.5h-8A2.5 2.5 0 0 1 3 15V9a2.5 2.5 0 0 1 2.5-2.5z M16 10.5l3.6-2.4a.9.9 0 0 1 1.4.75v6.3a.9.9 0 0 1-1.4.75L16 13.5",
+      "fill": {
+        "solid": "M5.5 6.5h8a2.5 2.5 0 0 1 2.5 2.5v6a2.5 2.5 0 0 1-2.5 2.5h-8A2.5 2.5 0 0 1 3 15V9a2.5 2.5 0 0 1 2.5-2.5z M16 10.5l3.6-2.4a.9.9 0 0 1 1.4.75v6.3a.9.9 0 0 1-1.4.75L16 13.5z"
+      },
+      "status": "redrawn",
+      "change": "Apple only: video camera, body 13 × 11 r 2.5 with a lens wedge; fill fills both"
+    },
+    "inbox": {
+      "outline": "M3 13.5l2.4-6.6A2.5 2.5 0 0 1 7.75 5.2h8.5a2.5 2.5 0 0 1 2.35 1.7L21 13.5 M3 13.5h4.8l1.5 2.5h5.4l1.5-2.5H21v4.5a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 18z",
+      "fill": {
+        "solid": "M3 13.5h4.8l1.5 2.5h5.4l1.5-2.5H21v4.5a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 18z",
+        "line": "M3 13.5l2.4-6.6A2.5 2.5 0 0 1 7.75 5.2h8.5a2.5 2.5 0 0 1 2.35 1.7L21 13.5"
+      },
+      "status": "redrawn",
+      "change": "Apple only: tray with a notched bin; fill fills the bin, the sloped sides stay strokes"
+    },
+    "send": {
+      "outline": "M20.5 3.5 13.7 20.6a.6.6 0 0 1-1.1.05L10.4 13.6 3.35 11.4a.6.6 0 0 1 .05-1.1z M10.4 13.6l4.6-4.6",
+      "fill": {
+        "solid": "M20.5 3.5 13.7 20.6a.6.6 0 0 1-1.1.05L10.4 13.6 3.35 11.4a.6.6 0 0 1 .05-1.1z",
+        "cut": "M10.4 13.6l4.6-4.6"
+      },
+      "status": "redrawn",
+      "change": "Apple only: paper plane, tip at the top right; fill knocks out the fold"
+    },
+    "reply": {
+      "outline": "M9.5 6.5 4 12l5.5 5.5 M4 12h9.5a6.5 6.5 0 0 1 6.5 6.5v1",
+      "fill": null,
+      "status": "redrawn",
+      "change": "Apple only: arrow head 11 tall, tail turning down r 6.5; strokes only, no fill"
+    },
+    "forward": {
+      "outline": "M14.5 6.5 20 12l-5.5 5.5 M20 12h-9.5A6.5 6.5 0 0 0 4 18.5v1",
+      "fill": null,
+      "status": "redrawn",
+      "change": "Apple only: mirror of reply"
+    },
+    "replyAll": {
+      "outline": "M8.5 7.5 4 12l4.5 4.5 M13 7.5 8.5 12l4.5 4.5 M8.5 12h5a6.5 6.5 0 0 1 6.5 6.5v1",
+      "fill": null,
+      "status": "redrawn",
+      "change": "Apple only: reply with a second head"
+    },
+    "percent": {
+      "outline": "M18.5 5.5l-13 13 M7.5 4.5a3 3 0 1 0 0 6a3 3 0 1 0 0-6z M16.5 13.5a3 3 0 1 0 0 6a3 3 0 1 0 0-6z",
+      "fill": null,
+      "status": "redrawn",
+      "change": "Apple only: two rings r 3 and a diagonal; strokes only"
+    },
+    "currency": {
+      "outline": "M5.5 6h13A2.5 2.5 0 0 1 21 8.5v7a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 15.5v-7A2.5 2.5 0 0 1 5.5 6z M12 9.5a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5z",
+      "dots": "6.5,12 17.5,12",
+      "fill": {
+        "solid": "M5.5 6h13A2.5 2.5 0 0 1 21 8.5v7a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 15.5v-7A2.5 2.5 0 0 1 5.5 6z",
+        "cut": "M12 9.5a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5z",
+        "cutDots": "6.5,12 17.5,12"
+      },
+      "status": "redrawn",
+      "change": "Apple only: banknote 18 × 12 r 2.5 with a coin and two dots; fill knocks them out"
+    }
+  },
+  "appleOnly": [
+    "currency",
+    "forward",
+    "handset",
+    "hangUp",
+    "inbox",
+    "percent",
+    "reply",
+    "replyAll",
+    "send",
+    "video"
+  ],
+  "aliases": {
+    "smartphone": "phone"
+  },
+  "sfSymbols": {
+    "arrow.clockwise.square": "rotate",
+    "arrow.counterclockwise": "rotateLeft",
+    "arrow.counterclockwise.circle": "rotateLeft",
+    "arrow.up.right.square": "external",
+    "arrow.up.right.square.fill": "external",
+    "arrowshape.left": "reply",
+    "arrowshape.left.fill": "reply",
+    "arrowshape.right": "forward",
+    "arrowshape.right.fill": "forward",
+    "arrowshape.turn.up.backward": "reply",
+    "arrowshape.turn.up.backward.2": "replyAll",
+    "arrowshape.turn.up.backward.2.fill": "replyAll",
+    "arrowshape.turn.up.backward.fill": "reply",
+    "arrowshape.turn.up.forward": "forward",
+    "arrowshape.turn.up.forward.fill": "forward",
+    "arrowshape.turn.up.left": "reply",
+    "arrowshape.turn.up.left.2": "replyAll",
+    "arrowshape.turn.up.left.2.fill": "replyAll",
+    "arrowshape.turn.up.left.fill": "reply",
+    "arrowshape.turn.up.right": "forward",
+    "arrowshape.turn.up.right.fill": "forward",
+    "banknote": "currency",
+    "banknote.fill": "currency",
+    "camera": "camera",
+    "camera.circle": "camera",
+    "camera.circle.fill": "camera",
+    "camera.fill": "camera",
+    "coloncurrencysign": "currency",
+    "coloncurrencysign.circle": "currency",
+    "command": "shortcut",
+    "command.square": "shortcut",
+    "creditcard": "currency",
+    "creditcard.fill": "currency",
+    "dollarsign": "currency",
+    "dollarsign.arrow.circlepath": "currency",
+    "dollarsign.circle": "currency",
+    "dollarsign.circle.fill": "currency",
+    "dollarsign.square": "currency",
+    "eurosign": "currency",
+    "eurosign.circle": "currency",
+    "eurosign.circle.fill": "currency",
+    "iphone": "smartphone",
+    "iphone.gen2": "smartphone",
+    "iphone.gen3": "smartphone",
+    "paintbrush.pointed": "brush",
+    "paintbrush.pointed.fill": "brush",
+    "paperplane": "send",
+    "paperplane.circle": "send",
+    "paperplane.circle.fill": "send",
+    "paperplane.fill": "send",
+    "percent": "percent",
+    "percent.circle": "percent",
+    "percent.circle.fill": "percent",
+    "person.2": "person",
+    "person.2.fill": "person",
+    "person.badge.shield.checkmark": "shield",
+    "person.badge.shield.checkmark.fill": "shield",
+    "person.circle": "person",
+    "person.circle.fill": "person",
+    "person.crop.circle": "person",
+    "person.crop.circle.fill": "person",
+    "person.crop.rectangle": "subject",
+    "person.crop.rectangle.fill": "subject",
+    "person.fill": "person",
+    "phone": "handset",
+    "phone.arrow.down.left": "handset",
+    "phone.arrow.down.left.fill": "handset",
+    "phone.arrow.down.left.slash": "hangUp",
+    "phone.arrow.up.right": "handset",
+    "phone.arrow.up.right.fill": "handset",
+    "phone.badge.plus": "handset",
+    "phone.circle": "handset",
+    "phone.circle.fill": "handset",
+    "phone.connection": "handset",
+    "phone.down": "hangUp",
+    "phone.down.circle": "hangUp",
+    "phone.down.circle.fill": "hangUp",
+    "phone.down.fill": "hangUp",
+    "phone.fill": "handset",
+    "rectangle.grid.1x2": "grid",
+    "rectangle.grid.1x2.fill": "grid",
+    "rectangle.grid.2x2": "grid",
+    "rotate.left": "rotateLeft",
+    "rotate.left.fill": "rotateLeft",
+    "rotate.right": "rotate",
+    "rotate.right.fill": "rotate",
+    "rublesign": "currency",
+    "rublesign.circle": "currency",
+    "safari": "globe",
+    "safari.fill": "globe",
+    "smartphone": "smartphone",
+    "square.grid.2x2.fill": "grid",
+    "square.split.2x1": "borderInside",
+    "square.split.2x1.fill": "borderInside",
+    "sterlingsign": "currency",
+    "sterlingsign.circle": "currency",
+    "teletype.answer": "handset",
+    "tray": "inbox",
+    "tray.2": "inbox",
+    "tray.2.fill": "inbox",
+    "tray.and.arrow.down": "inbox",
+    "tray.and.arrow.down.fill": "inbox",
+    "tray.and.arrow.up": "upload",
+    "tray.and.arrow.up.fill": "upload",
+    "tray.fill": "inbox",
+    "tray.full": "inbox",
+    "tray.full.fill": "inbox",
+    "turkishlirasign": "currency",
+    "turkishlirasign.circle": "currency",
+    "video": "video",
+    "video.badge.plus": "video",
+    "video.circle": "video",
+    "video.circle.fill": "video",
+    "video.fill": "video",
+    "waveform": "wave",
+    "web.camera": "video",
+    "web.camera.fill": "video",
+    "yensign": "currency",
+    "yensign.circle": "currency"
+  },
+  "pending": []
+}

@@ -1,8 +1,9 @@
 import AppKit
 import Shared
 
-/// Markup strip under the toolbar, modelled on Preview's markup bar:
-/// [↖ Selection▾ Instant Alpha Sketch Draw] [Shapes▾ Text Sign Adjust Size] [Style▾ Border Fill Aa▾ Description]
+/// Markup mode's dock (Apple system, IMG42 sketch): six tools, the style with its two colours, and More.
+/// [↖ Selection▾ Sketch Shapes▾ Text Sign] [Style▾ Border Fill] [More▾: Object, Draw, Text Style, Description]
+/// Crop, Size and colour adjustments belong to Adjust mode; every tool is also in the Markup menu.
 final class MarkupBar: NSObject, NSMenuDelegate {
     weak var owner: ImageWindowController?
     private(set) var strip: ToolStrip!
@@ -14,6 +15,10 @@ final class MarkupBar: NSObject, NSMenuDelegate {
     let textButton = StripButton(symbol: "textformat", toolTip: L("Text Style"))
     let borderButton = ColorButton(symbol: "square", toolTip: L("Border colour"), color: .systemRed, allowsNone: true)
     let fillButton = ColorButton(symbol: "square.fill", toolTip: L("Fill colour"), color: nil, allowsNone: true)
+    /// Less frequent tools (Object, Draw), text style and the image description.
+    let moreButton = StripButton(symbol: "ellipsis.circle", toolTip: L("More"))
+    /// Tools that live in More (the More button lights up while one is active).
+    static let moreTools: [MarkTool] = [.object, .draw]
     private var lastSelectionTool: MarkTool = .selectRect
     private var lastShapeTool: MarkTool = .rectangle
 
@@ -26,7 +31,7 @@ final class MarkupBar: NSObject, NSMenuDelegate {
     init(owner: ImageWindowController) {
         self.owner = owner
         super.init()
-        for b in [selectionButton, shapesButton, styleButton, textButton] {
+        for b in [selectionButton, shapesButton, styleButton, textButton, moreButton] {
             let menu = NSMenu()
             menu.delegate = self
             b.dropDown = menu
@@ -36,13 +41,28 @@ final class MarkupBar: NSObject, NSMenuDelegate {
         fillButton.target = self
         fillButton.action = #selector(fillChanged(_:))
         strip = ToolStrip([
-            // Selection, object, crop, adjustments | pencil, arrows and shapes, text, loupe, blur | the tool's settings.
-            .group([.tool(Cmd.tool(.select)), .view(selectionButton), .tool(Cmd.tool(.object)), .command(Cmd.cropToSelection), .command(Cmd.adjust)]),
-            .group([.tool(Cmd.tool(.sketch)), .tool(Cmd.tool(.draw)), .view(shapesButton), .tool(Cmd.tool(.text)), .tool(Cmd.tool(.loupe)),
-                    .tool(Cmd.tool(.pixelate)), .command(Cmd.stamps), .command(Cmd.resize)]),
-            .group([.view(styleButton), .view(borderButton), .view(fillButton), .view(textButton), .command(Cmd.imageDescription)]),
+            // Select, selections (crop is in its menu), pencil, shapes (loupe and pixelate among them), text, signature |
+            // style and colours (text style while text is chosen) | More.
+            .group([.tool(Cmd.tool(.select)), .view(selectionButton), .tool(Cmd.tool(.sketch)), .view(shapesButton),
+                    .tool(Cmd.tool(.text)), .command(Cmd.stamps)]),
+            .group([.view(styleButton), .view(borderButton), .view(fillButton)]),
+            .group([.view(moreButton)]),
         ])
         rebuildMenus()
+        shortenDockLabels()
+    }
+
+    /// Dock names stay within about 12 characters (UXBehavior "Перевод"); the full name stays in the tooltip.
+    private func shortenDockLabels() {
+        let short: [String: String] = [
+            L("Select and Move"): L("Pointer"), L("Selection Tools"): L("Selection"),
+            L("Insert a signature or stamp"): L("Sign"), L("Shape Style"): L("Style"),
+        ]
+        func walk(_ view: NSView) {
+            if let b = view as? StripButton, let label = b.dockLabel, let name = short[label] { b.dockLabel = name }
+            view.subviews.forEach(walk)
+        }
+        if let dock = strip.dock { walk(dock) }
     }
 
     // MARK: Tools
@@ -59,11 +79,12 @@ final class MarkupBar: NSObject, NSMenuDelegate {
         if MarkTool.shapeTools.contains(tool) { lastShapeTool = tool; shapesButton.setSymbol(tool.symbol) }
         selectionButton.isOn = MarkTool.selectionTools.contains(tool)
         shapesButton.isOn = MarkTool.shapeTools.contains(tool)
+        moreButton.isOn = Self.moreTools.contains(tool)
         if tool == .highlighter {
             // The toolbar's Highlight pen is not in the strip: no strip button lights up.
             strip.select(tag: -1)
         }
-        if !strip.isShown { strip.isShown = true }
+        if !strip.isShown { strip.isShown = true; owner.syncStageMode() }
         selectionChanged()
         owner.updateStraightenRuler()
     }
@@ -73,6 +94,7 @@ final class MarkupBar: NSObject, NSMenuDelegate {
         owner?.canvas.markup.markupActive = on
         if on { setTool(owner?.canvas.markup.tool ?? .select) }
         owner?.updateStraightenRuler()
+        owner?.syncStageMode()
     }
 
     // MARK: Menus
@@ -163,7 +185,7 @@ final class MarkupBar: NSObject, NSMenuDelegate {
             }
             loupe.isEnabled = selMark.map { $0.kind == .loupe } ?? true
         }
-        // Text style
+        // Text style (also what Style shows while the Text tool or a text mark is chosen)
         if let m = textButton.dropDown {
             m.removeAllItems()
             let font = NSMenuItem(title: L("Font"), action: nil, keyEquivalent: "")
@@ -195,6 +217,30 @@ final class MarkupBar: NSObject, NSMenuDelegate {
                                                                (L("Align Right"), "text.alignright", .right)]
             for (i, a) in aligns.enumerated() { m.addItem(item(a.0, #selector(alignChosen(_:)), tag: i, symbol: a.1, on: s.alignment == a.2)) }
         }
+        if textContext, let text = textButton.dropDown, let m = styleButton.dropDown {
+            m.removeAllItems()
+            for i in text.items { if let copy = i.copy() as? NSMenuItem { m.addItem(copy) } }
+        }
+        // More: the less frequent tools, text style and the description.
+        if let m = moreButton.dropDown {
+            m.removeAllItems()
+            for t in Self.moreTools { m.addItem(item(t.title, #selector(toolChosen(_:)), tag: t.rawValue, symbol: t.symbol, on: t == tool)) }
+            m.addItem(.separator())
+            let text = NSMenuItem(title: L("Text Style"), action: nil, keyEquivalent: "")
+            text.image = Theme42.symbol("textformat", size: 13)
+            text.submenu = textButton.dropDown?.copy() as? NSMenu
+            m.addItem(text)
+            let description = Cmd.imageDescription.menuItem()
+            description.target = owner
+            m.addItem(description)
+        }
+    }
+
+    /// The Text tool or a selected text mark: Style offers the text's font, size, colour and alignment.
+    var textContext: Bool {
+        guard let markup = owner?.canvas.markup else { return false }
+        if let mark = markup.selected { return mark.kind == .text }
+        return markup.tool == .text
     }
 
     /// Style shown in the controls: the selected mark's, else the one for new marks.
@@ -228,8 +274,9 @@ final class MarkupBar: NSObject, NSMenuDelegate {
         let mark = owner?.canvas.markup.selected
         borderButton.isEnabled = mark?.supportsStroke ?? true
         fillButton.isEnabled = mark?.supportsFill ?? true
-        styleButton.isEnabled = mark.map { $0.supportsStroke || $0.supportsShadow } ?? true
+        styleButton.isEnabled = mark.map { $0.supportsStroke || $0.supportsShadow || $0.kind == .text } ?? true
         textButton.isEnabled = mark.map { $0.kind == .text } ?? true
+        styleButton.toolTip = textContext ? L("Text Style") : L("Shape Style")
     }
 
     static func lineImage(_ w: CGFloat, dashed: Bool = false) -> NSImage {
@@ -371,7 +418,7 @@ final class MarkupBar: NSObject, NSMenuDelegate {
                 return [indent + (i.state == .on ? "✓ " : "  ") + i.title] + (i.submenu.map { dump($0, indent + "    ") } ?? [])
             }
         }
-        return [(L("Selection Tools"), selectionButton), (L("Shapes"), shapesButton), (L("Shape Style"), styleButton), (L("Text Style"), textButton)]
+        return [(L("Selection Tools"), selectionButton), (L("Shapes"), shapesButton), (L("Shape Style"), styleButton), (L("Text Style"), textButton), (L("More"), moreButton)]
             .map { name, b in "[\(name)]\n" + dump(b.dropDown!, "  ").joined(separator: "\n") }.joined(separator: "\n")
     }
 }

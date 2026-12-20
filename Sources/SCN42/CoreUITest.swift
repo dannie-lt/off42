@@ -56,7 +56,10 @@ extension ScanWindowController {
         statusChanged(Notification(name: DeviceManager.statusChanged, object: lateDevice))
         check(p.showsSourceChoice && !p.showsSourceName && p.source.selectedSegment == 1 && p.source.isEnabled && settings.duplex
               && preparedSource == .feeder && canScan, "a feeder announced later restores the displayed selection and duplex")
+        // The settings inspector is hidden by default (Apple design, 2026-12-19); open it as More does.
         inspector.show(history: false)
+        inspectorItem.isCollapsed = false
+        window.layoutIfNeeded()
         check(p.source.window === window && !p.source.isHiddenOrHasHiddenAncestor && p.source.segmentCount == 2,
               "the source is chosen in the Settings panel")
         p.source.selectedSegment = 0; action(p.source)
@@ -210,6 +213,8 @@ extension ScanWindowController {
         check((AppDelegate.shared?.windows.count ?? 0) == oldWindows + 1, "New Scan always opens a new empty document")
         if let new = AppDelegate.shared?.windows.last, new !== self { new.window?.close() }
         check((AppDelegate.shared?.windows.count ?? 0) == oldWindows, "closed scan windows are removed from app lifecycle state")
+        let stage = await auditStage()
+        count += stage.passed + stage.failed; failures += stage.failed
         print("SCN42 core regressions: \(count - failures)/\(count) passed")
         return failures == 0
     }

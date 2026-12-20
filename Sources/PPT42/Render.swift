@@ -3,13 +3,21 @@ import Shared
 
 /// Decoded pictures by media name, with full data identity across documents.
 enum MediaCache {
-    private static var images: [String: (Data, NSImage)] = [:]
+    // Rendering runs on the editor's queue. Account for compressed data and the
+    // estimated decoded rasters, including images retained after a deck closes.
+    private static let images = RenderCache<String, (Data, NSImage)>(mebibytes: 32, capacity: 96)
 
     static func image(_ name: String, _ data: Data?) -> NSImage? {
         guard let data else { return nil }
         if let (cached, img) = images[name], cached == data { return img }
         guard let img = NSImage(data: data) else { return nil }
-        images[name] = (data, img)
+        var cost = data.count
+        for rep in img.representations {
+            let w = rep.pixelsWide, h = rep.pixelsHigh
+            guard w > 0, h > 0, w <= (Int.max - cost) / h / 4 else { return img }
+            cost += w * h * 4
+        }
+        images.insert((data, img), for: name, cost: cost)
         return img
     }
 }
@@ -481,7 +489,6 @@ enum Renderer {
         var box = CGRect(origin: .zero, size: pageSize)
         guard let consumer = CGDataConsumer(data: data as CFMutableData),
               let ctx = CGContext(consumer: consumer, mediaBox: &box, [kCGPDFContextCreator as String: "PPT42"] as CFDictionary) else { return Data() }
-        let slides = deck.slides.enumerated().filter { includeHidden || !$0.element.hidden }
         func begin() {
             ctx.beginPDFPage([kCGPDFContextMediaBox as String: NSData(bytes: &box, length: MemoryLayout<CGRect>.size)] as CFDictionary)
             ctx.saveGState()
@@ -493,26 +500,33 @@ enum Renderer {
             ctx.endPDFPage()
         }
         if handouts > 0 {
+            let slides = deck.slides.enumerated().filter { includeHidden || !$0.element.hidden }
             let perPage = handouts
             for chunk in stride(from: 0, to: slides.count, by: perPage) {
-                begin()
-                drawHandout(Array(slides[chunk..<min(slides.count, chunk + perPage)]), perPage: perPage, deck: deck, page: pageSize, ctx: ctx)
-                end()
+                autoreleasepool {
+                    begin()
+                    drawHandout(Array(slides[chunk..<min(slides.count, chunk + perPage)]), perPage: perPage, deck: deck, page: pageSize, ctx: ctx)
+                    end()
+                }
             }
         } else {
-            for (i, slide) in slides {
-                var o = RenderOptions()
-                o.number = number(of: i, deck: deck)
-                if notes {
-                    for (n, range) in notesPageRanges(slide, deck: deck, page: pageSize).enumerated() {
+            for (i, slide) in deck.slides.enumerated() where includeHidden || !slide.hidden {
+                autoreleasepool {
+                    if notes {
+                        for (n, range) in notesPageRanges(slide, deck: deck, page: pageSize).enumerated() {
+                            autoreleasepool {
+                                begin()
+                                drawNotesPage(slide, index: i, deck: deck, page: pageSize, ctx: ctx, textRange: range, continued: n > 0)
+                                end()
+                            }
+                        }
+                    } else {
+                        var o = RenderOptions()
+                        o.number = number(of: i, deck: deck)
                         begin()
-                        drawNotesPage(slide, index: i, deck: deck, page: pageSize, ctx: ctx, textRange: range, continued: n > 0)
+                        draw(slide, deck: deck, in: ctx, options: o)
                         end()
                     }
-                } else {
-                    begin()
-                    draw(slide, deck: deck, in: ctx, options: o)
-                    end()
                 }
             }
         }
@@ -568,8 +582,7 @@ enum Renderer {
         NSGraphicsContext.saveGraphicsState()
         NSGraphicsContext.current = gc
         let font = NSFont(name: "Helvetica Neue", size: 12) ?? .systemFont(ofSize: 12)
-        let text = notesText(slide.notes)
-        let shown = textRange.map { text.attributedSubstring(from: $0) } ?? text
+        let shown = notesText(textRange.map { (slide.notes as NSString).substring(with: $0) } ?? slide.notes)
         shown.draw(with: rects.text, options: [.usesLineFragmentOrigin])
         let num = NSAttributedString(string: "\(number(of: index, deck: deck))", attributes: [.font: font, .foregroundColor: NSColor.gray])
         num.draw(at: CGPoint(x: page.width - rects.margin - num.size().width, y: page.height - rects.margin + 12))

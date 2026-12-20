@@ -73,14 +73,24 @@ public extension PaginatedPDF {
         func name(_ page: Int, _ y: CGFloat) -> String { "p\(page)_\(Int(y.rounded()))" }
         var targets: [Int: Set<String>] = [:]
         var ys: [String: CGFloat] = [:]
-        for l in links { if let t = l.target, kept(t.page) { let n = name(t.page, t.y); targets[t.page, default: []].insert(n); ys[n] = t.y } }
+        let outputIndex = Dictionary(uniqueKeysWithValues: order.enumerated().map { ($0.element, $0.offset) })
+        var linksByPage: [Int: [Int]] = [:]
+        for (index, link) in links.enumerated() {
+            linksByPage[link.page, default: []].append(index)
+            if let t = link.target, kept(t.page) {
+                let n = name(t.page, t.y)
+                targets[t.page, default: []].insert(n)
+                ys[n] = t.y
+            }
+        }
         for i in order {
             guard let page = src.page(at: i + 1) else { continue }
             var box = page.getBoxRect(.mediaBox)
             ctx.beginPage(mediaBox: &box)
             ctx.drawPDFPage(page)
             for n in targets[i] ?? [] { ctx.addDestination(n as CFString, at: CGPoint(x: box.minX, y: box.maxY - max(0, (ys[n] ?? 0) - 12))) }
-            for l in links where l.page == i {
+            for index in linksByPage[i] ?? [] {
+                let l = links[index]
                 let r = CGRect(x: box.minX + l.rect.minX, y: box.maxY - l.rect.maxY, width: l.rect.width, height: l.rect.height)
                 if let url = l.url { ctx.setURL(url as CFURL, for: r) } else if let t = l.target, kept(t.page) { ctx.setDestination(name(t.page, t.y) as CFString, for: r) }
             }
@@ -94,7 +104,7 @@ public extension PaginatedPDF {
             for o in outline where kept(o.page) {
                 let n = Node()
                 n.title = o.title; n.level = o.level
-                n.page = (order.firstIndex(of: o.page) ?? 0) + 1
+                n.page = (outputIndex[o.page] ?? 0) + 1
                 let box = src.page(at: o.page + 1)?.getBoxRect(.mediaBox) ?? .zero
                 n.rect = CGRect(x: box.minX, y: box.maxY - max(0, o.y - 12) - 20, width: box.width, height: 20)
                 while let last = stack.last, last.level >= o.level { stack.removeLast() }
@@ -118,7 +128,7 @@ public extension PaginatedPDF {
         // Notes: PDFKit keeps the outline and links it reads, and adds the annotations.
         if !notes.isEmpty, let doc = PDFDocument(data: result) {
             for n in notes where kept(n.page) {
-                guard let k = order.firstIndex(of: n.page), let page = doc.page(at: k) else { continue }
+                guard let k = outputIndex[n.page], let page = doc.page(at: k) else { continue }
                 let box = page.bounds(for: .mediaBox)
                 let r = CGRect(x: box.minX + n.rect.minX, y: box.maxY - n.rect.maxY, width: n.rect.width, height: n.rect.height)
                 let mark = PDFAnnotation(bounds: r, forType: .highlight, withProperties: nil)
@@ -141,27 +151,27 @@ public extension PaginatedPDF {
     /// leave entries "in use at offset 0" for objects they never wrote (readers report the file as damaged).
     /// Entries that don't point at "N G obj" become free; the table is written anew (one section).
     static func consistentXref(_ data: Data) -> Data {
-        let b = [UInt8](data)
+        data.withUnsafeBytes { repairXref(data, bytes: $0) }
+    }
+
+    private static func repairXref(_ data: Data, bytes b: UnsafeRawBufferPointer) -> Data {
         guard let sx = lastRange(of: Array("startxref".utf8), in: b) else { return data }
         var i = sx + 9
         while i < b.count, isSpace(b[i]) { i += 1 }
-        var xrefAt = 0
-        while i < b.count, b[i] >= 48, b[i] <= 57 { xrefAt = xrefAt * 10 + Int(b[i] - 48); i += 1 }
-        guard xrefAt > 0, xrefAt + 4 < b.count, Array(b[xrefAt..<xrefAt + 4]) == Array("xref".utf8) else { return data }
+        guard let xrefAt = decimal(b, at: &i), xrefAt > 0, xrefAt < sx - 4,
+              b[xrefAt..<xrefAt + 4].elementsEqual("xref".utf8) else { return data }
         // Classic table: subsections "first count", then 20-byte entries, then the trailer.
         var p = xrefAt + 4
         func skip() { while p < b.count, isSpace(b[p]) { p += 1 } }
         func number() -> Int? {
             skip()
-            var v = 0, any = false
-            while p < b.count, b[p] >= 48, b[p] <= 57 { v = v * 10 + Int(b[p] - 48); p += 1; any = true }
-            return any ? v : nil
+            return decimal(b, at: &p)
         }
         var entries: [Int: (offset: Int, gen: Int)] = [:]
         while true {
             skip()
-            if p + 7 <= b.count, Array(b[p..<p + 7]) == Array("trailer".utf8) { break }
-            guard let first = number(), let count = number() else { return data }
+            if p + 7 <= sx, b[p..<p + 7].elementsEqual("trailer".utf8) { break }
+            guard p < sx, let first = number(), let count = number(), first <= b.count, count <= b.count - first else { return data }
             for k in 0..<count {
                 guard let off = number(), let gen = number() else { return data }
                 skip()
@@ -190,17 +200,32 @@ public extension PaginatedPDF {
         }
         var trailer = trailerText.replacingOccurrences(of: "/Size\\s+\\d+", with: "/Size \(size)", options: .regularExpression)
         if !trailer.hasSuffix("\n") { trailer += "\n" }
-        let out = Array(b[0..<xrefAt]) + Array((x + trailer + "startxref\n\(xrefAt)\n%%EOF\n").utf8)
-        return Data(out)
+        let suffix = (x + trailer + "startxref\n\(xrefAt)\n%%EOF\n").utf8
+        var out = Data(capacity: xrefAt + suffix.count)
+        out.append(contentsOf: b.prefix(xrefAt))
+        out.append(contentsOf: suffix)
+        return out
+    }
+
+    private static func decimal(_ bytes: UnsafeRawBufferPointer, at index: inout Int) -> Int? {
+        let start = index
+        var value = 0
+        while index < bytes.count, (48...57).contains(bytes[index]) {
+            let digit = Int(bytes[index] - 48)
+            guard value <= (Int.max - digit) / 10 else { return nil }
+            value = value * 10 + digit
+            index += 1
+        }
+        return index > start ? value : nil
     }
 
     private static func isSpace(_ c: UInt8) -> Bool { c == 32 || c == 10 || c == 13 || c == 9 || c == 12 || c == 0 }
 
-    private static func lastRange(of needle: [UInt8], in b: [UInt8]) -> Int? {
+    private static func lastRange(of needle: [UInt8], in b: UnsafeRawBufferPointer) -> Int? {
         guard b.count >= needle.count else { return nil }
         var i = b.count - needle.count
         while i >= 0 {
-            if b[i] == needle[0], Array(b[i..<i + needle.count]) == needle { return i }
+            if b[i] == needle[0], b[i..<i + needle.count].elementsEqual(needle) { return i }
             i -= 1
         }
         return nil

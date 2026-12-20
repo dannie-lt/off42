@@ -136,6 +136,15 @@ enum Cmd {
     static let formatBar = Command(L("Hide Format Bar"), #selector(W.toggleFormatBarAction(_:)), symbol: "textformat",
                                    shortcut: Shortcut("a", [.command, .shift]), toolTip: L("Format bar"), label: L("Format"))
     static let gridlines = Command(L("Gridlines"), #selector(W.toggleGridlines(_:)))
+    /// The Print dock's gridlines button (the menu item has no icon).
+    static let gridlinesDock = Command(L("Gridlines"), #selector(W.toggleGridlines(_:)), symbol: "grid", toolTip: L("Show gridlines"))
+    /// Modes (title-bar switch): Data, Formulas, Print.
+    static let modes: [Command] = SheetMode.allCases.map {
+        Command($0.title, #selector(W.modeMenuAction(_:)), shortcut: Shortcut(String($0.rawValue + 1), [.command, .control]), tag: $0.rawValue)
+    }
+    /// The Data dock's number formats.
+    static let currencyFormat = Command(L("Currency"), #selector(W.numberFormatAction(_:)), symbol: "banknote", tag: 3, toolTip: L("Currency format"))
+    static let percentFormat = Command(L("Percent"), #selector(W.numberFormatAction(_:)), symbol: "percent", tag: 4, toolTip: L("Percent format"))
     static let freeze = Command(L("Freeze Panes"), #selector(W.freezeAction(_:)), symbol: "rectangle.split.2x2",
                                 toolTip: L("Freeze rows above and columns left of the selected cell"), label: L("Freeze"))
     static let freezeTopRow = Command(L("Freeze Top Row"), #selector(W.freezeTopRowAction(_:)))
@@ -195,6 +204,7 @@ enum Cmd {
                            .submenu(L("Fill"), [.command(fillDown), .command(fillRight), .command(fillUp), .command(fillLeft), .separator, .command(fillSeries)])]
         spec.find = [.command(find), .command(findNext), .command(replace), .command(goToCell)]
         spec.view = [.command(zoomIn), .command(zoomOut), .command(actualSize), .separator,
+                     .command(modes[0]), .command(modes[1]), .command(modes[2]), .separator,
                      .command(formatBar), .command(formulaBar), .command(inspector), .command(gridlines), .command(showNotes), .separator,
                      .command(freeze), .command(freezeTopRow), .command(freezeFirstColumn), .command(split), .separator, .command(pageLayout), .command(statusBar)]
         spec.insert = [.command(insertRows), .command(insertColumns), .command(insertSheet), .separator, .command(insertTable), .command(autoSum), .command(insertFunction),
@@ -231,17 +241,13 @@ enum Cmd {
         return spec
     }
 
-    static var toolbar: [ToolbarElement] {
-        // Approved 2026-12-08 (DESIGN.md): left — Insert ▾, AutoSum, Filter, Freeze, Notes; right — search, Share, inspector.
-        // The one f(x) button is in the formula bar.
+    /// Apple system (canvas sketch "XLS42", 2026-12-19): the title bar holds the name, the Data | Formulas | Print switch
+    /// in the centre, search, Share and the inspector. The former left-hand buttons (Insert ▾, AutoSum, Filter, Freeze,
+    /// Notes) are in the mode docks, the quick actions at the selection, the menus and Customize Toolbar.
+    static func toolbar(mode: NSView) -> [ToolbarElement] {
         [
-            .labeledMenu(id: "insert", label: L("Insert"), symbol: "plus", toolTip: L("Insert"),
-                         [insertTable, insertFunction, insertPicture, hyperlink, comment, nil, insertRows, insertColumns, insertSheet, nil,
-                          technicalElement, stamps]),
-            .command(autoSum),
-            .command(filter),
-            .command(freeze),
-            .command(showNotes),
+            .flexibleSpace,
+            .view(id: "mode", label: L("Work Mode"), mode),
             .flexibleSpace,
             .search(id: "search", placeholder: L("Search"), action: #selector(W.searchChanged(_:))),
             .share,
@@ -251,7 +257,11 @@ enum Cmd {
 
     /// In Customize Toolbar only: the format bar is toggled in View, data tools live in the Data menu, zoom in the status bar slider, print/export in File.
     static var toolbarOptional: [ToolbarElement] {
-        [.menu(id: "sort", label: L("Sort"), symbol: "arrow.up.arrow.down", toolTip: L("Sort"), [sortAscending, sortDescending, nil, sortDialog]),
+        [.labeledMenu(id: "insert", label: L("Insert"), symbol: "plus", toolTip: L("Insert"),
+                      [insertTable, insertFunction, insertPicture, hyperlink, comment, insertRows, insertColumns, insertSheet,
+                       technicalElement, stamps]),
+         .command(autoSum), .command(filter), .command(freeze), .command(showNotes),
+         .menu(id: "sort", label: L("Sort"), symbol: "arrow.up.arrow.down", toolTip: L("Sort"), [sortAscending, sortDescending, nil, sortDialog]),
          .command(formatBar), .command(validation), .command(pivot), .command(group), .group(id: "zoom", label: L("Zoom"), [zoomOut, zoomIn]),
          .command(print), .command(technicalElement), .command(createLabels)]
     }

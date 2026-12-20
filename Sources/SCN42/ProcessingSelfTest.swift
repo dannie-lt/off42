@@ -39,6 +39,13 @@ enum ScanProcessingAudit {
         check(pixel(image, 13, 17) == [26, 51, 50], "bitmap round trip preserves top-down RGB coordinates")
         check(Bitmap(image, maxSide: 24, gray: false).width == 24 && Bitmap(image, maxSide: 24, gray: false).height == 16,
               "bounded thumbnail decoding preserves the aspect ratio")
+        for gray in [false, true] {
+            let direct = Bitmap(image, width: 24, height: 16, gray: gray)
+            let viaCopy = Bitmap(image, gray: gray).resized(width: 24, height: 16)
+            check(direct.isValid && direct.width == 24 && direct.height == 16 && direct.channels == (gray ? 1 : 4)
+                  && zip(direct.data, viaCopy.data).allSatisfy { abs(Int($0) - Int($1)) <= 2 },
+                  "direct resizing keeps scan geometry and samples (gray=\(gray))")
+        }
         check(!source.resized(width: -1, height: 4).isValid && source.resized(width: -1, height: 4).cgImage() == nil,
               "invalid resize cannot return the original as a successful resize")
         let luminance = source.grayscale()

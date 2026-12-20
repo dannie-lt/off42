@@ -93,15 +93,12 @@ final class DocStatusBar: StatusBar42 {
     let tracking = StatusValue("", toolTip: L("Track Changes"))
     /// "2 changes, 1 comment": a click goes to the next one.
     let review = StatusValue("", toolTip: L("Go to the next change or comment"))
-    /// Page arrangement of the Pages view: single, two (book) or several pages.
-    let layout = NSSegmentedControl()
     /// Pages | Continuous | Text, immediately left of the zoom control.
     let views = DocViewButtons()
     var onZoom: ((CGFloat) -> Void)? {
         get { zoom.onChange }
         set { zoom.onChange = newValue }
     }
-    var onLayout: ((PagedView.ViewMode) -> Void)?
     var onView: ((DocView) -> Void)? {
         get { views.onSelect }
         set { views.onSelect = newValue }
@@ -122,21 +119,8 @@ final class DocStatusBar: StatusBar42 {
         review.identifier = NSUserInterfaceItemIdentifier("DOC42.status.review")
         page.identifier = NSUserInterfaceItemIdentifier("DOC42.status.page")
         for v in [page, tracking, review] { v.isHidden = true }
-        layout.segmentCount = 3
-        let symbols = ["doc", "book", "square.grid.2x2"]
-        let tips = [L("Single Page"), L("Book View (Two Pages)"), L("Multiple Pages")]
-        for i in 0..<3 {
-            layout.setImage(Theme42.symbol(symbols[i], size: 11), forSegment: i)
-            layout.setToolTip(tips[i], forSegment: i)
-            layout.setWidth(26, forSegment: i)
-        }
-        layout.trackingMode = .selectOne
-        layout.selectedSegment = 0
-        layout.controlSize = .mini
-        layout.segmentStyle = .texturedRounded
-        layout.target = self
-        layout.action = #selector(layoutChanged(_:))
-        accessories.addArrangedSubview(layout)
+        // One set of view buttons only (Pages | Continuous | Text); the page arrangement (single, two, several
+        // pages) lives in the View menu — a second icon group here read as a duplicate of the view buttons.
         accessories.addArrangedSubview(views)
         zoom.setRange(0.25, 3)
     }
@@ -145,9 +129,6 @@ final class DocStatusBar: StatusBar42 {
 
     func setZoom(_ z: CGFloat) { zoom.setZoom(z) }
 
-    @objc private func layoutChanged(_ sender: NSSegmentedControl) {
-        onLayout?(PagedView.ViewMode(rawValue: sender.selectedSegment) ?? .single)
-    }
 
     /// Dominant language of a text sample, in the interface language.
     static func languageName(_ text: String) -> String {

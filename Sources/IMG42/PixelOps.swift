@@ -146,7 +146,7 @@ enum PixelOps {
         let box: CGRect
     }
 
-    static func recognizeText(_ image: CGImage) -> [TextLine] {
+    static func recognizeText(_ image: CGImage) throws -> [TextLine] {
         let request = VNRecognizeTextRequest()
         request.recognitionLevel = .accurate
         request.usesLanguageCorrection = true
@@ -155,7 +155,7 @@ enum PixelOps {
         let supported = (try? request.supportedRecognitionLanguages()) ?? []
         request.recognitionLanguages = ["ru-RU", "en-US", "tr-TR"].filter(supported.contains)
         let handler = VNImageRequestHandler(cgImage: image)
-        try? handler.perform([request])
+        try handler.perform([request])
         let w = CGFloat(image.width), h = CGFloat(image.height)
         return (request.results ?? []).compactMap { obs in
             guard let top = obs.topCandidates(1).first else { return nil }

@@ -1,5 +1,18 @@
 import AppKit
 
+enum SuiteResources {
+    static let bundle: Bundle = {
+        if let url = Bundle.main.resourceURL?.appendingPathComponent("Suite42_Shared.bundle"),
+           let packaged = Bundle(url: url) { return packaged }
+        #if APP_STORE
+        // Never look up translations or executable barcode scripts in a developer's build directory.
+        return .main
+        #else
+        return .module
+        #endif
+    }()
+}
+
 /// UI language shared by all Suite42 apps. English is the source language: every string in code
 /// is English and looked up in the per-language tables registered by Shared and each app.
 public enum Language: String, CaseIterable {
@@ -91,11 +104,7 @@ public enum Localization {
     /// Additional languages are shared by the six apps and Quick Look extensions.
     /// Keep these separate from the legacy rows so registering an app cannot erase a language.
     private static let catalogs: [Language: [String: String]] = {
-        // SwiftPM's generated accessor checks the app root and the development build path.
-        // Packaged apps/extensions use the standard, code-signed Contents/Resources location.
-        let bundle = Bundle.main.resourceURL.flatMap {
-            Bundle(url: $0.appendingPathComponent("Suite42_Shared.bundle"))
-        } ?? Bundle.module
+        let bundle = SuiteResources.bundle
         var result: [Language: [String: String]] = [:]
         for language in Language.allCases where language != .en && language != .ru && language != .tr {
             guard let url = bundle.url(forResource: language.rawValue, withExtension: "json", subdirectory: "Translations"),

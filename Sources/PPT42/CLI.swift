@@ -150,31 +150,31 @@ enum DeckIO {
         if mime?.contains("opendocument.presentation") == true ||
             (mime == nil && package["[Content_Types].xml"] == nil && ["odp", "otp"].contains(e)) {
             format = (mime?.contains("template") ?? (e == "otp")) ? "otp" : "odp"
-            deck = try ODPReader.read(data)
+            deck = try ODPReader.read(package)
         } else {
             format = package.string("[Content_Types].xml")?.contains("presentationml.template.main+xml") == true ? "potx" : "pptx"
-            deck = try PPTXReader.read(data)
+            deck = try PPTXReader.read(package)
         }
         deck.normalizeIDs()
-        deck.packageSource = try OfficePackageSource(original: data, format: format, projection: project(deck, ext: format))
+        deck.packageSource = try OfficePackageSource(original: data, source: package, format: format, projection: project(deck, ext: format))
         return deck
     }
 
     static func write(_ deck: Deck, ext: String) throws -> Data {
         let format = ext.lowercased()
-        let bytes = try project(deck, ext: format)
-        return try deck.packageSource?.saving(bytes, as: format) ?? bytes
+        if format == "pdf" { return Renderer.pdf(deck) }
+        let archive = try project(deck, ext: format)
+        return try deck.packageSource?.saving(archive, as: format) ?? archive.data()
     }
 
-    private static func project(_ deck: Deck, ext: String) throws -> Data {
+    private static func project(_ deck: Deck, ext: String) throws -> ZipArchive {
         var d = deck
         d.pruneMedia()
         switch ext.lowercased() {
-        case "odp": return ODPWriter.data(d)
-        case "otp": return ODPWriter.data(d, template: true)
-        case "pptx": return PPTXWriter.data(d)
-        case "potx": return PPTXWriter.data(d, template: true)
-        case "pdf": return Renderer.pdf(d)
+        case "odp": return ODPWriter.archive(d)
+        case "otp": return ODPWriter.archive(d, template: true)
+        case "pptx": return PPTXWriter.archive(d)
+        case "potx": return PPTXWriter.archive(d, template: true)
         default: throw DeckError.invalid(L("Unsupported file type: %@", ext))
         }
     }
@@ -192,13 +192,16 @@ enum SlideImages {
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         var out: [URL] = []
         for (i, slide) in deck.slides.enumerated() where includeHidden || !slide.hidden {
-            var o = RenderOptions()
-            o.number = Renderer.number(of: i, deck: deck)
-            guard let cg = Renderer.image(slide, deck: deck, pixelWidth: width, options: o) else { throw DeckError.invalid(L("Could not render the slide")) }
-            let rep = NSBitmapImageRep(cgImage: cg)
-            guard let data = rep.representation(using: jpeg ? .jpeg : .png, properties: jpeg ? [.compressionFactor: 0.9] : [:]) else { throw DeckError.invalid(L("Could not render the slide")) }
-            let url = dir.appendingPathComponent(String(format: "Slide %02d.%@", i + 1, jpeg ? "jpg" : "png"))
-            try data.write(to: url, options: .atomic)
+            let url = try autoreleasepool {
+                var o = RenderOptions()
+                o.number = Renderer.number(of: i, deck: deck)
+                guard let cg = Renderer.image(slide, deck: deck, pixelWidth: width, options: o) else { throw DeckError.invalid(L("Could not render the slide")) }
+                let rep = NSBitmapImageRep(cgImage: cg)
+                guard let data = rep.representation(using: jpeg ? .jpeg : .png, properties: jpeg ? [.compressionFactor: 0.9] : [:]) else { throw DeckError.invalid(L("Could not render the slide")) }
+                let url = dir.appendingPathComponent(String(format: "Slide %02d.%@", i + 1, jpeg ? "jpg" : "png"))
+                try data.write(to: url, options: .atomic)
+                return url
+            }
             out.append(url)
         }
         return out

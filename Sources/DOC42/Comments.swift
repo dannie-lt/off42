@@ -1,9 +1,24 @@
 import AppKit
 import Shared
 
+/// A card in the comment margin (comment or tracked change). When the window leaves too little room beside the
+/// page, cards narrow; with no room at all they collapse into small markers (the author's initials) at the page
+/// edge, and the active one (at the caret) opens as a card over the page.
+protocol MarginCard: NSView {
+    var cardWidth: CGFloat { get set }
+    var compact: Bool { get set }
+    var isActive: Bool { get }
+}
+
+enum MarginCardMetrics {
+    static let markerSide: CGFloat = 28
+    /// Narrowest readable card; below it the margin shows markers.
+    static let minimumWidth: CGFloat = 170
+}
+
 /// Card of one comment in the margin to the right of the pages: initials, author, date, editable text, resolve and
 /// delete. A card lies flat on the desk; the active one (at the caret) is raised. No coloured bars or frames.
-final class CommentCardView: NSView, NSTextFieldDelegate {
+final class CommentCardView: NSView, NSTextFieldDelegate, MarginCard {
     let comment: DocComment
     let field = NSTextField(string: "")
     private let author = NSTextField(labelWithString: "")
@@ -18,6 +33,16 @@ final class CommentCardView: NSView, NSTextFieldDelegate {
     var onResize: (() -> Void)?
     var isActive = false { didSet { if isActive != oldValue { needsDisplay = true } } }
     static let width: CGFloat = 240
+    var cardWidth: CGFloat = CommentCardView.width { didSet { if cardWidth != oldValue { layoutContent() } } }
+    var compact = false {
+        didSet {
+            guard compact != oldValue else { return }
+            for v in [author, date, field, resolveButton, deleteButton] as [NSView] { v.isHidden = compact }
+            toolTip = compact ? "\(comment.author): \(comment.text)" : nil
+            layoutContent()
+            needsDisplay = true
+        }
+    }
 
     init(_ comment: DocComment) {
         self.comment = comment
@@ -76,7 +101,13 @@ final class CommentCardView: NSView, NSTextFieldDelegate {
 
     /// Lays out the subviews and sets its own height.
     func layoutContent() {
-        let w = Self.width, pad: CGFloat = 10
+        if compact {
+            let side = MarginCardMetrics.markerSide
+            avatar.frame = NSRect(x: (side - 20) / 2, y: (side - 20) / 2, width: 20, height: 20)
+            setFrameSize(NSSize(width: side, height: side))
+            return
+        }
+        let w = cardWidth, pad: CGFloat = 10
         avatar.frame = NSRect(x: pad, y: 10, width: 20, height: 20)
         author.frame = NSRect(x: pad + 26, y: 8, width: w - 2 * pad - 74, height: 15)
         date.frame = NSRect(x: pad + 26, y: 23, width: w - 2 * pad - 74, height: 14)
@@ -89,7 +120,8 @@ final class CommentCardView: NSView, NSTextFieldDelegate {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        let path = NSBezierPath(roundedRect: bounds, xRadius: isActive ? 12 : 10, yRadius: isActive ? 12 : 10)
+        let radius: CGFloat = compact ? Stage42.fieldRadius : isActive ? 12 : 10
+        let path = NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius)
         let dark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
         if isActive {
             NSColor.controlBackgroundColor.setFill()
@@ -228,6 +260,21 @@ extension DocWindowController {
         layoutComments()
     }
 
+    /// Width of the comment column and of its cards for the current window: full cards when the page and the
+    /// column fit side by side, narrower cards when only part of the column fits, and markers when even a narrow
+    /// card would run past the window's right edge.
+    func commentMargin(any: Bool) -> (side: CGFloat, card: CGFloat, markers: Bool) {
+        guard any else { return (0, CommentCardView.width, false) }
+        let full = CommentCardView.width + 40
+        let clip = scroller.contentView.bounds.width
+        guard clip > 0 else { return (full, CommentCardView.width, false) }
+        // Pages sit 12 pt from the left edge when the column is open (PagedView.relayout).
+        let room = clip - paged.setup.size.width - 24
+        if room >= full { return (full, CommentCardView.width, false) }
+        if room - 40 >= MarginCardMetrics.minimumWidth { return (room, floor(room - 40), false) }
+        return (MarginCardMetrics.markerSide + 16, CommentCardView.width, true)
+    }
+
     /// Places comment cards next to their text (pushed down when they would overlap) and highlights the ranges.
     func layoutComments() {
         guard !comments.laying else { return }
@@ -253,8 +300,8 @@ extension DocWindowController {
         }
         // Cards of comments and tracked changes, in text order.
         var cards = revisionCards()
-        let wanted: CGFloat = comments.shown && (!list.isEmpty || !cards.isEmpty) ? CommentCardView.width + 40 : 0
-        if paged.sideWidth != wanted { paged.sideWidth = wanted }
+        let margin = commentMargin(any: comments.shown && (!list.isEmpty || !cards.isEmpty))
+        if paged.sideWidth != margin.side { paged.sideWidth = margin.side }
         var keep = Set<ObjectIdentifier>()
         for (c, r) in comments.shown ? list : [] {
             let k = ObjectIdentifier(c)
@@ -280,13 +327,33 @@ extension DocWindowController {
         }
         cards.sort { $0.0.location < $1.0.location }
         var bottom: CGFloat = 0
+        var opened: NSView?
         for (r, v) in cards {
             guard let rect = paged.rect(for: r), let card = paged.card(at: r.location) else { v.isHidden = true; continue }
             v.isHidden = false
             let y = max(rect.minY - 8, bottom + 8)
-            v.setFrameOrigin(NSPoint(x: card.frame.maxX + 20, y: y))
-            bottom = v.frame.maxY
+            guard let m = v as? MarginCard else {
+                v.setFrameOrigin(NSPoint(x: card.frame.maxX + 20, y: y))
+                bottom = v.frame.maxY
+                continue
+            }
+            if margin.markers {
+                // Marker at the page edge; the active one opens as a card over the page, right-aligned to it.
+                let markerX = card.frame.maxX + 8
+                m.compact = !m.isActive
+                m.cardWidth = CommentCardView.width
+                let x = m.compact ? markerX : max(card.frame.minX + 8, markerX + MarginCardMetrics.markerSide - m.frame.width)
+                m.setFrameOrigin(NSPoint(x: x, y: y))
+                bottom = m.compact ? m.frame.maxY : y + MarginCardMetrics.markerSide
+                if !m.compact { opened = m }
+            } else {
+                m.compact = false
+                m.cardWidth = margin.card
+                m.setFrameOrigin(NSPoint(x: card.frame.maxX + 20, y: y))
+                bottom = m.frame.maxY
+            }
         }
+        if let opened, paged.subviews.last !== opened { paged.addSubview(opened, positioned: .above, relativeTo: nil) }
         for (k, v) in comments.views where !keep.contains(k) {
             v.removeFromSuperview()
             comments.views[k] = nil

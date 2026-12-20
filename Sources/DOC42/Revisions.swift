@@ -130,7 +130,7 @@ final class ReviewState {
 
 /// Card of one tracked change: initials, author, date, what was inserted (underlined in the author's colour) or
 /// deleted (struck through), ✓ accept and ✕ reject. Flat on the desk; raised when the caret is in the change.
-final class RevisionCardView: NSView {
+final class RevisionCardView: NSView, MarginCard {
     private(set) var change: Revisions.Change
     private let author = NSTextField(labelWithString: "")
     private let avatar = NSTextField(labelWithString: "")
@@ -149,6 +149,16 @@ final class RevisionCardView: NSView {
     var onAccept: (() -> Void)?
     var onReject: (() -> Void)?
     var isActive = false { didSet { if isActive != oldValue { needsDisplay = true } } }
+    var cardWidth: CGFloat = CommentCardView.width { didSet { if cardWidth != oldValue { layoutContent() } } }
+    var compact = false {
+        didSet {
+            guard compact != oldValue else { return }
+            for v in [author, date, body, acceptButton, rejectButton] as [NSView] { v.isHidden = compact }
+            toolTip = compact ? body.stringValue : nil
+            layoutContent()
+            needsDisplay = true
+        }
+    }
 
     init(_ change: Revisions.Change, text: String) {
         self.change = change
@@ -211,7 +221,13 @@ final class RevisionCardView: NSView {
     }
 
     func layoutContent() {
-        let w = CommentCardView.width, pad: CGFloat = 10
+        if compact {
+            let side = MarginCardMetrics.markerSide
+            avatar.frame = NSRect(x: (side - 20) / 2, y: (side - 20) / 2, width: 20, height: 20)
+            setFrameSize(NSSize(width: side, height: side))
+            return
+        }
+        let w = cardWidth, pad: CGFloat = 10
         avatar.frame = NSRect(x: pad, y: 10, width: 20, height: 20)
         author.frame = NSRect(x: pad + 26, y: 8, width: w - 2 * pad - 74, height: 15)
         date.frame = NSRect(x: pad + 26, y: 23, width: w - 2 * pad - 74, height: 14)
@@ -225,7 +241,8 @@ final class RevisionCardView: NSView {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        let path = NSBezierPath(roundedRect: bounds, xRadius: isActive ? 12 : 10, yRadius: isActive ? 12 : 10)
+        let radius: CGFloat = compact ? Stage42.fieldRadius : isActive ? 12 : 10
+        let path = NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius)
         let dark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
         (isActive ? NSColor.controlBackgroundColor : NSColor.white.withAlphaComponent(dark ? 0.045 : 0.55)).setFill()
         path.fill()

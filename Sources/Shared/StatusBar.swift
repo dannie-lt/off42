@@ -38,10 +38,9 @@ open class StatusBar42: NSView {
     open override var isFlipped: Bool { false }
 
     open override func draw(_ dirtyRect: NSRect) {
+        // Apple system: a quiet status line, no bar and no rule above it.
         NSColor.windowBackgroundColor.setFill()
         bounds.fill()
-        NSColor.separatorColor.setFill()
-        NSRect(x: 0, y: bounds.height - 1, width: bounds.width, height: 1).fill()
     }
 
     /// Adds a value at the left end and returns it.

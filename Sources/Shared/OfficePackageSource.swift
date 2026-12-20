@@ -17,8 +17,13 @@ public final class OfficePackageSource {
     private static let manifestNS = "urn:oasis:names:tc:opendocument:xmlns:manifest:1.0"
     private static let relNS = "http://schemas.openxmlformats.org/package/2006/relationships"
 
-    public init(original: Data, format: String, projection: Data) throws {
-        let source = try ZipArchive(data: original), base = try ZipArchive(data: projection)
+    public convenience init(original: Data, format: String, projection: Data) throws {
+        try self.init(original: original, source: ZipArchive(data: original), format: format, projection: ZipArchive(data: projection))
+    }
+
+    /// The reader already unpacked the original. Compare native entries directly,
+    /// without compressing and then inflating the writer's reference projection.
+    package init(original: Data, source: ZipArchive, format: String, projection base: ZipArchive) throws {
         self.original = original
         self.format = format
         reference = Self.digests(base)
@@ -103,9 +108,18 @@ public final class OfficePackageSource {
 
     public func saving(_ generated: Data, as destinationFormat: String) throws -> Data {
         guard format == destinationFormat else { return generated }
-        var output = try ZipArchive(data: generated)
-        if Self.digests(output) == reference { return original }
-        guard !attachments.isEmpty else { return generated }
+        return try saving(ZipArchive(data: generated), encode: { generated })
+    }
+
+    package func saving(_ generated: ZipArchive, as destinationFormat: String) throws -> Data {
+        guard format == destinationFormat else { return generated.data() }
+        return try saving(generated, encode: { generated.data() })
+    }
+
+    private func saving(_ generated: ZipArchive, encode: () -> Data) throws -> Data {
+        if Self.digests(generated) == reference { return original }
+        guard !attachments.isEmpty else { return encode() }
+        var output = generated
         for (path, data) in attachments {
             if let existing = output[path], existing != data { throw Self.conflict(path) }
             output[path] = data

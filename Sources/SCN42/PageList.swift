@@ -2,7 +2,7 @@ import AppKit
 import Shared
 import UniformTypeIdentifiers
 
-/// Thumbnails of the document's pages in the sidebar: select, drag to reorder, drop images/PDFs to import,
+/// Thumbnails of the document's pages in the strip on the right of the stage: select, drag to reorder, drop images/PDFs to import,
 /// right-click for page commands.
 final class PageListController: NSViewController, NSTableViewDataSource, NSTableViewDelegate {
     static let dragType = NSPasteboard.PasteboardType("com.sfzorin.scn42.page")
@@ -41,7 +41,10 @@ final class PageListController: NSViewController, NSTableViewDataSource, NSTable
 
         header.font = .systemFont(ofSize: 11, weight: .semibold)
         header.textColor = .secondaryLabelColor
-        let root = NSView()
+        let root = PageStripBackground()
+        root.identifier = NSUserInterfaceItemIdentifier("SCN42.pageStrip")
+        table.identifier = NSUserInterfaceItemIdentifier("SCN42.pages")
+        table.setAccessibilityLabel(L("Pages"))
         for v in [header, scroll] as [NSView] {
             v.translatesAutoresizingMaskIntoConstraints = false
             root.addSubview(v)
@@ -184,11 +187,34 @@ final class PageCell: NSTableCellView {
     }
 }
 
-/// Rounded accent selection drawn directly (no material), the same on screen and in snapshots.
+/// Source-list selection drawn directly (no material), the same on screen and in snapshots: a rounded rectangle
+/// (radius 10) around the thumbnail with an accent outline and a faint accent tint.
 final class PageRowView: NSTableRowView {
+    static let selectionRadius: CGFloat = 10
+    /// The rectangle the selection outline is drawn in (UI regression checks).
+    var selectionRect: NSRect { bounds.insetBy(dx: 6, dy: 1) }
+
     override func drawSelection(in dirtyRect: NSRect) {
-        let r = bounds.insetBy(dx: 8, dy: 1)
-        (isEmphasized ? NSColor.controlAccentColor.withAlphaComponent(0.28) : NSColor.secondaryLabelColor.withAlphaComponent(0.18)).setFill()
-        NSBezierPath(roundedRect: r, xRadius: 8, yRadius: 8).fill()
+        let path = NSBezierPath(roundedRect: selectionRect.insetBy(dx: 1, dy: 1), xRadius: Self.selectionRadius, yRadius: Self.selectionRadius)
+        let accent = isEmphasized ? NSColor.controlAccentColor : NSColor.secondaryLabelColor
+        accent.withAlphaComponent(0.14).setFill()
+        path.fill()
+        accent.setStroke()
+        path.lineWidth = 2
+        path.stroke()
+    }
+
+    /// Numbers stay readable on the tint; no white-on-accent text inversion.
+    override var interiorBackgroundStyle: NSView.BackgroundStyle { .normal }
+}
+
+/// The page strip's surface: a dark panel a shade lighter than the stage, with a hairline toward it.
+final class PageStripBackground: NSView {
+    override var isOpaque: Bool { true }
+    override func draw(_ dirtyRect: NSRect) {
+        NSColor(name: nil) { $0.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? NSColor(white: 0.145, alpha: 1) : .windowBackgroundColor }.setFill()
+        dirtyRect.fill()
+        NSColor.separatorColor.setFill()
+        NSRect(x: 0, y: 0, width: 1, height: bounds.height).fill()
     }
 }

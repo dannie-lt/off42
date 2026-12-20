@@ -3,6 +3,16 @@ import Shared
 
 Localization.register(rows: xls42Strings)
 
+#if DEBUG
+if CommandLine.arguments.contains("--selftest-history") {
+    exit(SelfTest.history() ? 0 : 1)
+}
+// Exercise just the formula evaluator and its workbook round trips, before AppKit startup.
+if CommandLine.arguments.contains("--selftest-functions") {
+    exit(SelfTest.functions() == 0 ? 0 : 1)
+}
+#endif
+
 #if APP_STORE
 // The sandboxed App Store variant: shared library location, disabled features and its own strings.
 if CommandLine.arguments.contains("--selftest"), !AppStoreEdition.selfCheck() { exit(1) }
@@ -14,7 +24,7 @@ if CommandLine.arguments.contains("--selftest"), SuiteIconSelfTest.run() != 0 { 
 if let code = DocumentSignatureCLI.run(CommandLine.arguments) { exit(code) }
 
 if CommandLine.arguments.contains("--selftest") { exit(SelfTest.run()) }
-// XLS42 --lo-compare [dir] [soffice path] [verbose]: function values against LibreOffice (headless, private profile)
+// XLS42 --lo-compare [dir] [soffice path] [ods] [verbose] [--strict]: function values against LibreOffice (headless, private profile)
 if let i = CommandLine.arguments.firstIndex(of: "--lo-compare") {
     let rest = CommandLine.arguments.dropFirst(i + 1)
     let dir = rest.first { $0.hasPrefix("/") && !$0.hasSuffix("soffice") } ?? NSTemporaryDirectory() + "xls42-lo-compare"
@@ -24,8 +34,7 @@ if let i = CommandLine.arguments.firstIndex(of: "--lo-compare") {
 // XLS42 --roundtrip in.xlsx out.xlsx: read, recalculate, write (for testing compatibility)
 if let i = CommandLine.arguments.firstIndex(of: "--roundtrip"), CommandLine.arguments.count > i + 2 {
     let args = CommandLine.arguments
-    var wb = try SpreadsheetFile.read(Data(contentsOf: URL(fileURLWithPath: args[i + 1])), typeName: URL(fileURLWithPath: args[i + 1]).pathExtension)
-    wb = Calculator.recalculate(wb)
+    let wb = try SpreadsheetFile.readCalculated(Data(contentsOf: URL(fileURLWithPath: args[i + 1])), typeName: URL(fileURLWithPath: args[i + 1]).pathExtension)
     for s in wb.sheets {
         print("[\(s.name)] cells: \(s.cells.count), formulas: \(s.cells.values.filter(\.isFormula).count), merges: \(s.merges.count)")
         for ref in s.cells.keys.sorted().prefix(40) {
@@ -39,7 +48,7 @@ if let i = CommandLine.arguments.firstIndex(of: "--roundtrip"), CommandLine.argu
 
 // XLS42 --info file: summary of structure (for format tests)
 if let i = CommandLine.arguments.firstIndex(of: "--info"), CommandLine.arguments.count > i + 1 {
-    let wb = Calculator.recalculate(try SpreadsheetFile.read(Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[i + 1])), typeName: URL(fileURLWithPath: CommandLine.arguments[i + 1]).pathExtension))
+    let wb = try SpreadsheetFile.readCalculated(Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[i + 1])), typeName: URL(fileURLWithPath: CommandLine.arguments[i + 1]).pathExtension)
     for s in wb.sheets {
         let formulas = s.cells.values.filter(\.isFormula).count
         let errors = s.cells.filter { $0.value.isFormula && $0.value.value.isError }.map { "\($0.key.a1)=\($0.value.input)→\($0.value.value.plain)" }
@@ -75,21 +84,33 @@ if let i = CommandLine.arguments.firstIndex(of: "--info"), CommandLine.arguments
 // XLS42 --convert in.(xlsx|xls|ods|csv) out.(xlsx|ods|csv|xml)
 if let i = CommandLine.arguments.firstIndex(of: "--convert"), CommandLine.arguments.count > i + 2 {
     let args = CommandLine.arguments
-    var wb = Calculator.recalculate(try SpreadsheetFile.read(Data(contentsOf: URL(fileURLWithPath: args[i + 1])), typeName: URL(fileURLWithPath: args[i + 1]).pathExtension))
-    if args.contains("freeze") { wb.sheets[0].frozenRows = 3; wb.sheets[0].frozenCols = 1 }
-    // "refresh": rebuild every pivot table from its source (as Data › Refresh Pivot Table does).
-    if args.contains("refresh") { for i in wb.sheets.indices where wb.sheets[i].pivot != nil { Pivot.refresh(&wb, sheet: i) } }
-    let out = URL(fileURLWithPath: args[i + 2])
-    let data: Data
-    switch out.pathExtension.lowercased() {
-    case "xml": data = try SpreadsheetML.write(wb)
-    case "ods": data = try SpreadsheetFile.writePackage(wb, ods: true)
-    case "csv": data = try SheetExport.csv(wb.sheets[0], delimiter: ",", bom: true, date1904: wb.date1904)
-    case "tsv": data = try XLSX.writeCSV(wb.sheets[0], delimiter: "\t", date1904: wb.date1904)
-    default: data = try SpreadsheetFile.writePackage(wb, ods: false)
+    var wb: Workbook
+    do {
+        let input = URL(fileURLWithPath: args[i + 1])
+        wb = try SpreadsheetFile.readCalculated(Data(contentsOf: input), typeName: input.pathExtension)
+    } catch {
+        fputs("XLS42 input error: \(error.localizedDescription)\n", stderr)
+        exit(2)
     }
-    try data.write(to: out)
-    print("\(out.pathExtension): \(data.count) bytes")
+    do {
+        if args.contains("freeze") { wb.sheets[0].frozenRows = 3; wb.sheets[0].frozenCols = 1 }
+        // "refresh": rebuild every pivot table from its source (as Data › Refresh Pivot Table does).
+        if args.contains("refresh") { for i in wb.sheets.indices where wb.sheets[i].pivot != nil { Pivot.refresh(&wb, sheet: i) } }
+        let out = URL(fileURLWithPath: args[i + 2])
+        let data: Data
+        switch out.pathExtension.lowercased() {
+        case "xml": data = try SpreadsheetML.write(wb)
+        case "ods": data = try SpreadsheetFile.writePackage(wb, ods: true)
+        case "csv": data = try SheetExport.csv(wb.sheets[0], delimiter: ",", bom: true, date1904: wb.date1904)
+        case "tsv": data = try XLSX.writeCSV(wb.sheets[0], delimiter: "\t", date1904: wb.date1904)
+        default: data = try SpreadsheetFile.writePackage(wb, ods: false)
+        }
+        try data.write(to: out, options: .atomic)
+        print("\(out.pathExtension): \(data.count) bytes")
+    } catch {
+        fputs("XLS42 output error: \(error.localizedDescription)\n", stderr)
+        exit(3)
+    }
     exit(0)
 }
 
@@ -123,8 +144,8 @@ if let i = CommandLine.arguments.firstIndex(of: "--model-demo"), CommandLine.arg
 // XLS42 --export-pdf in.xlsx out.pdf [all|landscape|nogrid|nofit]
 if let i = CommandLine.arguments.firstIndex(of: "--export-pdf"), CommandLine.arguments.count > i + 2 {
     let args = CommandLine.arguments
-    let wb = Calculator.recalculate(try SpreadsheetFile.read(Data(contentsOf: URL(fileURLWithPath: args[i + 1])), typeName: URL(fileURLWithPath: args[i + 1]).pathExtension))
-    var options = SheetExport.Options()
+    let wb = try SpreadsheetFile.readCalculated(Data(contentsOf: URL(fileURLWithPath: args[i + 1])), typeName: URL(fileURLWithPath: args[i + 1]).pathExtension)
+    let options = SheetExport.Options()
     if args.contains("all") { options.scope = .workbook }
     if args.contains("landscape") { options.orientation = .landscape }
     if args.contains("nogrid") { options.gridlines = false }

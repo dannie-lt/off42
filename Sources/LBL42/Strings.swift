@@ -361,4 +361,6 @@ let lbl42Strings: [[String]] = [
     ["Started a sheet before? Use Missing Labels and click the places where the labels are gone.", "Лист уже начат? Нажмите «Места без этикеток» и щёлкните места, где этикеток нет.", "Daha önce bir sayfaya başladınız mı? Eksik Etiketler'i kullanıp etiketlerin olmadığı yerlere tıklayın."],
     ["This column fills the label. Double-click to rename it.", "Эта колонка заполняет этикетку. Дважды щёлкните, чтобы переименовать.", "Bu sütun etiketi doldurur. Yeniden adlandırmak için çift tıklayın."],
     ["Unmark Missing Labels", "Снять отметку «нет этикетки»", "Eksik Etiket İşaretini Kaldır"],
+    // Apple system window (Stage.swift, 2026-12-19).
+    ["Label, element and sheet settings", "Настройки этикетки, элемента и листа", "Etiket, öğe ve sayfa ayarları"],
 ]

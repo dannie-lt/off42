@@ -80,8 +80,8 @@ enum OpenAfter: Int, CaseIterable, Codable {
 
     var bundleID: String? {
         switch self {
-        case .pdf42: return "com.sfzorin.pdf42"
-        case .img42: return "com.sfzorin.img42"
+        case .pdf42: return CompanionEditor.pdf42.identifier
+        case .img42: return CompanionEditor.img42.identifier
         default: return nil
         }
     }
@@ -271,7 +271,7 @@ enum Exporter {
         if let maxDPI = c.maxDPI, dpi > maxDPI + 1 {
             let s = maxDPI / dpi
             let gray = image.colorSpace?.model == .monochrome
-            let bmp = Bitmap(image, gray: gray).resized(width: max(1, Int(Double(image.width) * s)), height: max(1, Int(Double(image.height) * s)))
+            let bmp = Bitmap(image, width: max(1, Int(Double(image.width) * s)), height: max(1, Int(Double(image.height) * s)), gray: gray)
             guard let resized = bmp.cgImage() else { throw CocoaError(.fileWriteUnknown) }
             image = resized; dpi = maxDPI
         }

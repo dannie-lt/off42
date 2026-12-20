@@ -191,6 +191,42 @@ def main():
             require((data[8:12] == b'qt  ') == (ext == 'mov'), f'{ext} uses wrong container brand: {data[8:12]!r}')
         return 'MP4 and actual QuickTime MOV containers generated'
     check('Movie export container formats', movie, 'explicit --skip-movie' if args.skip_movie else None)
+    def movie_times(target):
+        info = json.loads(subprocess.check_output(['ffprobe', '-v', 'error', '-select_streams', 'v:0', '-threads', '1',
+                       '-show_entries', 'stream=duration:frame=pts', '-of', 'json', str(target)], timeout=15))
+        frames = [frame['pts'] for frame in info['frames']]
+        require(frames and frames == sorted(set(frames)), f'unexpected frame timestamps {frames}')
+        return frames, float(info['streams'][0]['duration'])
+
+    def short_movie():
+        target = output / 'one-frame.mp4'
+        run('--export', source, target, '--seconds', '0.01', '--width', '160', '--hidden')
+        data = target.read_bytes()
+        require(data[4:8] == b'ftyp' and b'moov' in data and b'mdat' in data, 'incomplete short movie')
+        if not shutil.which('ffprobe'):
+            return 'short MP4 exported, frame count not checked (ffprobe unavailable)'
+        frames, duration = movie_times(target)
+        require(len(frames) == 3 and abs(duration - 0.1) < 0.002, f'incorrect short movie {frames}, {duration}')
+        run('--export', source, target, '--seconds', '0.035', '--width', '160', '--hidden')
+        frames, duration = movie_times(target)
+        require(abs(duration - 0.105) < 0.001, f'fractional final hold truncated to {duration}, timestamps {frames}')
+        return 'distinct timestamps, 0.1 s at one frame per slide and 0.105 s at 35 ms per slide'
+    check('Short and fractional slide timing', short_movie, 'explicit --skip-movie' if args.skip_movie else None)
+    def fades():
+        transitions = output / 'fades.pptx'
+        with ZipFile(source) as old, ZipFile(transitions, 'w', ZIP_DEFLATED) as new:
+            for name in old.namelist():
+                data = old.read(name)
+                if name in ('ppt/slides/slide2.xml', 'ppt/slides/slide3.xml'):
+                    data = data.replace(b'</p:sld>', b'<p:transition spd="fast"><p:fade/></p:transition></p:sld>')
+                new.writestr(name, data)
+        target = output / 'fades.mp4'
+        run('--export', transitions, target, '--seconds', '0.2', '--width', '160', '--hidden')
+        frames, duration = movie_times(target)
+        require(len(frames) == 34 and abs(duration - 1.6) < 0.002, f'incorrect fade timing {frames}, {duration}')
+        return 'two 0.5 s fades with 15 frames each, three 0.2 s holds, 1.6 s total'
+    check('Movie transition timing', fades, 'explicit --skip-movie' if args.skip_movie else
+          None if shutil.which('ffprobe') else 'ffprobe unavailable')
     report['finished_at'] = datetime.now(timezone.utc).isoformat()
     (output / 'result.json').write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n')
     counts = {state: sum(c['status'] == state for c in report['checks']) for state in ['PASS', 'FAIL', 'SKIP']}

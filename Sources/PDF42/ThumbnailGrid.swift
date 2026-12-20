@@ -30,7 +30,7 @@ final class ThumbnailGrid: NSScrollView, NSCollectionViewDataSource, NSCollectio
     var gridPictureWidth: CGFloat = 180 { didSet { if isGrid { laidOutWidth = 0; reload() } } }
 
     private let collection = NSCollectionView()
-    private var cache: [ObjectIdentifier: NSImage] = [:]
+    private let cache = RenderCache<ObjectIdentifier, NSImage>(mebibytes: 48, capacity: 96)
     private static let pageType = NSPasteboard.PasteboardType("com.sfzorin.pdf42.page-index")
 
     override init(frame: NSRect) {
@@ -90,7 +90,7 @@ final class ThumbnailGrid: NSScrollView, NSCollectionViewDataSource, NSCollectio
     /// Re-render one page (after annotations changed).
     func refresh(_ page: PDFPage) {
         mirror?.refresh(page)
-        cache[ObjectIdentifier(page)] = nil
+        cache.remove(ObjectIdentifier(page))
         if let i = pdfView?.document?.index(for: page), i != NSNotFound { collection.reloadItems(at: [IndexPath(item: i, section: 0)]) }
     }
 
@@ -109,7 +109,8 @@ final class ThumbnailGrid: NSScrollView, NSCollectionViewDataSource, NSCollectio
     private func image(for page: PDFPage) -> NSImage {
         if let i = cache[ObjectIdentifier(page)] { return i }
         let i = page.thumbnail(of: NSSize(width: 360, height: 460), for: .cropBox)
-        cache[ObjectIdentifier(page)] = i
+        let pixels = i.representations.map { $0.pixelsWide * $0.pixelsHigh }.max() ?? 0
+        cache.insert(i, for: ObjectIdentifier(page), cost: 4 * max(360 * 460, pixels))
         return i
     }
 

@@ -8,6 +8,9 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: macos-formats-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   file-round-trips:
     runs-on: macos-latest
@@ -22,6 +25,24 @@ jobs:
           command -v pdftotext >/dev/null || brew install poppler
           python -m pip install pypdf pillow
       - uses: dtolnay/rust-toolchain@stable
+      - name: Identify the Rust compiler
+        id: compiler
+        run: echo "version=$(rustc -V | shasum -a 256 | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target/mobile-release/.fingerprint
+            rust/target/mobile-release/build
+            rust/target/mobile-release/deps
+            !rust/target/mobile-release/deps/*.a
+            rust/target/debug/.fingerprint
+            rust/target/debug/build
+            rust/target/debug/deps
+            !rust/target/debug/deps/*.a
+          key: formats-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.compiler.outputs.version }}-${{ hashFiles('rust/Cargo.lock', 'rust/**/Cargo.toml', 'scripts/build-mac.sh') }}
       - name: Build the suite and check the language catalogs
         run: |
           sh scripts/build-mac.sh

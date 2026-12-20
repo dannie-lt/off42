@@ -29,16 +29,25 @@ enum PenRenderer {
         let paths = strokes.map { resample($0, step: scale) }.filter { $0.count > 2 }
         guard !paths.isEmpty else { return nil }
         let reach = pen * (type == .fountain ? 3 : 4)
-        let all = paths.flatMap { $0 }
-        let minX = all.map(\.p.x).min()! - reach, maxX = all.map(\.p.x).max()! + reach
-        let minY = all.map(\.p.y).min()! - reach, maxY = all.map(\.p.y).max()! + reach
+        var minX = CGFloat.infinity, minY = CGFloat.infinity
+        var maxX = -CGFloat.infinity, maxY = -CGFloat.infinity
+        var speeds = [CGFloat]()
+        speeds.reserveCapacity(paths.reduce(0) { $0 + $1.count })
+        for path in paths {
+            for sample in path {
+                minX = min(minX, sample.p.x); maxX = max(maxX, sample.p.x)
+                minY = min(minY, sample.p.y); maxY = max(maxY, sample.p.y)
+                speeds.append(sample.speed)
+            }
+        }
+        minX -= reach; minY -= reach; maxX += reach; maxY += reach
         let w = Int((maxX - minX).rounded(.up)), h = Int((maxY - minY).rounded(.up))
         let dimensionScale = min(scale, SignatureGenerator.maximumSamplingScale)
         guard w > 0, h > 0, CGFloat(w) < 6000 * dimensionScale, CGFloat(h) < 4000 * dimensionScale,
               scale <= SignatureGenerator.maximumSamplingScale || w <= 24_000_000 / h,
               let out = InkDraw.context(w, h) else { return nil }
         // Speeds normalised over the whole signature (robust to outliers).
-        let speeds = all.map(\.speed).sorted()
+        speeds.sort()
         let lo = speeds[Int(Double(speeds.count - 1) * 0.08)], hi = max(lo + 1e-6, speeds[Int(Double(speeds.count - 1) * 0.92)])
         let nib = rng.range(0.55...0.85)   // fountain nib angle (≈ 30–50°)
         let skipNoise = SeededRandom(rng.next())

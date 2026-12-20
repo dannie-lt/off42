@@ -4,6 +4,15 @@ let ppt42Strings: [[String]] = [
     ["Save this imported presentation as PPTX or ODP.", "Сохраните импортированную презентацию в формате PPTX или ODP.", "İçe aktarılan sunuyu PPTX veya ODP olarak kaydedin."],
     ["The image size is invalid", "Недопустимый размер изображения", "Görüntü boyutu geçersiz"],
     ["Could not render the slide", "Не удалось отрисовать слайд", "Slayt oluşturulamadı"],
+    // Apple stage (2026-12-19): title bar modes, commands
+    ["Rehearse", "Репетиция", "Prova"],
+    ["Commands…", "Команды…", "Komutlar…"],
+    ["Commands", "Команды", "Komutlar"],
+    ["Find any command by name (⇧⌘O)", "Найти любую команду по названию (⇧⌘O)", "Herhangi bir komutu adıyla bulun (⇧⌘O)"],
+    ["Edit slides", "Редактировать слайды", "Slaytları düzenle"],
+    ["Order and timing of animations", "Порядок и время анимации", "Animasyonların sırası ve zamanlaması"],
+    ["Rehearse with the timer and speaker notes", "Репетиция с таймером и заметками докладчика", "Zamanlayıcı ve konuşmacı notlarıyla prova yapın"],
+
     // App, welcome
     ["Presentations: PowerPoint and OpenDocument", "Презентации: PowerPoint и OpenDocument", "Sunumlar: PowerPoint ve OpenDocument"],
     ["New Presentation", "Новая презентация", "Yeni Sunum"],
@@ -572,5 +581,10 @@ let ppt42Strings: [[String]] = [
     ["Some PowerPoint effects (3D, some transitions) are simplified in OpenDocument.", "Некоторые эффекты PowerPoint (3D, часть переходов) в OpenDocument упрощаются.", "Bazı PowerPoint efektleri (3B, bazı geçişler) OpenDocument'ta basitleştirilir."],
     ["Subtitle", "Подзаголовок", "Alt Başlık"],
     ["Text style", "Стиль текста", "Metin stili"],
+    ["Edited", "Изменено", "Düzenlendi"],
+    ["Saved", "Сохранено", "Kaydedildi"],
+    ["Work Mode", "Режим", "Mod"],
+    ["Other…", "Другой…", "Diğer…"],
+    ["Width:", "Ширина:", "Genişlik:"],
     ["The slides play one after another with their transitions. This window stays with %@.", "Слайды идут друг за другом со своими переходами. Это окно остаётся с файлом %@.", "Slaytlar geçişleriyle art arda oynatılır. Bu pencere %@ ile kalır."],
 ]

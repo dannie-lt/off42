@@ -16,7 +16,7 @@ final class ScanToolbar: NSObject, NSSharingServicePickerDelegate {
         super.init()
         scanners.toolTip = L("Scanner")
         scanners.translatesAutoresizingMaskIntoConstraints = false
-        scanners.widthAnchor.constraint(equalToConstant: 220).isActive = true
+        scanners.widthAnchor.constraint(equalToConstant: 260).isActive = true
         scanners.heightAnchor.constraint(equalToConstant: 24).isActive = true
         scanners.setContentHuggingPriority(.required, for: .vertical)
         (scanners.cell as? NSPopUpButtonCell)?.lineBreakMode = .byTruncatingTail
@@ -38,18 +38,18 @@ final class ScanToolbar: NSObject, NSSharingServicePickerDelegate {
         share.sendAction(on: .leftMouseDown)
 
         // Toolbar contract (DESIGN.md): the main action, Scan, carries its label next to the scanner it uses.
-        controller = ToolbarController(identifier: "SCN42.toolbar", elements: [
-            .view(id: "scanner", label: L("Scanner"), scanners),
-            .labeled(Cmd.scan),
-            .view(id: "iphone", label: L("iPhone"), phoneButton),
+        // Title bar (Apple design, 2026-12-19): the scanner and its state in the middle, Save PDF as the one action,
+        // the inspector at the end. Scanning and page tools live in the dock at the bottom of the stage.
+        controller = ToolbarController(identifier: "SCN42.titlebar", elements: [
             .flexibleSpace,
-            .group(id: "rotate", label: L("Rotate"), [Cmd.rotateLeft, Cmd.rotateRight]),
-            .command(Cmd.recognize),
-            .share,
+            .view(id: "scanner", label: L("Scanner"), scanners),
+            .flexibleSpace,
+            .primaryMenu(Cmd.savePDF, [Cmd.export, Cmd.exportText, Cmd.mail]),
             .command(Cmd.settingsPanel),
         ], optional: [
-            // Page deletion and enhancement are in the Page menu; Save is in File.
-            .command(Cmd.overview), .command(Cmd.save), .command(Cmd.deletePage), .command(Cmd.enhance), .command(Cmd.stamps),
+            .labeled(Cmd.scan), .view(id: "iphone", label: L("iPhone"), phoneButton),
+            .group(id: "rotate", label: L("Rotate"), [Cmd.rotateLeft, Cmd.rotateRight]), .command(Cmd.recognize), .share,
+            .command(Cmd.overview), .command(Cmd.deletePage), .command(Cmd.enhance), .command(Cmd.stamps),
         ])
         controller.shareItems = { [weak owner] in owner?.shareItems() ?? [] }
     }
@@ -61,6 +61,9 @@ final class ScanToolbar: NSObject, NSSharingServicePickerDelegate {
             scanners.lastItem?.isEnabled = false
             scanners.autoenablesItems = false
         }
+        // The reason Scan is off, where the scanner is chosen.
+        scanners.toolTip = list.isEmpty && DeviceManager.shared.finishedLocalSearch
+            ? L("Connect a scanner or turn it on. You can also scan with your iPhone or import images.") : L("Scanner")
         for s in list {
             let item = NSMenuItem(title: s.name, action: #selector(ScanWindowController.selectScannerAction(_:)), keyEquivalent: "")
             item.representedObject = s

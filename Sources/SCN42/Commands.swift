@@ -28,6 +28,9 @@ enum Cmd {
     static let importFiles = Command(L("Import Images or PDF…"), #selector(W.importAction(_:)), symbol: "square.and.arrow.down", shortcut: Shortcut("i", [.command, .shift]))
     static let save = Command(L("Save…"), #selector(W.saveDocument(_:)), symbol: "square.and.arrow.down.on.square", shortcut: Shortcut("s"),
                               toolTip: L("Save the document"), label: L("Save"))
+    /// The title bar's one action (Apple design, 2026-12-19): the save sheet proposes a name from the first recognised line.
+    static let savePDF = Command(L("Save PDF…"), #selector(W.saveDocument(_:)), symbol: "square.and.arrow.down",
+                                 toolTip: L("Save the pages as one PDF"), label: L("Save PDF"))
     static let export = Command(L("Export…"), #selector(W.exportAction(_:)), symbol: "square.and.arrow.up.on.square", shortcut: Shortcut("e", [.command, .shift]))
     static let exportText = Command(L("Export Text…"), #selector(W.exportTextAction(_:)), symbol: "doc.plaintext")
     static let mail = Command(L("Send by Mail…"), #selector(W.mailAction(_:)), symbol: "envelope")

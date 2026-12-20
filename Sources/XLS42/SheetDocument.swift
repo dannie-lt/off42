@@ -3,7 +3,10 @@ import Shared
 
 @objc(SheetDocument)
 final class SheetDocument: NSDocument {
-    var workbook = Workbook()
+    // Any mutation outside applyInput (including a nested edit, import or undo)
+    // invalidates the fast path for subsequent constant edits.
+    private var constantsOnly = false
+    var workbook = Workbook() { didSet { constantsOnly = false } }
 
     override init() {
         super.init()
@@ -112,7 +115,7 @@ final class SheetDocument: NSDocument {
     }
 
     override func read(from data: Data, ofType typeName: String) throws {
-        let restored = Calculator.recalculate(try SpreadsheetFile.read(data, typeName: typeName))
+        let restored = try SpreadsheetFile.readCalculated(data, typeName: typeName)
         // Failed reads leave the live editor intact; successful Revert discards its draft.
         editor?.grid.cancelEdit()
         workbook = restored
@@ -141,14 +144,88 @@ final class SheetDocument: NSDocument {
         return try SpreadsheetFile.writePackage(workbook, ods: typeName.contains("opendocument") || typeName.lowercased().hasSuffix("ods"))
     }
 
+    /// Called after the editor has checked protection, array membership and validation.
+    func applyInput(_ input: String, at ref: CellRef, sheet targetIndex: Int) {
+        var cell = workbook.sheets[targetIndex][ref]
+        if workbook.sheets[targetIndex].arrays[ref] != nil { cell.array = false }
+        cell.input = input
+        cell.value = input.hasPrefix("=") && input.count > 1 ? .empty : XLSX.constant(input, date1904: workbook.date1904)
+        if cell.style.numberFormat == "General", !input.hasPrefix("=") {
+            let t = input.trimmingCharacters(in: .whitespaces)
+            if t.hasSuffix("%"), case .number = cell.value { cell.style.numberFormat = t.contains(".") || t.contains(",") ? "0.00%" : "0%" }
+            else if case .number = cell.value, Double(t.replacingOccurrences(of: ",", with: ".")) == nil, DateMath.parse(t, date1904: workbook.date1904) != nil {
+                cell.style.numberFormat = t.contains(":") ? "dd.mm.yyyy hh:mm" : "dd.mm.yyyy"
+            }
+        }
+        let name = L("Typing")
+        guard let previous = inputState(sheet: targetIndex, ref: ref) else {
+            change(name) { wb in
+                wb.sheets[targetIndex].arrays[ref] = nil
+                wb.sheets[targetIndex][ref] = cell
+            }
+            return
+        }
+        if cell.isFormula || previous.count > 1 {
+            // Clearing a neighbour can unblock a spill. Keep the old book only if
+            // recalculation actually creates a range outside our saved cells.
+            let old = workbook
+            workbook.sheets[targetIndex][ref] = cell
+            workbook = Calculator.recalculate(workbook)
+            if workbook.sheets.contains(where: { !$0.spills.isEmpty }) {
+                finishChange(name) { $0.restore(old, name: name) }
+                return
+            }
+        } else {
+            workbook.sheets[targetIndex][ref] = cell
+            constantsOnly = true
+        }
+        finishChange(name) { $0.restoreInput(previous, name: name) }
+    }
+
+    private struct InputCell {
+        let sheet: Int
+        let ref: CellRef
+        let cell: Cell?
+    }
+
+    /// Scalar recalculation can only change the cached values of formula cells.
+    /// Keep the original workbook path for arrays, spill cleanup and dense formulas.
+    private func inputState(sheet: Int, ref: CellRef) -> [InputCell]? {
+        var saved = [InputCell(sheet: sheet, ref: ref, cell: workbook.sheets[sheet].cells[ref])]
+        if constantsOnly { return saved }
+        for (index, source) in workbook.sheets.enumerated() {
+            guard source.arrays.isEmpty, source.spills.isEmpty else { return nil }
+            for (key, cell) in source.cells {
+                if cell.input.isEmpty && (cell.isBlank || !cell.value.isEmpty) { return nil }
+                guard cell.isFormula, index != sheet || key != ref else { continue }
+                guard saved.count < 1024 else { return nil }
+                saved.append(InputCell(sheet: index, ref: key, cell: cell))
+            }
+        }
+        return saved
+    }
+
+    private func restoreInput(_ saved: [InputCell], name: String) {
+        // Swap exact cells, including missing keys and volatile results. Never re-evaluate RAND on undo.
+        let inverse = saved.map { InputCell(sheet: $0.sheet, ref: $0.ref, cell: workbook.sheets[$0.sheet].cells[$0.ref]) }
+        for entry in saved { workbook.sheets[entry.sheet].cells[entry.ref] = entry.cell }
+        undoManager?.registerUndo(withTarget: self) { $0.restoreInput(inverse, name: name) }
+        undoManager?.setActionName(name)
+        editor?.workbookDidChange()
+    }
+
     /// Applies an undoable change to the workbook, recalculates and refreshes the window.
     func change(_ name: String, recalc: Bool = true, _ body: (inout Workbook) -> Void) {
         let old = workbook
         body(&workbook)
         // Formatting-only changes don't need a recalculation (big sheets stay fast).
         if recalc { workbook = Calculator.recalculate(workbook) }
+        finishChange(name) { $0.restore(old, name: name) }
+    }
+
+    private func finishChange(_ name: String, undo: @escaping (SheetDocument) -> Void) {
         undoManager?.beginUndoGrouping()
-        undoManager?.registerUndo(withTarget: self) { $0.restore(old, name: name) }
+        undoManager?.registerUndo(withTarget: self, handler: undo)
         undoManager?.setActionName(name)
         undoManager?.endUndoGrouping()
         editor?.workbookDidChange()

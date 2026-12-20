@@ -252,7 +252,7 @@ extension EditorWindowController {
         if let input = Self.ocrInput(page) {
             check(input !== page && input.rotation == 90 && input.bounds(for: .cropBox) == oldCrop, "OCR capture retains crop/rotation in an independent page")
             check(input.annotations.first is RedactOverlay && input.annotations.first !== redaction, "OCR capture retains an independent typed redaction overlay")
-            let result = Self.ocrPage(input)
+            let result = try? Self.ocrPage(input)
             check(result != nil && result?.rotation == 90 && result?.bounds(for: .cropBox) == oldCrop, "OCR output retains crop/rotation")
             check(page.rotation == 90 && page.bounds(for: .cropBox) == oldCrop && page.annotations.map(ObjectIdentifier.init) == oldAnnotations, "OCR rendering leaves live page geometry and annotation identities unchanged")
         } else { check(false, "OCR snapshot") }

@@ -30,8 +30,8 @@ final class InspectorController: NSViewController {
     // Slide
     private let layoutPopup = NSPopUpButton()
     private let bgKind = NSPopUpButton()
-    private let bgColor = ColorButton(symbol: "paintbrush.fill", toolTip: L("Background colour"), color: .white, allowsNone: false)
-    private let bgColor2 = ColorButton(symbol: "paintbrush", toolTip: L("Second gradient colour"), color: .gray, allowsNone: false)
+    private let bgColor = SwatchWell(toolTip: L("Background colour"), color: .white, allowsNone: false)
+    private let bgColor2 = SwatchWell(toolTip: L("Second gradient colour"), color: .gray, allowsNone: false)
     private let bgAngle = NSTextField()
     private let bgAll = NSButton(title: L("Apply to All Slides"), target: nil, action: nil)
     private let transKind = NSPopUpButton()
@@ -43,9 +43,9 @@ final class InspectorController: NSViewController {
     // Shape
     private let posX = NSTextField(), posY = NSTextField(), width = NSTextField(), height = NSTextField(), rotation = NSTextField()
     private let fillKind = NSPopUpButton()
-    private let fillColor = ColorButton(symbol: "paintbrush.fill", toolTip: L("Fill colour"), color: .systemBlue, allowsNone: false)
-    private let fillColor2 = ColorButton(symbol: "paintbrush", toolTip: L("Second gradient colour"), color: .white, allowsNone: false)
-    private let lineColor = ColorButton(symbol: "pencil.tip", toolTip: L("Line colour"), color: .black, allowsNone: true)
+    private let fillColor = SwatchWell(toolTip: L("Fill colour"), color: .systemBlue, allowsNone: false)
+    private let fillColor2 = SwatchWell(toolTip: L("Second gradient colour"), color: .white, allowsNone: false)
+    private let lineColor = SwatchWell(toolTip: L("Line colour"), color: .black, allowsNone: true)
     private let lineWidth = NSTextField()
     private let lineDash = NSPopUpButton()
     private let headPopup = NSPopUpButton(), tailPopup = NSPopUpButton()
@@ -55,10 +55,10 @@ final class InspectorController: NSViewController {
     private let mediaHeader = NSTextField(labelWithString: L("Media"))
     private let mediaAutoplay = NSButton(checkboxWithTitle: L("Play automatically"), target: nil, action: nil)
     private let mediaLoop = NSButton(checkboxWithTitle: L("Loop"), target: nil, action: nil)
-    private var mediaGrid = NSGridView()
+    private var mediaGrid = NSStackView()
     // Chart
     private let chartHeader = NSTextField(labelWithString: L("Chart"))
-    private var chartGrid = NSGridView()
+    private var chartGrid = NSStackView()
     private let chartType = NSPopUpButton(), chartStack = NSPopUpButton(), chartLegend = NSPopUpButton(), chartLabels = NSPopUpButton()
     private let chartTitle = NSTextField(), catTitle = NSTextField(), valTitle = NSTextField()
     private let chartGridlines = NSButton(checkboxWithTitle: L("Gridlines"), target: nil, action: nil)
@@ -69,7 +69,7 @@ final class InspectorController: NSViewController {
     private let fontPopup = NSPopUpButton()
     private let sizeStepper = SizeStepper(toolTip: L("Font size"))
     private let styleButtons = NSSegmentedControl()
-    private let textColor = ColorButton(symbol: "textformat", toolTip: L("Text colour"), color: .black, allowsNone: false)
+    private let textColor = SwatchWell(toolTip: L("Text colour"), color: .black, allowsNone: false)
     private let alignSeg = NSSegmentedControl()
     private let anchorSeg = NSSegmentedControl()
     private let bulletPopup = NSPopUpButton()
@@ -122,14 +122,25 @@ final class InspectorController: NSViewController {
         scroll.drawsBackground = false
         flipped.translatesAutoresizingMaskIntoConstraints = false
         flipped.widthAnchor.constraint(equalTo: scroll.contentView.widthAnchor).isActive = true
+        // A glass card floating over the stage (Apple system, radius 14), not a full-height column.
         let effect = NSVisualEffectView()
-        effect.material = .sidebar
-        effect.blendingMode = .behindWindow
+        effect.material = .popover
+        effect.blendingMode = .withinWindow
+        effect.state = .active
+        effect.wantsLayer = true
+        effect.layer?.cornerRadius = Stage42.cardRadius
+        effect.layer?.cornerCurve = .continuous
+        effect.layer?.masksToBounds = true
+        effect.layer?.borderWidth = 0.5
+        effect.layer?.borderColor = NSColor.white.withAlphaComponent(0.14).cgColor
+        effect.setAccessibilityElement(true)
+        effect.setAccessibilityRole(.group)
+        effect.setAccessibilityLabel(L("Inspector"))
         scroll.translatesAutoresizingMaskIntoConstraints = false
         effect.addSubview(scroll)
         NSLayoutConstraint.activate([
             scroll.leadingAnchor.constraint(equalTo: effect.leadingAnchor), scroll.trailingAnchor.constraint(equalTo: effect.trailingAnchor),
-            scroll.topAnchor.constraint(equalTo: effect.safeAreaLayoutGuide.topAnchor), scroll.bottomAnchor.constraint(equalTo: effect.bottomAnchor),
+            scroll.topAnchor.constraint(equalTo: effect.topAnchor, constant: 4), scroll.bottomAnchor.constraint(equalTo: effect.bottomAnchor),
         ])
         view = effect
         tabChanged()
@@ -144,23 +155,11 @@ final class InspectorController: NSViewController {
         return t
     }
 
-    private func grid(_ rows: [(String, [NSView])]) -> NSGridView {
-        let g = NSGridView(views: rows.map { r -> [NSView] in
-            let l = NSTextField(labelWithString: r.0.trimmingCharacters(in: CharacterSet(charactersIn: ":：")))
-            l.font = .systemFont(ofSize: 12)
-            l.textColor = .secondaryLabelColor
-            let stack = NSStackView(views: r.1)
-            stack.spacing = 6
-            return [l, stack]
-        })
-        g.rowSpacing = 8
-        g.columnSpacing = 10
-        g.column(at: 0).xPlacement = .trailing
-        g.rowAlignment = .none
-        for i in 0..<g.numberOfRows { g.row(at: i).yPlacement = .center }
-        g.column(at: 0).width = 112
-        return g
-    }
+    /// One field per line, its label above it (Apple system inspector).
+    private func grid(_ rows: [(String, [NSView])]) -> NSStackView { InspectorFields.make(rows.map { [$0] }) }
+
+    /// Lines of one or two short fields side by side, labels above.
+    private func fields(_ lines: [[(String, [NSView])]]) -> NSStackView { InspectorFields.make(lines) }
 
     private func popup(_ p: NSPopUpButton, _ titles: [String], _ action: Selector, width: CGFloat = 150) {
         p.removeAllItems()
@@ -189,7 +188,7 @@ final class InspectorController: NSViewController {
     }
 
     private func buildSlidePane() {
-        popup(layoutPopup, [], #selector(layoutChanged), width: 190)
+        popup(layoutPopup, [], #selector(layoutChanged), width: 160)
         popup(bgKind, [L("Master"), L("None"), L("Colour"), L("Gradient"), L("Picture…")], #selector(backgroundChanged), width: 110)
         for b in [bgColor, bgColor2] { b.target = self; b.action = #selector(backgroundChanged) }
         field(bgAngle, #selector(backgroundChanged), width: 44)
@@ -211,8 +210,8 @@ final class InspectorController: NSViewController {
         hideSlide.action = #selector(hideChanged)
         slidePane.setViews([
             header(L("Layout")), grid([(L("Layout:"), [layoutPopup])]),
-            header(L("Background")), grid([(L("Fill:"), [bgKind, bgColor, bgColor2]), (L("Angle:"), [bgAngle, unit("°")]), ("", [bgAll])]),
-            header(L("Transition")), grid([(L("Effect:"), [transKind]), (L("Duration:"), [transDuration, transStepper, unit(L("s"))]), (L("Direction:"), [transDirection])]),
+            header(L("Background")), grid([(L("Fill:"), [bgKind])]), bgColor, bgColor2, grid([(L("Angle:"), [bgAngle, unit("°")]), ("", [bgAll])]),
+            header(L("Transition")), fields([[(L("Effect:"), [transKind]), (L("Duration:"), [transDuration, transStepper, unit(L("s"))])], [(L("Direction:"), [transDirection])]]),
             hideSlide,
         ], in: .top)
     }
@@ -235,7 +234,7 @@ final class InspectorController: NSViewController {
         corner.target = self
         corner.action = #selector(cornerChanged)
         corner.isContinuous = false
-        for s in [opacity, corner] { s.translatesAutoresizingMaskIntoConstraints = false; s.widthAnchor.constraint(equalToConstant: 140).isActive = true }
+        for s in [opacity, corner] { s.translatesAutoresizingMaskIntoConstraints = false; s.widthAnchor.constraint(equalToConstant: 120).isActive = true }
         shadow.target = self
         shadow.action = #selector(shadowChanged)
         noSelection.textColor = .secondaryLabelColor
@@ -243,7 +242,7 @@ final class InspectorController: NSViewController {
         popup(chartType, ChartKind.allCases.map(\.name), #selector(chartChanged), width: 150)
         popup(chartStack, [L("Clustered"), L("Stacked"), L("100% Stacked")], #selector(chartChanged), width: 150)
         popup(chartLegend, [L("None"), L("Right"), L("Bottom"), L("Top"), L("Left")], #selector(chartChanged), width: 110)
-        popup(chartLabels, [L("None"), L("Values"), L("Percentages")], #selector(chartChanged), width: 130)
+        popup(chartLabels, [L("None"), L("Values"), L("Percentages")], #selector(chartChanged), width: 120)
         for f in [chartTitle, catTitle, valTitle] {
             f.target = self; f.action = #selector(chartChanged)
             f.translatesAutoresizingMaskIntoConstraints = false
@@ -258,9 +257,9 @@ final class InspectorController: NSViewController {
         chartData.controlSize = .small
         chartHeader.font = .systemFont(ofSize: 13, weight: .bold)
         chartHeader.textColor = .labelColor
-        chartGrid = grid([(L("Type:"), [chartType]), (L("Stacking:"), [chartStack]), (L("Title:"), [chartTitle]), (L("Legend:"), [chartLegend]),
-                          (L("Data labels:"), [chartLabels]), (L("Category axis:"), [catTitle]), (L("Value axis:"), [valTitle]),
-                          ("", [chartGridlines]), ("", [chartData])])
+        chartGrid = fields([[(L("Type:"), [chartType])], [(L("Stacking:"), [chartStack])], [(L("Title:"), [chartTitle])],
+                            [(L("Legend:"), [chartLegend]), (L("Data labels:"), [chartLabels])],
+                            [(L("Category axis:"), [catTitle])], [(L("Value axis:"), [valTitle])], [("", [chartGridlines])], [("", [chartData])]])
         mediaHeader.font = .systemFont(ofSize: 13, weight: .bold)
         mediaHeader.textColor = .labelColor
         for b in [mediaAutoplay, mediaLoop] { b.target = self; b.action = #selector(mediaChanged) }
@@ -271,9 +270,9 @@ final class InspectorController: NSViewController {
             chartHeader, chartGrid,
             header(L("Size and Position")),
             grid([(L("Position:"), [posX, posY, unit(L("cm"))]), (L("Size:"), [width, height, unit(L("cm"))]), (L("Rotation:"), [rotation, unit("°")])]),
-            header(L("Fill")), grid([(L("Fill:"), [fillKind, fillColor, fillColor2])]),
-            header(L("Line")), grid([(L("Colour:"), [lineColor, lineWidth, unit(L("pt"))]), (L("Dash:"), [lineDash]), (L("Start:"), [headPopup]), (L("End:"), [tailPopup])]),
-            header(L("Effects")), grid([(L("Opacity:"), [opacity]), (L("Corners:"), [corner]), ("", [shadow])]),
+            header(L("Fill")), grid([(L("Fill:"), [fillKind])]), fillColor, fillColor2,
+            header(L("Line")), lineColor, fields([[(L("Width:"), [lineWidth, unit(L("pt"))]), (L("Dash:"), [lineDash])], [(L("Start:"), [headPopup]), (L("End:"), [tailPopup])]]),
+            header(L("Effects")), fields([[(L("Opacity:"), [opacity]), (L("Corners:"), [corner])], [("", [shadow])]]),
         ], in: .top)
     }
 
@@ -309,15 +308,15 @@ final class InspectorController: NSViewController {
         anchorSeg.action = #selector(anchorChanged)
         popup(bulletPopup, [L("None"), L("Bullets"), L("Numbers")], #selector(bulletChanged), width: 110)
         popup(spacingPopup, ["0.9", "1.0", "1.15", "1.5", "2.0"], #selector(spacingChanged), width: 80)
-        popup(autofitPopup, [L("Do Not Autofit"), L("Shrink Text on Overflow"), L("Resize Shape to Fit Text")], #selector(autofitChanged), width: 172)
+        popup(autofitPopup, [L("Do Not Autofit"), L("Shrink Text on Overflow"), L("Resize Shape to Fit Text")], #selector(autofitChanged), width: 160)
         noText.textColor = .secondaryLabelColor
         noText.preferredMaxLayoutWidth = 220
         textPane.setViews([
             noText,
             header(L("Font")),
-            grid([(L("Font:"), [fontPopup]), (L("Size:"), [sizeStepper, textColor]), (L("Style:"), [styleButtons])]),
+            fields([[(L("Font:"), [fontPopup])], [(L("Style:"), [styleButtons]), (L("Size:"), [sizeStepper])]]), textColor,
             header(L("Paragraph")),
-            grid([(L("Align:"), [alignSeg]), (L("Vertical:"), [anchorSeg]), (L("Bullets:"), [bulletPopup]), (L("Spacing:"), [spacingPopup])]),
+            fields([[(L("Align:"), [alignSeg]), (L("Vertical:"), [anchorSeg])], [(L("Bullets:"), [bulletPopup]), (L("Spacing:"), [spacingPopup])]]),
             header(L("Text Box")), grid([(L("Autofit:"), [autofitPopup])]),
         ], in: .top)
     }
@@ -435,6 +434,9 @@ final class InspectorController: NSViewController {
         let deck = owner.deck
         let slide = owner.currentSlide
         let master = owner.mode == .master
+        // Colour wells offer the deck's theme colours: text and background, then the six accents.
+        let palette = ["dk1", "lt1", "accent1", "accent2", "accent3", "accent4", "accent5", "accent6"].map { PColor(scheme: $0).resolved(deck.theme) }
+        for well in [bgColor, bgColor2, fillColor, fillColor2, lineColor, textColor] { well.palette = palette }
         commentsPane.reload()
         reloadAnimations()
         reloadDocument()
@@ -557,10 +559,7 @@ final class InspectorController: NSViewController {
     }
 
     /// Hides the grid row holding `view`.
-    private func setRowHidden(_ view: NSView, _ hidden: Bool) {
-        guard let stack = view.superview, let grid = stack.superview as? NSGridView, let cell = grid.cell(for: stack) else { return }
-        cell.row?.isHidden = hidden
-    }
+    private func setRowHidden(_ view: NSView, _ hidden: Bool) { InspectorFields.field(containing: view)?.isHidden = hidden }
 
     // MARK: - Slide actions
 
@@ -805,3 +804,66 @@ extension NSMenuItem {
         return i
     }
 }
+
+/// Inspector field layout (Apple system, 2026-12-19): the label above its control in secondary 11 pt, 4 pt apart;
+/// lines 10 pt apart; two short fields share a line in fixed columns so the second column lines up.
+enum InspectorFields {
+    static let firstColumn: CGFloat = 136
+    static let columnGap: CGFloat = 12
+
+    static func make(_ lines: [[(String, [NSView])]]) -> NSStackView {
+        let rows: [NSView] = lines.map { line in
+            let cells = line.enumerated().map { i, f in field(f.0, f.1, width: line.count > 1 && i == 0 ? firstColumn : nil) }
+            if cells.count == 1 { return cells[0] }
+            let pair = NSStackView(views: cells)
+            pair.orientation = .horizontal
+            pair.alignment = .top
+            pair.spacing = columnGap
+            return pair
+        }
+        let stack = NSStackView(views: rows)
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 10
+        return stack
+    }
+
+    static func field(_ label: String, _ controls: [NSView], width: CGFloat?) -> NSView {
+        let row = NSStackView(views: controls)
+        row.spacing = 6
+        row.alignment = .centerY
+        var views: [NSView] = []
+        let name = label.trimmingCharacters(in: CharacterSet(charactersIn: ":： "))
+        if !name.isEmpty {
+            let l = NSTextField(labelWithString: name)
+            l.font = .systemFont(ofSize: 11, weight: .medium)
+            l.textColor = .secondaryLabelColor
+            l.lineBreakMode = .byTruncatingTail
+            views.append(l)
+        }
+        views.append(row)
+        let f = InspectorField(views: views)
+        f.orientation = .vertical
+        f.alignment = .leading
+        f.spacing = 4
+        if let first = views.first as? NSTextField, views.count > 1 {
+            f.setAccessibilityLabel(first.stringValue)
+            controls.first?.setAccessibilityTitleUIElement(first)
+        }
+        if let width {
+            f.translatesAutoresizingMaskIntoConstraints = false
+            f.widthAnchor.constraint(equalToConstant: width).isActive = true
+        }
+        return f
+    }
+
+    /// The labelled field holding `view` (to hide a whole field with its label).
+    static func field(containing view: NSView) -> InspectorField? {
+        var v: NSView? = view.superview
+        while let cur = v, !(cur is InspectorField) { v = cur.superview }
+        return v as? InspectorField
+    }
+}
+
+/// A label with its control(s).
+final class InspectorField: NSStackView {}

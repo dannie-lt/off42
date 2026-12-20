@@ -44,7 +44,26 @@ public final class StripButton: NSButton {
 
     public var isOn: Bool = false { didSet { needsDisplay = true } }
 
-    public override var intrinsicContentSize: NSSize { NSSize(width: dropDown == nil ? 30 : 38, height: 26) }
+    /// In the floating dock (Apple system, 2026-12-19) a button shows its name under the icon.
+    public var dockLabel: String? {
+        didSet {
+            constraints.first { $0.firstAttribute == .height }?.constant = intrinsicContentSize.height
+            invalidateIntrinsicContentSize()
+            needsUpdateConstraints = true
+            needsDisplay = true
+            setAccessibilityLabel(dockLabel ?? toolTip)
+        }
+    }
+
+    static let dockFont = NSFont.systemFont(ofSize: 10.5, weight: .medium)
+
+    public override var intrinsicContentSize: NSSize {
+        if let dockLabel {
+            let w = (dockLabel as NSString).size(withAttributes: [.font: Self.dockFont]).width
+            return NSSize(width: min(max(46, ceil(w) + 14), 92), height: 46)
+        }
+        return NSSize(width: dropDown == nil ? 30 : 38, height: 26)
+    }
 
     public override func updateConstraints() {
         constraints.first { $0.firstAttribute == .width }?.constant = intrinsicContentSize.width
@@ -63,7 +82,9 @@ public final class StripButton: NSButton {
     public override func mouseDown(with event: NSEvent) {
         if let dropDown {
             needsDisplay = true
-            dropDown.popUp(positioning: nil, at: NSPoint(x: 0, y: bounds.maxY + 4), in: self)
+            // In the bottom dock the menu opens upwards, above the button.
+            let y: CGFloat = dockLabel == nil ? bounds.maxY + 4 : (isFlipped ? -4 - dropDown.size.height : bounds.maxY + 4 + dropDown.size.height)
+            dropDown.popUp(positioning: nil, at: NSPoint(x: 0, y: y), in: self)
             hovering = false
             return
         }
@@ -72,7 +93,8 @@ public final class StripButton: NSButton {
 
     public override func draw(_ dirtyRect: NSRect) {
         let r = bounds.insetBy(dx: 0.5, dy: 0.5)
-        let path = NSBezierPath(roundedRect: r, xRadius: 6, yRadius: 6)
+        let radius: CGFloat = dockLabel == nil ? 6 : Stage42.buttonRadius
+        let path = NSBezierPath(roundedRect: r, xRadius: radius, yRadius: radius)
         if isOn {
             NSColor.controlAccentColor.withAlphaComponent(0.18).setFill()
             path.fill()
@@ -83,8 +105,21 @@ public final class StripButton: NSButton {
         guard let image else { return }
         let tint: NSColor = !isEnabled ? .tertiaryLabelColor : isOn ? .controlAccentColor : .labelColor
         let size = image.size
-        let iconX = dropDown == nil ? (bounds.width - size.width) / 2 : 7
-        let rect = NSRect(x: iconX, y: (bounds.height - size.height) / 2, width: size.width, height: size.height)
+        let iconX = dropDown == nil || dockLabel != nil ? (bounds.width - size.width) / 2 : 7
+        var rect = NSRect(x: iconX, y: (bounds.height - size.height) / 2, width: size.width, height: size.height)
+        if let dockLabel {
+            // Flipped (NSButton): icon at the top, name below it.
+            // Icon and name are centred as one block, so buttons of any height line up with their neighbours.
+            let block = size.height + 3 + 14
+            let top = ((bounds.height - block) / 2).rounded()
+            rect.origin.y = isFlipped ? top : bounds.height - top - size.height
+            let style = NSMutableParagraphStyle()
+            style.alignment = .center
+            style.lineBreakMode = .byTruncatingTail
+            let labelY: CGFloat = isFlipped ? top + size.height + 3 : bounds.height - top - size.height - 3 - 14
+            (dockLabel as NSString).draw(in: NSRect(x: 3, y: labelY, width: bounds.width - 6, height: 14),
+                                         withAttributes: [.font: Self.dockFont, .foregroundColor: tint, .paragraphStyle: style])
+        }
         let tinted = NSImage(size: size, flipped: false) { b in
             image.draw(in: b)
             tint.set()
@@ -92,7 +127,7 @@ public final class StripButton: NSButton {
             return true
         }
         tinted.draw(in: rect)
-        if dropDown != nil {
+        if dropDown != nil && dockLabel == nil {
             let chevron = NSImage.suite("chevron.down", nil, pointSize: 7)
             if let chevron {
                 let c = NSImage(size: chevron.size, flipped: false) { b in

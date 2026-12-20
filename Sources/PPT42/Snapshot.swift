@@ -16,7 +16,7 @@ extension DeckWindowController {
             if let m = modes[v] { setMode(m) }
         }
         if env["K42_NOTES"] == "0", notesShown { setNotesShown(false) }
-        if env["K42_FORMAT"] == "0" { formatBar.strip.isShown = false }
+        if env["K42_FORMAT"] == "0" { formatBarEnabled = false; placeFormatDock() }
         if let t = env["K42_THEME"].flatMap(Int.init) { themeAction(NSMenuItem.tagged(t)) }
         if let sel = env["K42_SELECT"] {
             let objs = displayedSlide.objects
@@ -218,6 +218,7 @@ extension DeckWindowController {
         case "audittext": if !auditTextAndTables() { exit(1) }
         case "auditfiles": if PPTFilesAudit.runUI(self) != 0 { exit(1) }
         case "auditinspector": if !auditInspector() { exit(1) }
+        case "auditstage": if auditStage().failures > 0 { exit(1) }
         case "mode": setMode(ViewMode(rawValue: Int(arg) ?? 0) ?? .normal)
         default: print("unknown command: \(cmd)")
         }

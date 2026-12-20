@@ -209,13 +209,23 @@ final class PreviewController: NSViewController {
     private var imageSize: CGSize = .zero
     /// The shown image or its zoom changed (status bar zoom).
     var onZoomChange: (() -> Void)?
+    /// Room kept free at the bottom of the stage for the floating dock: the page fits above it and never
+    /// scrolls under it.
+    var bottomInset: CGFloat = 0 {
+        didSet {
+            guard bottomInset != oldValue else { return }
+            scrollBottom?.constant = -bottomInset
+            view.layoutSubtreeIfNeeded()
+        }
+    }
+    private var scrollBottom: NSLayoutConstraint?
 
-    static let background = NSColor(name: "SCN42.previewBackground") { a in
-        a.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? NSColor(white: 0.13, alpha: 1) : NSColor(white: 0.90, alpha: 1)
+    static let background = NSColor(name: "SCN42.previewBackground") {
+        _ in NSColor(white: 0.11, alpha: 1)   // the dark stage (Apple design, 2026-12-19)
     }
 
     override func loadView() {
-        let root = NSView()
+        let root = StageView()
         scroll.contentView = CenteringClipView()
         scroll.documentView = canvas
         scroll.hasVerticalScroller = true
@@ -248,14 +258,21 @@ final class PreviewController: NSViewController {
         }
         NSLayoutConstraint.activate([
             scroll.leadingAnchor.constraint(equalTo: root.leadingAnchor), scroll.trailingAnchor.constraint(equalTo: root.trailingAnchor),
-            scroll.topAnchor.constraint(equalTo: root.topAnchor), scroll.bottomAnchor.constraint(equalTo: root.bottomAnchor),
-            empty.centerXAnchor.constraint(equalTo: root.centerXAnchor), empty.centerYAnchor.constraint(equalTo: root.centerYAnchor, constant: -20),
+            scroll.topAnchor.constraint(equalTo: root.topAnchor),
+            empty.centerXAnchor.constraint(equalTo: root.centerXAnchor), empty.centerYAnchor.constraint(equalTo: scroll.centerYAnchor, constant: -10),
             empty.widthAnchor.constraint(lessThanOrEqualTo: root.widthAnchor, constant: -48),
             emptyHint.widthAnchor.constraint(lessThanOrEqualToConstant: 380),
         ])
+        let bottom = scroll.bottomAnchor.constraint(equalTo: root.bottomAnchor)
+        bottom.isActive = true
+        scrollBottom = bottom
         view = root
         NotificationCenter.default.addObserver(self, selector: #selector(resized), name: NSView.frameDidChangeNotification, object: scroll)
         scroll.postsFrameChangedNotifications = true
+        // A pinch ends any pinned Actual Size: from then on the user's zoom is kept as it is.
+        NotificationCenter.default.addObserver(forName: NSScrollView.willStartLiveMagnifyNotification, object: scroll, queue: .main) { [weak self] _ in
+            self?.targetFactor = nil
+        }
     }
 
     func show(_ image: CGImage?, areas: [CGRect]? = nil) {
@@ -268,7 +285,7 @@ final class PreviewController: NSViewController {
         imageSize = image.map { CGSize(width: $0.width, height: $0.height) } ?? .zero
         canvas.isHidden = image == nil
         empty.isHidden = image != nil
-        if changed { scroll.magnification = 1 }
+        if changed { targetFactor = nil; scroll.magnification = 1 }
         layoutCanvas()
         onZoomChange?()
     }
@@ -287,18 +304,26 @@ final class PreviewController: NSViewController {
     }
 
     @objc private func resized() {
-        let m = scroll.magnification
+        // At fit (magnification 1) the page refits; at any other zoom the scan keeps its zoom factor (image pixels
+        // per screen pixel), so Actual Size stays 1:1 when the stage changes size (the dock inset, the page strip).
+        // A zoom being animated (Actual Size) is read from its target, not from the frame in flight.
+        let factor = targetFactor ?? zoomFactor
+        let fit = targetFactor == nil && abs(scroll.magnification - 1) < 0.0001
         layoutCanvas()
-        scroll.magnification = m
+        if fit { scroll.magnification = 1 } else if let factor { setZoomFactor(factor, keepTarget: targetFactor != nil) }
         onZoomChange?()
     }
 
     func zoom(by factor: CGFloat) {
         guard factor.isFinite, factor > 0, canvas.image != nil else { return }
+        targetFactor = nil
         scroll.animator().magnification = min(scroll.maxMagnification, max(scroll.minMagnification, scroll.magnification * factor))
     }
-    func zoomToFit() { scroll.animator().magnification = 1 }
+    func zoomToFit() { targetFactor = nil; scroll.animator().magnification = 1 }
+    /// The zoom factor Actual Size asked for, kept while the stage resizes under it.
+    private var targetFactor: CGFloat?
     func actualSize() {
+        targetFactor = 1
         guard canvas.frame.width > 0, let scale = view.window?.backingScaleFactor else { return }
         let magnification = imageSize.width / scale / canvas.frame.width
         guard magnification.isFinite, magnification > 0 else { return }
@@ -313,12 +338,22 @@ final class PreviewController: NSViewController {
         return scroll.magnification * canvas.frame.width * scale / imageSize.width
     }
 
-    func setZoomFactor(_ z: CGFloat) {
+    func setZoomFactor(_ z: CGFloat, keepTarget: Bool = false) {
+        if !keepTarget { targetFactor = nil }
         guard canvas.frame.width > 0, imageSize.width > 0, let scale = view.window?.backingScaleFactor else { return }
         let magnification = z * imageSize.width / scale / canvas.frame.width
         guard magnification.isFinite, magnification > 0 else { return }
         scroll.minMagnification = min(scroll.minMagnification, magnification)
         scroll.maxMagnification = max(scroll.maxMagnification, magnification)
         scroll.magnification = magnification
+    }
+}
+
+/// The stage behind the preview: the same dark grey fills the band the dock floats over.
+final class StageView: NSView {
+    override var isOpaque: Bool { true }
+    override func draw(_ dirtyRect: NSRect) {
+        PreviewController.background.setFill()
+        dirtyRect.fill()
     }
 }

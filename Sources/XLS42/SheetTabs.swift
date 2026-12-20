@@ -1,22 +1,25 @@
 import AppKit
 import Shared
 
-/// Sheet tabs under the grid (approved 2026-12-08, canvas page "XLS42"): "+" on the left; the open sheet is a white
-/// tab that hangs from the grid (it continues the sheet: no top edge, rounded bottom corners); the other sheets are
-/// text separated by thin lines. A coloured dot shows the tab colour. Dragging a tab reorders the sheets, a double
-/// click renames it in place, the context menu holds the other sheet commands.
+/// Sheet tabs (Apple system, canvas sketch "XLS42" marker 4, 2026-12-19): rectangular segments in a small floating
+/// panel at the lower left — the open sheet is a raised white segment, the others plain text, "+" at the end; no
+/// grey strip and no underline. A coloured dot shows the tab colour. Dragging a tab reorders the sheets, a double
+/// click renames it in place, the context menu holds the other sheet commands; the panel scrolls sideways when the
+/// sheets do not fit.
 final class SheetTabBar: NSView, NSTextFieldDelegate {
     struct Tab { let index: Int; let name: String; let color: NSColor? }
 
-    var tabs: [Tab] = [] { didSet { cancelRename(); needsLayout = true; needsDisplay = true; updateAccessibility() } }
-    var selected = 0 { didSet { needsDisplay = true; updateAccessibility() } }
+    var tabs: [Tab] = [] { didSet { cancelRename(); needsLayout = true; needsDisplay = true; invalidateIntrinsicContentSize(); updateAccessibility() } }
+    var selected = 0 { didSet { needsLayout = true; needsDisplay = true; invalidateIntrinsicContentSize(); updateAccessibility() } }
+    /// Horizontal scroll of the segments when they are wider than the panel.
+    private var offset: CGFloat = 0
     var onSelect: ((Int) -> Void)?
     var onAdd: (() -> Void)?
     var onMove: ((Int, Int) -> Void)?           // sheet index, insert before sheet index
     var onRename: ((Int, String) -> Void)?
     var menuFor: ((Int) -> NSMenu?)?
 
-    static let height: CGFloat = 30
+    static let height: CGFloat = 34
     private let addButton = NSButton()
     private var frames: [NSRect] = []
     private var drag: (tab: Int, start: NSPoint, moved: Bool)?
@@ -26,7 +29,7 @@ final class SheetTabBar: NSView, NSTextFieldDelegate {
 
     override init(frame: NSRect) {
         super.init(frame: frame)
-        addButton.image = Theme42.symbol("plus", size: 13)
+        addButton.image = Theme42.symbol("plus", size: 12)
         addButton.isBordered = false
         addButton.bezelStyle = .accessoryBarAction
         addButton.contentTintColor = .secondaryLabelColor
@@ -50,72 +53,97 @@ final class SheetTabBar: NSView, NSTextFieldDelegate {
     private var font: NSFont { .systemFont(ofSize: 12) }
     private var boldFont: NSFont { .systemFont(ofSize: 12, weight: .semibold) }
 
+    private func segmentWidth(_ tab: Tab) -> CGFloat {
+        ceil((tab.name as NSString).size(withAttributes: [.font: boldFont]).width) + 28 + (tab.color != nil ? 13 : 0)
+    }
+
+    private var contentWidth: CGFloat { tabs.reduce(3) { $0 + segmentWidth($1) + 2 } + 30 }
+
+    override var intrinsicContentSize: NSSize { NSSize(width: contentWidth, height: Self.height) }
+
     override func layout() {
         super.layout()
-        addButton.frame = NSRect(x: 8, y: 1, width: 28, height: 28)
-        var x: CGFloat = 40
-        frames = tabs.enumerated().map { i, tab in
-            let on = tab.index == selected
-            let w = ceil((tab.name as NSString).size(withAttributes: [.font: on ? boldFont : font]).width) + 32 + (tab.color != nil ? 13 : 0)
-            defer { x += w }
-            return NSRect(x: x, y: 0, width: w, height: bounds.height)
+        let room = bounds.width - 30
+        let total = contentWidth - 30
+        // Keep the open sheet in view when the segments do not fit.
+        if total <= room { offset = 0 } else {
+            var x: CGFloat = 3
+            for tab in tabs {
+                let w = segmentWidth(tab)
+                if tab.index == selected {
+                    if x - offset < 0 { offset = x - 3 }
+                    if x + w - offset > room { offset = x + w - room }
+                }
+                x += w + 2
+            }
+            offset = max(0, min(offset, total - room))
         }
+        var x: CGFloat = 3 - offset
+        frames = tabs.map { tab in
+            let w = segmentWidth(tab)
+            defer { x += w + 2 }
+            return NSRect(x: x, y: 3, width: w, height: bounds.height - 6)
+        }
+        addButton.frame = NSRect(x: min(x, bounds.width - 30), y: 3, width: 28, height: bounds.height - 6)
         if let renaming, let field = renameField, let i = tabs.firstIndex(where: { $0.index == renaming }) {
-            field.frame = frames[i].insetBy(dx: 8, dy: 4).offsetBy(dx: 0, dy: -1)
+            field.frame = frames[i].insetBy(dx: 6, dy: 2)
         }
     }
 
+    override func scrollWheel(with event: NSEvent) {
+        let delta = abs(event.scrollingDeltaX) > abs(event.scrollingDeltaY) ? event.scrollingDeltaX : event.scrollingDeltaY
+        guard contentWidth > bounds.width, delta != 0 else { super.scrollWheel(with: event); return }
+        offset = max(0, min(offset - delta, contentWidth - bounds.width))
+        // layout() keeps the open sheet in view; scrolling by hand only moves within the overflow.
+        var x: CGFloat = 3 - offset
+        frames = tabs.map { tab in
+            let w = segmentWidth(tab)
+            defer { x += w + 2 }
+            return NSRect(x: x, y: 3, width: w, height: bounds.height - 6)
+        }
+        addButton.frame.origin.x = min(x, bounds.width - 30)
+        needsDisplay = true
+    }
+
     override func draw(_ dirtyRect: NSRect) {
-        NSColor.windowBackgroundColor.setFill()
-        bounds.fill()
-        let line = NSColor.separatorColor
-        line.setFill()
-        NSRect(x: 0, y: 0, width: bounds.width, height: 1).fill()
         if frames.count != tabs.count { layout() }
+        NSGraphicsContext.saveGraphicsState()
+        NSBezierPath(rect: NSRect(x: 0, y: 0, width: bounds.width - 30, height: bounds.height)).addClip()
         let sheetColor = NSColor(name: nil) { SheetPalette.current($0).background }
         for (i, tab) in tabs.enumerated() {
             let r = frames[i]
             let on = tab.index == selected
             if on {
-                // The open sheet: a tab hanging from the grid, white like the sheet, with a soft shadow.
-                let shape = NSRect(x: r.minX, y: -1, width: r.width, height: 27)
-                let path = Self.hangingTab(shape, radius: 7)
+                // The open sheet: a raised segment, white like the sheet.
+                let path = NSBezierPath(roundedRect: r, xRadius: 7, yRadius: 7)
                 NSGraphicsContext.saveGraphicsState()
                 let shadow = NSShadow()
-                shadow.shadowColor = NSColor.black.withAlphaComponent(effectiveAppearance.isDark ? 0.4 : 0.08)
+                shadow.shadowColor = NSColor.black.withAlphaComponent(effectiveAppearance.isDark ? 0.4 : 0.14)
                 shadow.shadowOffset = NSSize(width: 0, height: -1)
                 shadow.shadowBlurRadius = 2
                 shadow.set()
                 sheetColor.setFill()
                 path.fill()
                 NSGraphicsContext.restoreGraphicsState()
-                line.setStroke()
-                path.lineWidth = 1
-                path.stroke()
-                // Cover the line where the tab joins the grid.
-                sheetColor.setFill()
-                NSRect(x: r.minX + 1, y: 0, width: r.width - 2, height: 1.5).fill()
-            } else if i > 0, tabs[i - 1].index != selected {
-                line.setFill()
-                NSRect(x: r.minX, y: 8, width: 1, height: bounds.height - 15).fill()
             }
-            var x = r.minX + 16
+            var x = r.minX + 14
             if let c = tab.color {
                 c.setFill()
-                NSBezierPath(ovalIn: NSRect(x: x, y: r.midY - 4.5 + (on ? 0 : 1), width: 7, height: 7)).fill()
+                NSBezierPath(ovalIn: NSRect(x: x, y: r.midY - 3.5, width: 7, height: 7)).fill()
                 x += 13
             }
             guard tab.index != renaming else { continue }
             let attributes: [NSAttributedString.Key: Any] = [.font: on ? boldFont : font,
-                                                             .foregroundColor: on ? NSColor(name: nil) { SheetPalette.current($0).text } : NSColor.secondaryLabelColor]
+                                                             .foregroundColor: on ? NSColor(name: nil) { SheetPalette.current($0).text } : NSColor.labelColor]
             let size = (tab.name as NSString).size(withAttributes: attributes)
-            (tab.name as NSString).draw(at: NSPoint(x: x, y: r.midY - size.height / 2 + (on ? -1 : 1)), withAttributes: attributes)
+            (tab.name as NSString).draw(at: NSPoint(x: x, y: r.midY - size.height / 2), withAttributes: attributes)
         }
         if let before = dropBefore, drag?.moved == true {
-            let x = before < frames.count ? frames[before].minX : (frames.last?.maxX ?? 40)
+            let x = before < frames.count ? frames[before].minX : (frames.last?.maxX ?? 3)
             NSColor.controlAccentColor.setFill()
-            NSRect(x: x - 1, y: 4, width: 2, height: bounds.height - 8).fill()
+            NSRect(x: x - 1, y: 6, width: 2, height: bounds.height - 12).fill()
         }
+        NSGraphicsContext.restoreGraphicsState()
     }
 
     /// A tab open at the top: straight sides and rounded bottom corners.

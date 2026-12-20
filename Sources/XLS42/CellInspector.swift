@@ -95,11 +95,14 @@ final class CellInspector: NSView {
     // MARK: Layout helpers
 
     private func row(_ label: String, _ control: NSView) -> NSView {
+        // Apple system: the label above its field (2026-12-19).
         let l = NSTextField(labelWithString: label)
-        l.font = .systemFont(ofSize: 12)
+        l.font = .systemFont(ofSize: 11.5)
         l.textColor = .secondaryLabelColor
-        let stack = NSStackView(views: [l, NSView(), control])
-        stack.distribution = .fill
+        let stack = NSStackView(views: [l, control])
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 4
         stack.translatesAutoresizingMaskIntoConstraints = false
         stack.widthAnchor.constraint(equalToConstant: Self.width - Inspector42.inset * 2).isActive = true
         return stack
@@ -107,7 +110,12 @@ final class CellInspector: NSView {
 
     private func section(_ pane: NSStackView, _ title: String, _ views: [NSView], first: Bool = false) {
         if !first { pane.setCustomSpacing(16, after: pane.arrangedSubviews.last ?? pane) }
-        pane.addArrangedSubview(Inspector42.header(title))
+        // Apple system: sentence-case section titles, not small capitals (2026-12-19).
+        let header = NSTextField(labelWithString: title)
+        header.font = .systemFont(ofSize: 13, weight: .semibold)
+        header.textColor = .labelColor
+        header.setAccessibilityRole(.staticText)
+        pane.addArrangedSubview(header)
         views.forEach(pane.addArrangedSubview)
     }
 

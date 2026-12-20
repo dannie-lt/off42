@@ -104,26 +104,37 @@ enum PDFMainCLI {
                 print("\(out.pathExtension): \(data.count) bytes")
             case "--images-to-pdf":
                 try require(args.count >= 4, "Usage: --images-to-pdf out.pdf images…")
-                let pdf = PDFDocument()
-                for path in args.dropFirst(3) {
-                    guard let image = NSImage(contentsOfFile: path), let page = PDFDoc.page(from: image) else {
-                        throw NSError(domain: NSCocoaErrorDomain, code: NSFileReadCorruptFileError)
-                    }
-                    pdf.insert(page, at: pdf.pageCount)
-                }
+                let pdf = try PDFDoc.fromImages(args.dropFirst(3).map { URL(fileURLWithPath: $0) })
                 guard let data = pdf.dataRepresentation() else { throw NSError(domain: NSCocoaErrorDomain, code: NSFileWriteUnknownError) }
                 try data.write(to: URL(fileURLWithPath: args[2]), options: .atomic)
                 print("pages: \(pdf.pageCount)")
             case "--ocr":
                 try require(args.count == 4, "Usage: --ocr in.pdf out.pdf")
                 let (data, pdf) = try input(args[2])
-                let extras = DocumentExtras.read(data, pdf: pdf)
+                let destination = URL(fileURLWithPath: args[3])
+                var replacements: [(Int, PDFPage)] = []
                 for i in 0..<pdf.pageCount {
-                    if let page = pdf.page(at: i), let recognized = EditorWindowController.ocrPage(page) { PageOverlay.replace([(i, recognized)], in: pdf) }
+                    do {
+                        guard let page = pdf.page(at: i) else { throw CocoaError(.fileReadCorruptFile) }
+                        if let recognized = try autoreleasepool(invoking: { try EditorWindowController.ocrPage(page) }) {
+                            replacements.append((i, recognized))
+                        }
+                    } catch {
+                        throw NSError(domain: "PDF42.CLI", code: 1, userInfo: [
+                            NSLocalizedDescriptionKey: "OCR failed on page \(i + 1): \(error.localizedDescription)"
+                        ])
+                    }
                 }
-                guard let output = pdf.dataRepresentation() else { throw NSError(domain: NSCocoaErrorDomain, code: NSFileWriteUnknownError) }
-                try DocumentWriter.apply(output, extras: extras, pdf: pdf).write(to: URL(fileURLWithPath: args[3]), options: .atomic)
-                print("ocr pages: \(pdf.pageCount)")
+                if replacements.isEmpty {
+                    try data.write(to: destination, options: .atomic)
+                } else {
+                    let extras = DocumentExtras.read(data, pdf: pdf)
+                    // Remap all links and bookmarks in one pass, after every page succeeded.
+                    PageOverlay.replace(replacements, in: pdf)
+                    guard let output = pdf.dataRepresentation() else { throw CocoaError(.fileWriteUnknown) }
+                    try DocumentWriter.apply(output, extras: extras, pdf: pdf).write(to: destination, options: .atomic)
+                }
+                print("ocr pages: \(replacements.count) of \(pdf.pageCount)")
             case "--ltv":
                 try require(args.count == 4, "Usage: --ltv in.pdf out.pdf")
                 let (data, _) = try input(args[2])

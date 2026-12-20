@@ -964,7 +964,10 @@ extension DeckWindowController {
 
     @objc func toggleNotesAction(_ sender: Any?) { setNotesShown(!notesShown) }
     @objc func toggleInspectorAction(_ sender: Any?) { showInspector(!inspectorShown) }
-    @objc func toggleFormatBarAction(_ sender: Any?) { formatBar.strip.isShown.toggle() }
+    @objc func toggleFormatBarAction(_ sender: Any?) {
+        formatBarEnabled.toggle()
+        placeFormatDock()
+    }
     @objc func toggleGuidesAction(_ sender: Any?) { snapToGuides.toggle() }
 
     /// ⌘+ / ⌘− / ⌘0 zoom the slide, or the thumbnails in the sorter.

@@ -136,6 +136,8 @@ enum UITest {
 
         let pdf = SheetExport.pdf(doc.workbook, activeSheet: 0, selection: nil, options: .init(), base: NSPrintInfo.shared)
         check("PDF export", pdf.count > 1000 && String(decoding: pdf.prefix(5), as: UTF8.self) == "%PDF-")
+        w.freezeTopRowAction(nil)
+        check("freeze header before XLSX round trip", doc.workbook.sheets[0].frozenRows == 1)
         let xlsx = XLSX.write(doc.workbook)
         let back = try? XLSX.read(xlsx)
         check("xlsx round trip", back?.sheets.count == 2 && back?.sheets[0].frozenRows == 1 && back?.sheets[0].merges.count == 1)
@@ -154,9 +156,66 @@ enum UITest {
         failed += technicalLabels(w, doc)
         restoreClipboard()
         Task { @MainActor in
-            let total = failed + (await delimitedSave())
+            // After run() returns, so the docks (placed asynchronously) are over the grid.
+            let insets = await floatingPanelInsets(w)
+            let total = failed + insets + (await delimitedSave())
             print(total == 0 ? "ALL PASSED" : "\(total) FAILED")
             exit(total == 0 ? 0 : 1)
         }
+    }
+}
+
+extension UITest {
+    /// The floating dock and the sheet panel must never hide rows for good: the grid keeps a bottom inset of their
+    /// height + margin (dock height + 24 pt), it follows the dock when it fades out and back, and moving the active
+    /// cell down keeps it above them.
+    @MainActor static func floatingPanelInsets(_ w: SheetWindowController) async -> Int {
+        var failed = 0
+        func check(_ name: String, _ ok: Bool, _ detail: @autoclosure () -> String = "") {
+            print(ok ? "ok  " : "FAIL", name, ok ? "" : detail())
+            if !ok { failed += 1 }
+        }
+        func settle() async { try? await Task.sleep(nanoseconds: 300_000_000) }
+        let savedMode = w.mode
+        w.setMode(.data)
+        await settle()
+        guard let dock = w.dataDock.dock, dock.superview != nil, !dock.isHidden else {
+            check("data dock floats over the grid", w.dockShown == false,
+                  "dock \(String(describing: w.dataDock.dock)), superview \(String(describing: w.dataDock.dock?.superview)), hidden \(w.dataDock.dock?.isHidden ?? true), shown \(w.dataDock.isShown)")
+            w.setMode(savedMode)
+            return failed
+        }
+        let inset = w.scrollView.contentInsets.bottom
+        check("grid bottom inset clears the dock", dock.frame.height > 0 && inset >= dock.frame.height + 24 - 0.5,
+              "inset \(inset), dock \(dock.frame.height)")
+        check("grid bottom inset clears the sheet panel", inset >= w.tabsPanel.frame.height + 16 - 0.5,
+              "inset \(inset), sheets \(w.tabsPanel.frame.height)")
+        // A cell moved to under the dock scrolls up above it.
+        let clip = w.scrollView.contentView
+        let lastVisible = (0..<2000).first { w.grid.rect(CellRef(row: $0, col: 0)).maxY > clip.bounds.maxY } ?? 30
+        let target = CellRef(row: max(0, lastVisible - 1), col: 0)
+        w.grid.reveal(target)
+        await settle()
+        let r = w.grid.rect(target)
+        check("revealed cell sits above the dock", r.maxY - clip.bounds.minY <= clip.bounds.height - inset + 2.5,
+              "cell \(r), clip \(clip.bounds), inset \(inset)")
+        dock.alphaValue = 0
+        await settle()
+        let faded = w.scrollView.contentInsets.bottom
+        check("inset follows the dock fading out while typing", faded < inset - 0.5 && faded >= w.tabsPanel.frame.height + 16 - 0.5,
+              "faded \(faded), shown \(inset)")
+        dock.alphaValue = 1
+        await settle()
+        check("inset comes back with the dock", abs(w.scrollView.contentInsets.bottom - inset) < 0.5, "\(w.scrollView.contentInsets.bottom)")
+        w.setMode(.print)
+        await settle()
+        if let printDock = w.printDock.dock {
+            check("Print mode keeps the inset above its dock", w.scrollView.contentInsets.bottom >= printDock.frame.height + 24 - 0.5,
+                  "\(w.scrollView.contentInsets.bottom)")
+        }
+        w.setMode(savedMode)
+        w.grid.reveal(CellRef(row: 0, col: 0))
+        await settle()
+        return failed
     }
 }

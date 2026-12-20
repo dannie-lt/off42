@@ -53,30 +53,51 @@ final class DeckWindowController: NSWindowController, NSWindowDelegate, NSMenuIt
     /// The open chart data sheet.
     var chartEditor: ChartDataEditor?
     private var sidebarItem: NSSplitViewItem!
-    private var inspectorItem: NSSplitViewItem!
     private var notesCollapsedBeforeHide = false
+    private var inspectorHiddenBeforeHide = true
+    var panelsHidden = false
     lazy var finder = FindController(owner: self)
     lazy var formatBar = FormatBar(owner: self)
+    private(set) lazy var insertStrip = Self.makeInsertStrip(owner: self)
     let toolbarController: ToolbarController
+    /// Slides | Animation | Rehearse in the title bar.
+    let modeSwitch: NSSegmentedControl
+    /// The dark stage behind the slide (sorter, notes page and canvas).
+    static let stageColor = NSColor(calibratedWhite: 0.075, alpha: 1)
+    /// Format of the selection floats next to it (Apple system); View › Format Bar turns it off.
+    var formatBarEnabled = true
+    /// Floating inspector card (hidden by default; ⌥⌘I).
+    let inspectorCard = NSView()
+    var insertDockConstraints: [NSLayoutConstraint] = []
+    var formatDockConstraints: [NSLayoutConstraint] = []
+    /// The inspector card's bottom margin; raised above the insert dock when the dock cannot fit to the card's left.
+    var inspectorBottom: NSLayoutConstraint?
+    /// Notes collapse to one line under the slide and open while they are edited.
+    static let notesLineHeight: CGFloat = 40
+    static let notesOpenHeight: CGFloat = 150
 
     init() {
         let shapeButton = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 48, height: 28), pullsDown: true)
         let newSlideButton = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 48, height: 28), pullsDown: true)
-        toolbarController = ToolbarController(identifier: "PPT42.toolbar", elements: [
-            // Toolbar (approved 2026-12-08): left — Slide ▾ (layout picker), Insert ▾, comment; right — the blue
-            // ▶ Play ▾ (from the current slide; the menu: from the start, presenter view, rehearse), search, Share, inspector.
+        let modeSwitch = NSSegmentedControl(labels: [L("Slides"), L("Animation"), L("Rehearse")], trackingMode: .selectOne, target: nil, action: nil)
+        // Apple system (2026-12-19, PPT42 sketch): the title bar holds the name and save state, the mode switch
+        // (Slides / Animation / Rehearse), Commands and the inspector. Inserting lives in the dock with ▶ Show;
+        // the previous toolbar items stay available in Customize Toolbar.
+        toolbarController = ToolbarController(identifier: "PPT42.toolbar.stage2", elements: [
             .toggleSidebar, .sidebarSeparator,
+            .flexibleSpace,
+            .view(id: "mode", label: L("Work Mode"), modeSwitch),
+            .flexibleSpace,
+            .command(Cmd.inspector),
+        ], optional: [
+            .command(Self.commands),
             .view(id: "newSlide", label: L("Slide"), newSlideButton),
             .labeledMenu(id: "insert", label: L("Insert"), symbol: "plus", toolTip: L("Insert"),
                          [Cmd.textBox, Cmd.image, Cmd.table, Cmd.chart, Cmd.media, nil, Cmd.slideNumber, Cmd.date, nil, Cmd.stamps]),
             .command(Cmd.commentButton),
-            .flexibleSpace,
             .primaryMenu(Self.playHere, [Cmd.play, Cmd.playPresenter, Cmd.rehearse, nil, Cmd.playInWindow]),
             .search(id: "search", placeholder: L("Search"), action: #selector(searchChanged(_:))),
             .share,
-            .command(Cmd.inspector),
-        ], optional: [
-            // Toggled in View; one right-hand panel button keeps "Format" from meaning two different panels.
             .view(id: "shape", label: L("Shape"), shapeButton),
             .command(Cmd.formatBar), .command(Cmd.textBox), .command(Cmd.image), .command(Cmd.table), .command(Cmd.play),
         ])
@@ -85,12 +106,20 @@ final class DeckWindowController: NSWindowController, NSWindowDelegate, NSMenuIt
                               backing: .buffered, defer: false)
         window.minSize = NSSize(width: 820, height: 520)
         window.toolbarStyle = .unified
+        // The slide glows on a dark stage, like IMG42's video player.
+        window.appearance = NSAppearance(named: .darkAqua)
+        window.backgroundColor = Self.stageColor
+        self.modeSwitch = modeSwitch
         super.init(window: window)
         window.delegate = self
         shouldCascadeWindows = true
+        configureModeSwitch()
         configurePopups(shape: shapeButton, newSlide: newSlideButton)
         setupContent()
         window.toolbar = toolbarController.toolbar
+        // The mode switch sits in the middle of the title bar, as in DOC42 and XLS42.
+        window.toolbar?.centeredItemIdentifiers = [NSToolbarItem.Identifier("mode")]
+        window.addTitlebarAccessoryViewController(insertStrip)
         window.addTitlebarAccessoryViewController(formatBar.strip)
         if PresentationDocument.testMode {
             // Test runs leave the saved window frame alone (and do not activate the app).
@@ -145,8 +174,12 @@ final class DeckWindowController: NSWindowController, NSWindowDelegate, NSMenuIt
         canvasScroll.hasHorizontalScroller = true
         canvasScroll.autohidesScrollers = true
         canvasScroll.drawsBackground = true
-        canvasScroll.backgroundColor = Theme42.desk
+        canvasScroll.backgroundColor = Self.stageColor
         canvasScroll.contentView.postsBoundsChangedNotifications = true
+        // Scrolling or zooming the stage keeps the format card next to the selection.
+        NotificationCenter.default.addObserver(forName: NSView.boundsDidChangeNotification, object: canvasScroll.contentView, queue: .main) { [weak self] _ in
+            self?.placeFormatDock()
+        }
         notesView.owner = self
         notesScroll.documentView = notesView
         notesScroll.hasVerticalScroller = true
@@ -164,14 +197,14 @@ final class DeckWindowController: NSWindowController, NSWindowDelegate, NSMenuIt
         contentSplit.addArrangedSubview(notesScroll)
         contentSplit.setHoldingPriority(.defaultLow, forSubviewAt: 0)
         contentSplit.setHoldingPriority(.defaultHigh, forSubviewAt: 1)
-        contentSplit.autosaveName = "PPT42.notesSplit"
+        contentSplit.autosaveName = "PPT42.notesSplit.stage"
 
         for (scroll, view) in [(sorterScroll, sorter as NSView), (outlineScroll, outline as NSView), (notesPageScroll, notesPage as NSView)] {
             scroll.documentView = view
             scroll.hasVerticalScroller = true
             scroll.autohidesScrollers = true
             scroll.drawsBackground = true
-            scroll.backgroundColor = Theme42.desk
+            scroll.backgroundColor = Self.stageColor
         }
         outlineScroll.backgroundColor = .textBackgroundColor
         outline.configure(in: outlineScroll)
@@ -224,15 +257,48 @@ final class DeckWindowController: NSWindowController, NSWindowDelegate, NSMenuIt
         sidebarItem.canCollapse = true
         let main = NSSplitViewItem(viewController: content)
         main.minimumThickness = 420
-        inspectorItem = NSSplitViewItem(inspectorWithViewController: inspector)
-        inspectorItem.minimumThickness = Theme42.inspectorWidth
-        inspectorItem.maximumThickness = 380
-        inspectorItem.canCollapse = true
-        inspectorItem.isCollapsed = true
-        splitController.splitViewItems = [sidebarItem, main, inspectorItem]
-        splitController.splitView.autosaveName = "PPT42.split"
+        // The inspector is a glass card floating over the stage (Apple system): it does not squeeze the slide.
+        splitController.splitViewItems = [sidebarItem, main]
+        splitController.splitView.autosaveName = "PPT42.split.stage"
         window?.contentViewController = splitController
         sidebarItem.preferredThicknessFraction = 0.15
+        installInspectorCard(in: stack)
+        // The slide, not the notes line, takes the keyboard first (focused notes open to their full height).
+        window?.initialFirstResponder = canvas
+        notesScroll.backgroundColor = Self.notesColor
+        notesView.backgroundColor = Self.notesColor
+    }
+
+    static let notesColor = NSColor(calibratedWhite: 0.11, alpha: 1)
+    static let inspectorCardWidth: CGFloat = 300
+
+    private func installInspectorCard(in host: NSView) {
+        let card = inspectorCard
+        card.identifier = NSUserInterfaceItemIdentifier("PPT42.inspectorCard")
+        card.translatesAutoresizingMaskIntoConstraints = false
+        card.wantsLayer = true
+        card.shadow = {
+            let s = NSShadow()
+            s.shadowColor = NSColor.black.withAlphaComponent(0.45)
+            s.shadowBlurRadius = 18
+            s.shadowOffset = NSSize(width: 0, height: -6)
+            return s
+        }()
+        card.isHidden = true
+        let body = inspector.view
+        body.translatesAutoresizingMaskIntoConstraints = false
+        card.addSubview(body)
+        host.addSubview(card, positioned: .above, relativeTo: nil)
+        let bottom = card.bottomAnchor.constraint(equalTo: contentBox.bottomAnchor, constant: -12)
+        inspectorBottom = bottom
+        NSLayoutConstraint.activate([
+            bottom,
+            body.leadingAnchor.constraint(equalTo: card.leadingAnchor), body.trailingAnchor.constraint(equalTo: card.trailingAnchor),
+            body.topAnchor.constraint(equalTo: card.topAnchor), body.bottomAnchor.constraint(equalTo: card.bottomAnchor),
+            card.trailingAnchor.constraint(equalTo: host.trailingAnchor, constant: -12),
+            card.topAnchor.constraint(equalTo: host.safeAreaLayoutGuide.topAnchor, constant: 12),
+            card.widthAnchor.constraint(equalToConstant: Self.inspectorCardWidth),
+        ])
     }
 
     override func showWindow(_ sender: Any?) {
@@ -248,7 +314,10 @@ final class DeckWindowController: NSWindowController, NSWindowDelegate, NSMenuIt
             if item.itemIdentifier == .toggleSidebar { item.visibilityPriority = .user }
         }
         window?.layoutIfNeeded()
-        setNotesHeight(120)
+        setNotesHeight(Self.notesLineHeight)
+        arrangeDocks()
+        // Notes start as one line under the slide, whatever split the window was restored with.
+        DispatchQueue.main.async { [weak self] in self?.foldNotesToLine() }
         if let split = splitController.splitView as NSSplitView?, sidebarItem.viewController.view.frame.width < 170 {
             split.setPosition(190, ofDividerAt: 0)
         }
@@ -259,7 +328,7 @@ final class DeckWindowController: NSWindowController, NSWindowDelegate, NSMenuIt
         contentSplit.layoutSubtreeIfNeeded()
         let total = contentSplit.bounds.height
         guard total > 200, !contentSplit.isSubviewCollapsed(notesScroll) else { return }
-        if notesScroll.frame.height < 40 || notesScroll.frame.height > total * 0.35 { contentSplit.setPosition(total - h, ofDividerAt: 0) }
+        if notesScroll.frame.height < h || notesScroll.frame.height > min(total * 0.35, Self.notesOpenHeight) { contentSplit.setPosition(total - h, ofDividerAt: 0) }
     }
 
     private func install(_ view: NSView) {
@@ -334,6 +403,7 @@ final class DeckWindowController: NSWindowController, NSWindowDelegate, NSMenuIt
         inspector.followSelection(empty: selection.isEmpty)
         inspector.reload()
         formatBar.sync()
+        placeFormatDock()
     }
 
     /// Commits the text being edited (before saving, switching slides…).
@@ -355,6 +425,8 @@ final class DeckWindowController: NSWindowController, NSWindowDelegate, NSMenuIt
         if mode == .outline, !outline.isEditing { outline.reload() }
         inspector.reload()
         formatBar.sync()
+        // Moving, resizing or retyping the selection moves the format card with it.
+        placeFormatDock()
         updateTitle()
     }
 
@@ -380,8 +452,12 @@ final class DeckWindowController: NSWindowController, NSWindowDelegate, NSMenuIt
         case .notesPage: sub = L("Notes Page") + " · " + sub
         case .normal: if currentSlide?.hidden == true { sub += " · " + L("Hidden") }
         }
+        if let doc, doc.fileURL != nil || doc.isDocumentEdited {
+            sub += " · " + (doc.isDocumentEdited ? L("Edited") : L("Saved"))
+        }
         window?.subtitle = sub
         syncStatusBar()
+        syncModeSwitch()
     }
 
     /// Status bar values: the current slide's layout and the canvas zoom.
@@ -445,6 +521,7 @@ final class DeckWindowController: NSWindowController, NSWindowDelegate, NSMenuIt
         if m == .normal || m == .master { window?.makeFirstResponder(canvas) }
         inspector.reload()
         updateTitle()
+        arrangeDocks()
     }
 
     // MARK: - Panels
@@ -454,31 +531,69 @@ final class DeckWindowController: NSWindowController, NSWindowDelegate, NSMenuIt
     func setNotesShown(_ shown: Bool) {
         if shown {
             notesScroll.isHidden = false
-            contentSplit.setPosition(contentSplit.bounds.height - 110, ofDividerAt: 0)
+            contentSplit.setPosition(contentSplit.bounds.height - (notesView.isEditing ? Self.notesOpenHeight : Self.notesLineHeight), ofDividerAt: 0)
         } else {
             contentSplit.setPosition(contentSplit.bounds.height, ofDividerAt: 0)
         }
         contentSplit.adjustSubviews()
         canvas.updateFrame()
         syncStatusBar()
+        arrangeDocks()
     }
 
-    var inspectorShown: Bool { !inspectorItem.isCollapsed }
+    func foldNotesToLine() {
+        guard notesShown, !notesView.isEditing, window?.firstResponder !== notesView else { return }
+        contentSplit.layoutSubtreeIfNeeded()
+        contentSplit.setPosition(contentSplit.bounds.height - Self.notesLineHeight, ofDividerAt: 0)
+        canvas.updateFrame()
+    }
+
+    /// Notes open while edited and fold back to one line afterwards (the user's own taller split is kept).
+    func notesEditingChanged(_ editing: Bool) {
+        guard notesShown, mode == .normal else { return }
+        let h = notesScroll.frame.height
+        if editing, h < Self.notesOpenHeight {
+            contentSplit.setPosition(contentSplit.bounds.height - Self.notesOpenHeight, ofDividerAt: 0)
+        } else if !editing, abs(h - Self.notesOpenHeight) < 2 {
+            contentSplit.setPosition(contentSplit.bounds.height - Self.notesLineHeight, ofDividerAt: 0)
+        }
+        canvas.updateFrame()
+    }
+
+    var inspectorShown: Bool { !inspectorCard.isHidden }
 
     func showInspector(_ show: Bool, tab: Int? = nil) {
         if let tab { inspector.select(tab: tab) }
-        if inspectorItem.isCollapsed == show { inspectorItem.animator().isCollapsed = !show }
+        if inspectorCard.isHidden == show {
+            inspectorCard.isHidden = !show
+            if show, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+                inspectorCard.alphaValue = 0
+                NSAnimationContext.runAnimationGroup { $0.duration = 0.15; inspectorCard.animator().alphaValue = 1 }
+            }
+        }
         inspector.reload()
+        syncModeSwitch()
+        // The slide fits and centres in the stage left of the inspector card (card width + its trailing margin; the
+        // canvas adds the same margin on either side of the slide).
+        canvas.rightReserve = show ? Self.inspectorCardWidth + 12 : 0
+        // The insert dock and the format card keep clear of the inspector card.
+        arrangeDocks()
     }
 
     @objc func toggleAllPanelsAction(_ sender: Any?) {
         Panels.toggleAll(in: window) { [self] hide in
             if hide {
                 notesCollapsedBeforeHide = !notesShown
+                inspectorHiddenBeforeHide = !inspectorShown
                 if notesShown { setNotesShown(false) }
-            } else if !notesCollapsedBeforeHide {
-                setNotesShown(true)
+                if inspectorShown { showInspector(false) }
+                panelsHidden = true
+            } else {
+                if !notesCollapsedBeforeHide { setNotesShown(true) }
+                if !inspectorHiddenBeforeHide { showInspector(true) }
+                panelsHidden = false
             }
+            arrangeDocks()
         }
     }
 
@@ -490,9 +605,15 @@ final class DeckWindowController: NSWindowController, NSWindowDelegate, NSMenuIt
         if SlideShowController.current?.owner === self { SlideShowController.current?.end() }
     }
 
-    func windowDidResize(_ notification: Notification) { canvas.updateFrame() }
+    func windowDidResize(_ notification: Notification) {
+        canvas.updateFrame()
+        placeFormatDock()
+    }
 
-    func splitViewDidResizeSubviews(_ notification: Notification) { canvas.updateFrame() }
+    func splitViewDidResizeSubviews(_ notification: Notification) {
+        canvas.updateFrame()
+        placeFormatDock()
+    }
 
     func windowDidResignKey(_ notification: Notification) {
         doc?.endSilentEdit()
@@ -521,7 +642,7 @@ final class DeckWindowController: NSWindowController, NSWindowDelegate, NSMenuIt
         case #selector(toggleNotesAction(_:)): item.state = notesShown ? .on : .off
         case #selector(toggleStatusBarAction(_:)): item.title = statusBar.isHidden ? L("Show Status Bar") : L("Hide Status Bar")
         case #selector(toggleInspectorAction(_:)): item.state = inspectorShown ? .on : .off
-        case #selector(toggleFormatBarAction(_:)): item.state = formatBar.strip.isShown ? .on : .off
+        case #selector(toggleFormatBarAction(_:)): item.state = formatBarEnabled ? .on : .off
         case #selector(toggleGuidesAction(_:)): item.state = snapToGuides ? .on : .off
         case #selector(hideSlideAction(_:)): item.state = currentSlide?.hidden == true ? .on : .off
         case #selector(layoutAction(_:)): item.state = currentSlide?.layout == item.tag ? .on : .off
@@ -654,10 +775,26 @@ final class NotesTextView: NSTextView, NSTextViewDelegate {
         privateUndo.removeAllActions()
     }
 
-    func textDidBeginEditing(_ notification: Notification) { isEditing = true }
+    func textDidBeginEditing(_ notification: Notification) {
+        isEditing = true
+        owner?.notesEditingChanged(true)
+    }
+
+    override func becomeFirstResponder() -> Bool {
+        let ok = super.becomeFirstResponder()
+        if ok, isEditable { owner?.notesEditingChanged(true) }
+        return ok
+    }
+
+    override func resignFirstResponder() -> Bool {
+        let ok = super.resignFirstResponder()
+        if ok, !isEditing { owner?.notesEditingChanged(false) }
+        return ok
+    }
 
     func textDidEndEditing(_ notification: Notification) {
         isEditing = false
+        owner?.notesEditingChanged(false)
         owner?.doc?.endSilentEdit(L("Edit Notes"))
     }
 

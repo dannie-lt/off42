@@ -10,11 +10,11 @@ public enum Inspector42 {
     /// Side margins of the tab bar and of the panes under it.
     public static let inset: CGFloat = 14
 
-    /// A section heading: 11 pt bold, uppercase, secondary.
+    /// A section heading (Apple system, 2026-12-19): 13 pt semibold in sentence case, no capitals or tracking.
     public static func header(_ text: String) -> NSTextField {
         let label = NSTextField(labelWithString: "")
-        label.attributedStringValue = NSAttributedString(string: text.uppercased(with: .current), attributes: [
-            .font: NSFont.systemFont(ofSize: 11, weight: .bold), .foregroundColor: NSColor.secondaryLabelColor, .kern: 0.4,
+        label.attributedStringValue = NSAttributedString(string: text, attributes: [
+            .font: NSFont.systemFont(ofSize: 13, weight: .semibold), .foregroundColor: NSColor.labelColor,
         ])
         label.setAccessibilityRole(.staticText)
         label.setAccessibilityLabel(text)

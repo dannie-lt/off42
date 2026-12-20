@@ -3,11 +3,13 @@ import ImageIO
 import UniformTypeIdentifiers
 
 enum ImageFileSelfTest {
+    private static let red = CGColor(colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!, components: [1, 0, 0, 1])!
+
     static func fixture(width: Int = 96, height: Int = 64, transparent: Bool = false) -> CGImage {
         let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
                                 space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
         if !transparent { context.setFillColor(CGColor(gray: 1, alpha: 1)); context.fill(CGRect(x: 0, y: 0, width: width, height: height)) }
-        context.setFillColor(CGColor(red: 1, green: 0, blue: 0, alpha: 1))
+        context.setFillColor(red)
         context.fill(CGRect(x: 0, y: 0, width: width / 2, height: height))
         return context.makeImage()!
     }
@@ -33,11 +35,35 @@ enum ImageFileSelfTest {
                 check(ImageLoader.render(size: size, { _ in }) == nil, "invalid or excessive allocation rejected before conversion")
             }
             let original = fixture(), alpha = fixture(transparent: true)
+            check(sample(alpha, x: 16, y: 24) == [255, 0, 0, 255], "source has exact opaque sRGB red")
             check(!ImageWriter.hasTransparency(original), "an opaque RGBA bitmap is not mistaken for transparent pixels")
             check(ImageWriter.hasTransparency(alpha), "actual transparent pixels are detected")
             check(ImageLoader.scaled(original, maxPixels: 0) == nil, "invalid thumbnail limit rejected")
             let png = folder.appendingPathComponent("source.png")
             try ImageWriter.write(alpha, to: png, type: UTType.png.identifier, description: .some("Audit caption"), dpi: 144)
+            let ora = folder.appendingPathComponent("sample.ora")
+            try OpenRaster.write(alpha, to: ora)
+            let svg = folder.appendingPathComponent("sample.svg")
+            try Data(#"<svg xmlns="http://www.w3.org/2000/svg" width="960" height="640"><rect width="480" height="640" fill="red"/></svg>"#.utf8).write(to: svg)
+            let pdf = folder.appendingPathComponent("sample.pdf")
+            var box = CGRect(x: 0, y: 0, width: 960, height: 640)
+            guard let context = CGContext(pdf as CFURL, mediaBox: &box, nil) else { throw CocoaError(.fileWriteUnknown) }
+            context.beginPDFPage(nil)
+            context.setFillColor(red)
+            context.fill(CGRect(x: 0, y: 0, width: 480, height: 640))
+            context.endPDFPage()
+            context.closePDF()
+            for url in [png, ora, svg, pdf] {
+                let small = ImageLoader.thumbnail(url, maxPixels: 24)
+                let large = ImageLoader.thumbnail(url, maxPixels: 48)
+                check(small?.width == 24 && small?.height == 16 && large?.width == 48 && large?.height == 32,
+                      "\(url.pathExtension) thumbnail size changes without stale cache hits")
+                let pixel = large.map { sample($0, x: 8, y: 12) }
+                check(pixel == [255, 0, 0, 255],
+                      "\(url.pathExtension) thumbnail keeps red pixels")
+                ImageLoader.invalidateThumbnail(url)
+                check(ImageLoader.cachedThumbnail(url, maxPixels: 48) == nil, "thumbnail invalidation")
+            }
             let loaded = ImageLoader.load(png)
             check(loaded.image?.width == 96 && loaded.image?.height == 64 && loaded.hasAlpha, "PNG preserves dimensions and alpha")
             check(loaded.image.map { sample($0, x: 80, y: 30)[3] == 0 } == true, "PNG retains transparent pixels")

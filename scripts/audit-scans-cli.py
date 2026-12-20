@@ -9,26 +9,26 @@ import subprocess
 import tempfile
 import time
 
+from audit_cases import add_case_option, select_cases
 from PIL import Image, ImageDraw, ImageFont
 from pypdf import PdfReader
+
+if not __debug__:
+    raise SystemExit("This audit requires Python assertions. Disable -O and PYTHONOPTIMIZE.")
 
 ROOT = Path(__file__).resolve().parent.parent
 parser = argparse.ArgumentParser()
 parser.add_argument('--binary', type=Path, default=ROOT / '.build/debug/SCN42')
 parser.add_argument('--output-dir', type=Path, default=ROOT / 'build/scn-cli-audit')
+add_case_option(parser)
 args = parser.parse_args()
-binary = args.binary.resolve()
-out = args.output_dir.resolve(); out.mkdir(parents=True, exist_ok=True)
-started = datetime.now(timezone.utc).isoformat()
-identity = hashlib.sha256(binary.read_bytes()).hexdigest()
-checks, commands = [], []
 
 
 def run(*arguments, success=True, timeout=150):
     command = [str(binary), *map(str, arguments)]
     result = subprocess.run(command, text=True, capture_output=True, timeout=timeout)
     commands.append({'arguments': command, 'exit_code': result.returncode, 'stdout': result.stdout, 'stderr': result.stderr})
-    assert (result.returncode == 0) == success, f'Unexpected exit {result.returncode}: {command}\n{result.stdout}\n{result.stderr}'
+    assert result.returncode >= 0 and (result.returncode == 0) == success, f'Unexpected exit {result.returncode}: {command}\n{result.stdout}\n{result.stderr}'
     return result.stdout
 
 
@@ -41,14 +41,6 @@ def check(name, action):
         result = {'name': name, 'status': 'FAIL', 'detail': str(error)}
     result['seconds'] = round(time.monotonic() - begin, 3)
     checks.append(result); print(result['status'], name + ':', result['detail'], flush=True)
-
-
-source = out / 'source.png'
-image = Image.new('RGB', (120, 80), 'white'); draw = ImageDraw.Draw(image)
-draw.rectangle((0, 0, 59, 39), fill=(220, 30, 30)); draw.rectangle((60, 0, 119, 39), fill=(30, 210, 30))
-draw.rectangle((0, 40, 59, 79), fill=(30, 30, 220)); draw.rectangle((60, 40, 119, 79), fill=(220, 210, 30))
-image.save(source, dpi=(144, 144))
-second = out / 'second.png'; Image.new('RGB', (90, 130), (10, 100, 220)).save(second, dpi=(72, 72))
 
 
 def process_roundtrip():
@@ -186,16 +178,30 @@ def text_output():
     return 'Actual Vision OCR reaches searchable PDF, Unicode TXT and readable RTF output'
 
 
-for name, body in [('Process pixels and DPI', process_roundtrip), ('Image containers', image_formats),
+scenarios = [('Process pixels and DPI', process_roundtrip), ('Image containers', image_formats),
                    ('PDF pages and compression', pdf_geometry), ('Multipage inputs and outputs', multipage),
                    ('Separate page files', separate_files), ('EXIF orientation', orientation),
                    ('Grayscale and one-bit output', colour_modes), ('Archival metadata', archival),
-                   ('Failure preservation', failure_preservation), ('Actual OCR and text', text_output)]:
+                   ('Failure preservation', failure_preservation), ('Actual OCR and text', text_output)]
+out, selected = select_cases(parser, args, scenarios)
+binary = args.binary.resolve()
+started = datetime.now(timezone.utc).isoformat()
+identity = hashlib.sha256(binary.read_bytes()).hexdigest()
+checks, commands = [], []
+source = out / 'source.png'
+image = Image.new('RGB', (120, 80), 'white'); draw = ImageDraw.Draw(image)
+draw.rectangle((0, 0, 59, 39), fill=(220, 30, 30)); draw.rectangle((60, 0, 119, 39), fill=(30, 210, 30))
+draw.rectangle((0, 40, 59, 79), fill=(30, 30, 220)); draw.rectangle((60, 40, 119, 79), fill=(220, 210, 30))
+image.save(source, dpi=(144, 144))
+second = out / 'second.png'; Image.new('RGB', (90, 130), (10, 100, 220)).save(second, dpi=(72, 72))
+
+for name, body in selected:
     check(name, body)
+skipped = len(scenarios) - len(checks)
 unchanged = hashlib.sha256(binary.read_bytes()).hexdigest() == identity
-report = {'started_at': started, 'binary': str(binary), 'binary_sha256': identity, 'unchanged_during_audit': unchanged,
+report = {'started_at': started, 'skipped': skipped, 'binary': str(binary), 'binary_sha256': identity, 'unchanged_during_audit': unchanged,
           'checks': checks, 'commands': commands}
 (out / 'result.json').write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n')
 passed = sum(item['status'] == 'PASS' for item in checks)
-print(f'{passed} passed, {len(checks)-passed} failed, 0 skipped; {out / "result.json"}', flush=True)
+print(f'{passed} passed, {len(checks)-passed} failed, {skipped} skipped; {out / "result.json"}', flush=True)
 raise SystemExit(0 if passed == len(checks) and unchanged else 1)

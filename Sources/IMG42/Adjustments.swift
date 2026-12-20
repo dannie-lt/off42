@@ -213,7 +213,7 @@ final class HistogramView: NSView {
         generation += 1
         let current = generation
         guard let image else { bins = []; needsDisplay = true; return }
-        DispatchQueue.global(qos: .userInitiated).async {
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let result = Self.compute(image)
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.generation == current else { return }
@@ -285,7 +285,7 @@ final class AdjustPanelController: NSViewController, NSTextFieldDelegate {
     private var valueFields: [Adjustments.Key: NSTextField] = [:]
     private var nameLabels: [Adjustments.Key: NSTextField] = [:]
     private let lookPopup = NSPopUpButton()
-    private let autoButton = NSButton(title: L("Auto Enhance"), target: nil, action: nil)
+    private let autoButton = RoundedToggleButton(title: L("Auto Enhance"))
     let histogram = HistogramView()
 
     static let groups: [(title: String, keys: [Adjustments.Key])] = [
@@ -296,29 +296,37 @@ final class AdjustPanelController: NSViewController, NSTextFieldDelegate {
 
     override func loadView() {
 
-        autoButton.setButtonType(.pushOnPushOff)
-        autoButton.bezelStyle = .push
-        autoButton.controlSize = .small
-        autoButton.font = .systemFont(ofSize: NSFont.smallSystemFontSize, weight: .medium)
         autoButton.target = self
         autoButton.action = #selector(autoChanged)
         autoButton.toolTip = L("Let the computer balance exposure, colour and contrast")
-        // The inspector tab already says Adjust: the row carries only Auto, on the right.
-        let header = NSStackView(views: [NSView(), autoButton])
+        // The card belongs to Adjust mode (no Info | Adjust tabs): a plain heading, Auto on the right (IMG42 sketch 3).
+        let title = NSTextField(labelWithString: L("Light and colour"))
+        title.font = .systemFont(ofSize: 15, weight: .semibold)
+        title.lineBreakMode = .byTruncatingTail
+        title.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        let header = NSStackView(views: [title, NSView(), autoButton])
+        header.alignment = .centerY
 
         histogram.setAccessibilityElement(true)
         histogram.setAccessibilityRole(.image)
         histogram.setAccessibilityLabel(L("Histogram"))
 
+        // Label above the field, a standard full-width pop-up (not a small tinted capsule).
         let lookLabel = NSTextField(labelWithString: L("Look"))
         lookLabel.font = .systemFont(ofSize: 12)
         lookLabel.textColor = .secondaryLabelColor
         for look in Adjustments.Look.allCases { lookPopup.addItem(withTitle: look.title) }
-        lookPopup.controlSize = .small
-        lookPopup.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        lookPopup.controlSize = .regular
+        lookPopup.bezelStyle = .push
+        lookPopup.font = .systemFont(ofSize: NSFont.systemFontSize)
+        lookPopup.setAccessibilityLabel(L("Look"))
         lookPopup.target = self
         lookPopup.action = #selector(lookChanged)
-        let lookRow = NSStackView(views: [lookLabel, NSView(), lookPopup])
+        let lookRow = NSStackView(views: [lookLabel, lookPopup])
+        lookRow.orientation = .vertical
+        lookRow.alignment = .leading
+        lookRow.spacing = 4
+        lookPopup.widthAnchor.constraint(equalTo: lookRow.widthAnchor).isActive = true
 
         var rows: [NSView] = [header, histogram, lookRow]
         for group in Self.groups {
@@ -441,6 +449,7 @@ final class AdjustPanelController: NSViewController, NSTextFieldDelegate {
         for key in Adjustments.Key.allCases { showValue(key) }
         lookPopup.selectItem(at: adjustments.look.rawValue)
         autoButton.state = adjustments.autoEnhance ? .on : .off
+        autoButton.refresh()
     }
 
     /// Changed values read in full colour, untouched ones are muted, so edits stand out at a glance.
@@ -496,6 +505,7 @@ final class AdjustPanelController: NSViewController, NSTextFieldDelegate {
     @objc private func autoChanged() {
         onBeginChange?()
         adjustments.autoEnhance = autoButton.state == .on
+        autoButton.refresh()
         onChange?(adjustments, true)
     }
 
@@ -531,4 +541,46 @@ final class ActionButton: NSButton {
 
 final class FlippedView: NSView {
     override var isFlipped: Bool { true }
+}
+
+/// A toggle drawn as a rounded rectangle (radius 10, Stage42.buttonRadius): a quiet fill when off, an accent-tinted
+/// fill and accent text when on — instead of the small grey push-button capsule.
+final class RoundedToggleButton: NSButton {
+    convenience init(title: String) {
+        self.init(frame: .zero)
+        self.title = title
+        setButtonType(.pushOnPushOff)
+        isBordered = false
+        wantsLayer = true
+        layer?.cornerRadius = Stage42.buttonRadius
+        layer?.cornerCurve = .continuous
+        font = .systemFont(ofSize: 13, weight: .medium)
+        setAccessibilityLabel(title)
+        refresh()
+    }
+
+    override var intrinsicContentSize: NSSize {
+        let text = (title as NSString).size(withAttributes: [.font: font ?? .systemFont(ofSize: 13)])
+        return NSSize(width: ceil(text.width) + 24, height: 28)
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        refresh()
+    }
+
+    func refresh() {
+        let on = state == .on
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            layer?.backgroundColor = (on ? NSColor.controlAccentColor.withAlphaComponent(0.22)
+                                         : NSColor.labelColor.withAlphaComponent(0.08)).cgColor
+        }
+        let style = NSMutableParagraphStyle()
+        style.alignment = .center
+        attributedTitle = NSAttributedString(string: title, attributes: [
+            .font: font ?? .systemFont(ofSize: 13, weight: .medium),
+            .foregroundColor: on ? NSColor.controlAccentColor : NSColor.labelColor,
+            .paragraphStyle: style,
+        ])
+    }
 }

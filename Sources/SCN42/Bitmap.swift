@@ -40,6 +40,11 @@ struct Bitmap {
             w = max(1, Int((Double(w) * s).rounded()))
             h = max(1, Int((Double(h) * s).rounded()))
         }
+        self.init(image, width: w, height: h, gray: gray)
+    }
+
+    /// Draw at the requested output size without a full-resolution intermediate bitmap.
+    init(_ image: CGImage, width w: Int, height h: Int, gray: Bool) {
         self.init(width: w, height: h, channels: gray ? 1 : 4, fill: 255)
         guard isValid else { return }
         let space = gray ? Bitmap.gray : Bitmap.sRGB
@@ -176,16 +181,7 @@ struct Bitmap {
         guard Self.validSize(width: w, height: h, channels: channels), let image = cgImage() else {
             return Bitmap(width: 0, height: 0, channels: channels)
         }
-        var out = Bitmap(width: w, height: h, channels: channels, fill: 255)
-        let space = channels == 1 ? Bitmap.gray : Bitmap.sRGB
-        let info = channels == 1 ? CGImageAlphaInfo.none.rawValue : CGImageAlphaInfo.noneSkipLast.rawValue
-        out.data.withUnsafeMutableBytes { raw in
-            guard let ctx = CGContext(data: raw.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * channels,
-                                      space: space, bitmapInfo: info) else { return }
-            ctx.interpolationQuality = .high
-            ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
-        }
-        return out
+        return Bitmap(image, width: w, height: h, gray: channels == 1)
     }
 
     /// Otsu threshold of a gray bitmap.

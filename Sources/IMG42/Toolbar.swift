@@ -8,6 +8,8 @@ final class ImageToolbar: NSObject, NSSharingServicePickerDelegate {
     private(set) var controller: ToolbarController!
     let highlight = NSSegmentedControl()
     let share = NSButton()
+    /// View | Markup | Adjust in the title bar (Apple system, IMG42 sketch marker 2).
+    let modeSwitch = NSSegmentedControl()
 
     var toolbar: NSToolbar { controller.toolbar }
     var searchField: NSSearchField? { controller.searchItem?.searchField }
@@ -39,18 +41,32 @@ final class ImageToolbar: NSObject, NSSharingServicePickerDelegate {
         share.action = #selector(shareClicked(_:))
         share.sendAction(on: .leftMouseDown)
 
-        // Toolbar contract (DESIGN.md): left — navigation and the main action with a label (Edit / Done);
-        // right — zoom, search, Share, inspector.
-        controller = ToolbarController(identifier: "IMG42.toolbar.viewer", elements: [
-            .group(id: "navigate", label: L("Previous / Next"), [Cmd.previous, Cmd.next]),
-            .labeled(Cmd.edit),
-            .group(id: "rotate", label: L("Rotate"), [Cmd.rotateLeft, Cmd.rotateRight]),
+        modeSwitch.segmentCount = StageMode.allCases.count
+        for mode in StageMode.allCases {
+            modeSwitch.setLabel(mode.title, forSegment: mode.rawValue)
+            modeSwitch.setToolTip(mode.toolTip, forSegment: mode.rawValue)
+        }
+        modeSwitch.trackingMode = .selectOne
+        modeSwitch.segmentStyle = .automatic
+        modeSwitch.selectedSegment = 0
+        modeSwitch.identifier = NSUserInterfaceItemIdentifier("IMG42.mode")
+        modeSwitch.setAccessibilityLabel(L("Work Mode"))
+        modeSwitch.target = owner
+        modeSwitch.action = #selector(ImageWindowController.modeSwitchChanged(_:))
+
+        // Toolbar contract (Apple system, 2026-12-19): the title bar holds the name with "4 of 9 · Edited", the mode
+        // switch in the middle, then search, Share and the inspector. Navigation, zoom and rotation live in the
+        // View dock at the bottom of the stage.
+        controller = ToolbarController(identifier: "IMG42.toolbar.stage.v3", elements: [
+            .flexibleSpace,
+            .view(id: "mode", label: L("Work Mode"), modeSwitch),
             .flexibleSpace,
             .search(id: "search", placeholder: L("Search Text"), action: #selector(ImageWindowController.searchChanged(_:))),
             .share,
             .command(Cmd.info),
         ], optional: [
-            // Remove Background is in the Image menu; the default toolbar keeps frequent actions only.
+            .group(id: "navigate", label: L("Previous / Next"), [Cmd.previous, Cmd.next]),
+            .command(Cmd.filmstrip), .labeled(Cmd.edit), .group(id: "rotate", label: L("Rotate"), [Cmd.rotateLeft, Cmd.rotateRight]),
             .command(Cmd.markupBar), .command(Cmd.adjust), .command(Cmd.removeBackground), .view(id: "highlight", label: L("Highlight"), highlight),
             .group(id: "zoom", label: L("Zoom"), [Cmd.zoomOut, Cmd.actualSize, Cmd.zoomIn]),
         ])

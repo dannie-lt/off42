@@ -314,6 +314,7 @@ extension Inspector {
         let buttons = orders.map { order, title, symbol -> NSButton in
             let b = NSButton(image: Theme42.symbol(symbol, size: 14) ?? NSImage(), target: nil, action: nil)
             b.bezelStyle = .texturedRounded
+            b.roundedRectangleShape()
             b.toolTip = title
             b.setAccessibilityLabel(title)
             b.onAction { [weak self] _ in self?.owner.arrange(order, name: title) }
@@ -360,6 +361,7 @@ extension Inspector {
             }
             let b = NSButton(title: p.name, target: nil, action: nil)
             b.bezelStyle = .recessed
+            b.roundedRectangleShape()
             b.setAccessibilityLabel(L("Apply the palette %@", p.name))
             b.onAction { [weak self] _ in self?.owner.applyPalette(p.id, fonts: fonts.state == .on) }
             let line = NSStackView(views: chips + [b])
@@ -375,7 +377,15 @@ extension Inspector {
 /// A searchable grid of the icon library, by set.
 final class IconPicker: NSViewController, NSSearchFieldDelegate {
     private static weak var shown: NSPopover?
-    private static let images = NSCache<NSString, NSImage>()
+    // Two pages of search results. Include the resolved tint in the cache identity.
+    private static let images: NSCache<NSString, NSImage> = {
+        let cache = NSCache<NSString, NSImage>()
+        cache.countLimit = 2 * limit
+        cache.totalCostLimit = 8 << 20
+        return cache
+    }()
+    private var renderedSelection: String?
+    private var renderedColor: String?
 
     var onPick: ((String) -> Void)?
     var selected = ""
@@ -399,11 +409,12 @@ final class IconPicker: NSViewController, NSSearchFieldDelegate {
         picker.view.window?.makeFirstResponder(picker.search)
     }
 
-    static func image(_ id: String) -> NSImage? {
-        if let cached = images.object(forKey: id as NSString) { return cached }
-        guard let svg = try? LabelCore.iconSVG(id, color: NSColor.labelColor.hex), let image = NSImage(data: Data(svg.utf8)) else { return nil }
+    static func image(_ id: String, color: String = NSColor.labelColor.hex) -> NSImage? {
+        let key = (color + ":" + id) as NSString
+        if let cached = images.object(forKey: key) { return cached }
+        guard let svg = try? LabelCore.iconSVG(id, color: color), let image = NSImage(data: Data(svg.utf8)) else { return nil }
         image.size = NSSize(width: 22, height: 22)
-        images.setObject(image, forKey: id as NSString)
+        images.setObject(image, forKey: key, cost: svg.utf8.count + 44 * 44 * 4)
         return image
     }
 
@@ -459,14 +470,22 @@ final class IconPicker: NSViewController, NSSearchFieldDelegate {
 
     func reload() {
         let set = category.selectedItem?.representedObject as? String ?? ""
-        results = (try? LabelCore.icons(query: search.stringValue, category: set, lang: LabelFile.coreLanguage)) ?? []
+        let next = (try? LabelCore.icons(query: search.stringValue, category: set, lang: LabelFile.coreLanguage)) ?? []
+        let color = NSColor.labelColor.hex
+        let unchanged = renderedSelection == selected && renderedColor == color && results.count == next.count &&
+            results.prefix(Self.limit).elementsEqual(next.prefix(Self.limit))
+        results = next
+        guard !unchanged else { return }
+        renderedSelection = selected
+        renderedColor = color
         grid.arrangedSubviews.forEach { $0.removeFromSuperview() }
-        let shown = Array(results.prefix(Self.limit))
+        let shown = results.prefix(Self.limit)
         for start in stride(from: 0, to: shown.count, by: Self.columns) {
             let buttons = shown[start..<min(start + Self.columns, shown.count)].map { icon -> NSButton in
-                let b = NSButton(image: Self.image(icon.id) ?? NSImage(), target: nil, action: nil)
+                let b = NSButton(image: Self.image(icon.id, color: color) ?? NSImage(), target: nil, action: nil)
                 if b.image?.isValid != true { b.title = String(icon.name.prefix(2)) }
                 b.bezelStyle = .texturedRounded
+                b.roundedRectangleShape()
                 b.setButtonType(.pushOnPushOff)
                 b.state = icon.id == selected ? .on : .off
                 b.toolTip = icon.name

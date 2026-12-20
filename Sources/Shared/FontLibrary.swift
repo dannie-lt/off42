@@ -150,6 +150,8 @@ public final class FontLibrary {
     /// fonts42/dist), checking every file's size and SHA-256 before it replaces the installed pack, then registers it.
     public func install(from base: URL, completion: @escaping (Result<Int, Error>) -> Void) {
         DispatchQueue.global(qos: .userInitiated).async {
+            let scoped = base.isFileURL && base.startAccessingSecurityScopedResource()
+            defer { if scoped { base.stopAccessingSecurityScopedResource() } }
             let result = Result { try Self.installBlocking(from: base) }
             DispatchQueue.main.async {
                 if case .success = result { self.registerInstalled() }
@@ -180,8 +182,7 @@ public final class FontLibrary {
         let fm = FileManager.default
         let dir = directory
         try fm.createDirectory(at: dir.deletingLastPathComponent(), withIntermediateDirectories: true)
-        let staging = dir.deletingLastPathComponent().appendingPathComponent("fonts.new", isDirectory: true)
-        try? fm.removeItem(at: staging)
+        let staging = dir.deletingLastPathComponent().appendingPathComponent("fonts.new-\(UUID().uuidString)", isDirectory: true)
         defer { try? fm.removeItem(at: staging) }
         func write(_ name: String, _ data: Data) throws {
             let url = staging.appendingPathComponent(name)
@@ -222,6 +223,10 @@ public final class FontLibrary {
         alert.informativeText = L("Open-source fonts (SIL Open Font License) that stand in for Calibri, Cambria, Arial, Times New Roman and Courier New with the same metrics, so documents keep their line and page breaks, plus more families for documents. About 20 MB.")
             + "\n\n" + (count > 0 ? String(format: L("%d font families installed."), count) : L("The font pack is not installed."))
         alert.addButton(withTitle: L("Download"))
+        #if APP_STORE
+        // No network client entitlement. The existing folder picker grants scoped read access.
+        alert.buttons[0].isEnabled = false
+        #endif
         alert.addButton(withTitle: L("Install from Folder…"))
         if count > 0 { alert.addButton(withTitle: L("Remove")) }
         alert.addButton(withTitle: L("Close"))
@@ -237,7 +242,11 @@ public final class FontLibrary {
             }
             switch response {
             case .alertFirstButtonReturn:
+                #if !APP_STORE
                 self.install(from: Self.defaultURL, completion: report)
+                #else
+                break
+                #endif
             case .alertSecondButtonReturn:
                 let panel = NSOpenPanel()
                 panel.canChooseDirectories = true

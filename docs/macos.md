@@ -91,6 +91,10 @@ the stronger fixture baseline and failure diagnostics remain. Hardware and exter
 
 ## Build and install on macOS
 
+For all seven targets use `sh scripts/build-mac.sh`. It explicitly sets `OFF42_MAC_IMAGE_LIBRARY`, `OFF42_MAC_MARKUP_LIBRARY` and `OFF42_MAC_LABEL_LIBRARY`, remaps Rust source paths and records the three SHA-256 hashes in `mobile-release/mac-libraries.sha256` under the Cargo target directory (under `store-label42` for the store variant). Plain SwiftPM without those variables omits LBL42, the Rust WebP encoder and source editing of Markdown and HTML. Existing archives on disk do not change this selection.
+
+The Mac App Store edition of DOC42 installs a local font pack through **Font Pack…** → **Install from Folder…**. Choose the folder containing `manifest.json`. The confirmation shows the installed family count. The Download button is disabled. The App Store PDF42 executable omits `--site-samples`, `--site-candidates` and `--mark-overlay`. SCN42 reports actual sizes after conversion. The Save panel still estimates the size in advance.
+
 Distribution and format-test builds use the Rust toolchain alongside Xcode. `sh scripts/build-mac.sh --product IMG42` links the same lossless WebP encoder used by the other platforms. `build.sh` also links it in the sandboxed App Store edition.
 
 ```bash
@@ -167,6 +171,9 @@ lets you switch extensions off.
   `--split in dir 1-2,3|every:N|each`, `--merge out a.pdf b.png …`, `--compare a b [marked.pdf]`,
   `--edit-text in out OLD NEW`, `--redact in out x,y,w,h[@page] …`, `--add-field in out`, `--fill in out name=value …`, `--fields file`.
   `--add-field` adds three demonstration fields; use the UI for custom field placement.
+  Creating a PDF from images requires all of them to load. The app sorts by filename and reports
+  an unreadable input before opening a document. The CLI preserves argument order and leaves the
+  destination untouched on an input error. The `image_batch` audit checks the page size, colors and order.
   Other CLI commands: `--ocr in out`, `--images-to-pdf out images…`, `--export in out.docx|out.txt`,
   `--verify file`, `--sign in identity.p12 password out [visible] [tsa | tsa=URL] [level=pkcs7|B-B|B-T|B-LT|B-LTA]`
   (default: B-T with a TSA, otherwise B-B), `--ltv in out` (add validation data to the existing signatures),
@@ -311,6 +318,8 @@ lets you switch extensions off.
   **Straighten pages** corrects a detectable skew. Click **Save Copy…** and choose a name for the new PDF.
 - OCR (⌥⌘T): Vision (ru/en/tr) adds an invisible searchable text layer to scans. It processes a captured document state,
   preserves the page's annotation appearance and avoids applying a stale result after intervening document changes.
+  A failed page aborts the batch. Pages where recognition succeeds but finds no text stay unchanged.
+  The `--ocr in.pdf out.pdf` command returns a nonzero exit code on failure and keeps the previous output intact.
   Print selected pages.
 - Reduce File Size (File menu): pictures are downsampled (100 / 150 / 220 dpi) and re-encoded as JPEG, text and vector
   graphics stay untouched; the resulting size of every level is shown before choosing (a 17 MB scan → 2–8 MB). Save a
@@ -391,18 +400,22 @@ The capabilities below describe the current source. The regression scenarios bel
 - Number formats: thousands separators, decimals, currency, %, dates and times, `[Red]`, sections `;`, scientific
   notation and elapsed hours. A workbook's 1900/1904 date system is used for date entry, formulas, display, Find,
   fill series and CSV/PDF export; XLSX/ODS round trips retain the epoch and serial values.
-- 384 functions (Help › Supported Functions, Insert › Function…) in nine categories: conditional aggregates
+- The function catalog (Help › Supported Functions, Insert › Function…) covers nine categories including conditional aggregates
   (SUMIFS…MINIFS, AGGREGATE, SUBTOTAL that skips nested subtotals and filtered rows), logic (IFS, SWITCH, XOR, LET,
   LAMBDA through a defined name), lookup (XLOOKUP, XMATCH, LOOKUP, INDEX with whole rows/columns, OFFSET, INDIRECT
   with R1C1, ADDRESS), dynamic arrays (FILTER, SORT, SORTBY, UNIQUE, SEQUENCE, RANDARRAY, TRANSPOSE, VSTACK/HSTACK,
   TOCOL, TAKE/DROP, CHOOSECOLS, EXPAND, WRAPROWS, MMULT, MINVERSE, FREQUENCY, LINEST…), text (TEXTBEFORE/AFTER,
-  TEXTSPLIT, TEXTJOIN, NUMBERVALUE, FIXED, LibreOffice's REGEX and Excel's REGEXTEST/EXTRACT/REPLACE), dates
+  TEXTSPLIT, TEXTJOIN, ARRAYTOTEXT, VALUETOTEXT, NUMBERVALUE, FIXED, LibreOffice's REGEX and Excel's REGEXTEST/EXTRACT/REPLACE), dates
   (NETWORKDAYS/WORKDAY with .INTL weekends and holidays, WEEKNUM, ISOWEEKNUM, YEARFRAC, DAYS360, DATEDIF), maths and
   trigonometry incl. hyperbolic, statistics (percentiles, quartiles, ranks, regression, TREND/GROWTH, normal, t, χ²,
   F, binomial, Poisson, gamma, beta, lognormal, Weibull distributions and their inverses), finance (PMT, IPMT, PPMT,
   NPER, RATE, NPV, XNPV, IRR, XIRR, MIRR, depreciation, CUMIPMT…), information (CELL, INFO, ISFORMULA, TYPE, SHEET…)
   and engineering (CONVERT, base conversions, BIT…). Russian names (СУММ, ЕСЛИ, ВПР) are accepted too. References
   A1/$A$1, ranges, other sheets, whole rows and columns (`1:3`, `A:C`), array constants {1,2;3,4}; recalculation with cycle detection.
+- For XLOOKUP and XMATCH, search mode 2 requires ascending keys and −2 requires descending keys.
+  Sorting is the caller's responsibility. On unordered data use forward or reverse search (1 or −1).
+  ARRAYTOTEXT and VALUETOTEXT accept formats 0 and 1. Strict array output uses commas between columns
+  and semicolons between rows. The output limit is 32,767 UTF-16 units per cell.
 - Arrays like Excel 365: operators and scalar functions work element by element (`=SUM(A1:A9*B1:B9)`,
   `=MAX(IF(…))`); dynamic-array formulas spill into the cells below/right (#SPILL! when something is in the way) and are
   saved as array formulas (`.xlsx` with Excel's dynamic-array marking, `.ods` matrix formulas). Edit › Enter Array
@@ -413,14 +426,14 @@ The capabilities below describe the current source. The regression scenarios bel
   including Skip blanks destinations. Replacing a complete array removes its array metadata; Undo restores it.
   Paste Formats can format part of an array. Replace All skips legacy arrays and locked cells.
   Saved as legacy array formulas (`.xlsx` `t="array" ref=…` without the dynamic-array `cm`; `.ods`
-  `table:number-matrix-columns/rows-spanned`), and read from Excel and LibreOffice files the same way. `XLS42 --lo-compare` writes ~490 test formulas to `.xlsx` (or `ods`), lets LibreOffice compute them
+  `table:number-matrix-columns/rows-spanned`), and read from Excel and LibreOffice files the same way. `XLS42 --lo-compare` writes the function cases to `.xlsx` (or `ods`), lets LibreOffice compute them
   headless with a private profile and compares. The historical LibreOffice 25.2 comparison recorded differences for
   functions it lacks, array formulas
   LibreOffice only computes with Ctrl+Shift+Enter, locale formatting (FIXED/DOLLAR) and a few places where XLS42
   follows Excel (WEEKNUM type 1 at year end, MROUND/ATAN2 errors, PERCENTRANK truncating, TYPE(TRUE)=4, CONVERT
   constants).
-  This optional comparison requires LibreOffice; it prints `DIFF` for mismatches but does not return a failure exit
-  status for them, so it is not a strict regression gate.
+  This optional comparison requires LibreOffice. It prints `DIFF` for mismatches and exits with
+  code 1 for them when `--strict` is enabled.
 - Editing: formula bar, cell references picked with the mouse, copy and paste with formula shifting, fill down/right,
   insert/delete rows and columns with formulas adjusted, sorting, sheets, AutoSum, selection totals.
 - Explicit rectangular selections include blank cells. Row/column header selections are bounded by the used data
@@ -526,10 +539,23 @@ The capabilities below describe the current source. The regression scenarios bel
   other apps, `--model-demo out.xlsx|ods` one with a Solver model, a split window, named cell styles and array formulas;
   `--info file` prints them (solver, split, styles, arrays) for any file.
   `--convert input output.xlsx|ods|csv` chooses the output format; `--roundtrip input output` always writes XLSX.
-  `--lo-compare /absolute/output/directory [/path/to/soffice] [ods] [verbose]` is the optional LibreOffice comparison
+  In debug builds, `XLS42 --selftest-functions` runs the formula cases and XLSX/ODS spill checks without opening an editor window.
+  `DOC42 --selftest-functions` runs the table field cases including a DOCX save, reopen and edit.
+  The same checks remain part of the existing XLS42 self-test and DOC42 document lifecycle audit, respectively.
+  `.build/debug/XLS42 --selftest-history` checks the document model without an editor, including the undo stack,
+  cached values on a second sheet, blocked arrays and XLSX/ODS reopening. Timing covers the 12 changes to the
+  8,000-cell sheet and their undo and redo. It excludes workbook preparation, file checks and screen updates.
+  `.build/debug/production42audit --xref-only` checks PDF cross-reference repair before AppKit startup.
+  `.build/debug/production42audit --archive-only` checks ZIP content, CRC validation for skipped entries,
+  and PDF zlib streams including 8 MiB of incompressible input.
+  `.build/debug/IMG42 --selftest-files` checks file handling, thumbnail sizes, pixels and cache invalidation without opening an editor.
+  The document CLI audit requires DOC42 linked with the Rust markup library to preserve Markdown and HTML source.
+  It also uses Poppler to check the pages of a wrapped PDF hyperlink before and after extracting a single page.
+  `--lo-compare /absolute/output/directory [/path/to/soffice] [ods] [verbose] [--strict]` is the optional LibreOffice comparison
   described above. The directory must be absolute; the default executable is
   `/Applications/LibreOffice.app/Contents/MacOS/soffice`. `ods` selects ODS instead of XLSX, and `verbose` prints every
-  comparison. This comparison is separate from `--selftest` and is not run by the CLI audit script.
+  comparison. Differences are reported by default. With `--strict` any difference causes exit code 1.
+  A failed conversion or missing rows cause failure in either mode. This comparison is separate from `--selftest` and is not run by the CLI audit script.
   `--export-pdf input.xlsx output.pdf [all] [landscape] [nogrid] [nofit]` uses the same print layout;
   `all` selects visible sheets. `python3 scripts/audit-spreadsheets-cli.py --binary .build/debug/XLS42` checks real
   XLSX/ODS/CSV conversions and PDF output; see the regression matrix below for its scope.
@@ -563,9 +589,7 @@ The capabilities below describe the current source. The regression scenarios bel
   highlighted, editable view (find and toolbar search work there); its edits become one undo step ("Edit Markup")
   when the Continuous view returns and are applied before saving. Undo in the Continuous view restores source text;
   characters typed in a row are one step. File › Save As… picks the format in the panel (a loss line shows what the target cannot hold); another editable format becomes the open file, PDF and EPUB are written beside it. There is no separate Export. DOC42
-  built without the core (plain `swift build` before `scripts/build-mac.sh` has built `libdoc42_core.a`) converts
-  Markdown/HTML on opening instead. SwiftPM caches the manifest, so a library built after the first `swift build` is
-  picked up by `scripts/build-mac.sh` (which passes it explicitly) or after `Package.swift` changes.
+  built without the explicit Rust library converts Markdown/HTML on opening. Use the full macOS build for source editing.
 - Text and source files (`.txt`, `.log`, `.json`, `.xml`, `.yaml`, `.toml`, `.ini`, `.py`, `.js`/`.ts`, `.swift`, C/C++/
   Objective-C, Java/Kotlin, C#, Go, Rust, shell, SQL, CSS and others; scripts without an extension by their `#!` line)
   open in a text editor in place of the pages. It shows line numbers and the caret line, highlights keywords, strings,
@@ -649,10 +673,16 @@ The capabilities below describe the current source. The regression scenarios bel
 - Tables: Table Properties (column widths, borders all/outer/inner/none, line width and colour, cell padding, cell
   background, vertical alignment, repeated heading rows), Merge Cells / Split Cells (merged back, or into columns or
   rows), insert/delete rows and columns with merged cells, Sort (column, ascending/descending, numbers or text, heading
-  row kept), Formula (=SUM(ABOVE), LEFT, AVERAGE, MIN, MAX, COUNT, PRODUCT; updates), Convert Text to Table (tabs,
+  row kept), Formula, Convert Text to Table (tabs,
   semicolons, commas, paragraphs) and Table to Text, AutoFormat presets, Tab moves between cells. Rows joined by a merged
   cell are kept on one page when the group fits on a page. .docx: w:tblBorders/w:tcBorders, w:shd, w:gridSpan, w:vMerge, w:tblHeader, w:tblGrid
   widths, w:tblCellMar; read back (the system reader drops spans and shading: DOC42 rebuilds the tables).
+- Table formula fields support SUM, AVERAGE, MIN, MAX, COUNT and PRODUCT over numbers, A1 and
+  absolute R1C1 ranges, and ABOVE, BELOW, LEFT and RIGHT. Positional arguments skip heading rows.
+  Examples include `=SUM(ABOVE,LEFT)`, `=AVERAGE(B2:B5)` and `=PRODUCT(R2C1,R2C2)`.
+  ABS, INT, SIGN and ROUND accept scalar numbers or cell addresses. ROUND supports −15 to 15 digits.
+  The evaluator supports one function per field, up to 64 arguments and 4,096 UTF-8 bytes.
+  Nested expressions and custom field formatting switches can retain a saved result that may be stale.
 - Pictures: click for handles (corners keep proportions; Shift frees them), drag a floating picture to move it; wrap in
   line, square, top and bottom, behind or in front of text (Format › Image › Wrap); anchored to the paragraph, placed on
   its page; border, crop and size in cm in Image Properties; Insert › Caption ("Figure 1: …", numbered automatically,
@@ -757,6 +787,8 @@ The capabilities below describe the current source. The regression scenarios bel
   [radius]` (selection mask for a stroke), `--smart-lasso-eval in [--gt mask.png] [--radius r] [--noise a] [--vis out.png]`
   (simulated rough strokes around the subject: IoU of plain vs Smart Lasso). Invalid options, nonfinite/out-of-range
   numbers, missing values and unsupported output extensions return a nonzero exit without replacing the destination.
+  Search and Copy Text in Image can use one pending recognition of the same image. A failed request can be retried.
+  The `--ocr` command reports a Vision error on stderr and exits with a nonzero code. A blank result is allowed.
   CLI `--edit` refuses a reduced-resolution preview rather than silently exporting it as a full-resolution edit.
   `--demo-marks` follow subsequent resize/crop operations; `--description ""` explicitly clears the caption.
 - Regression checks: `.build/debug/IMG42 --selftest` (pixels, file output and crash-recovery records),
@@ -1161,6 +1193,31 @@ right. Every scan adds pages to the document; save them as one searchable PDF wh
 
 ## Regression checks
 
+Run `.build/debug/PDF42 --selftest-files` for file, form, image and scan-copy checks without the editor.
+Other debug options run one group at a time. Use `--selftest-core` for parsing, attachment extraction,
+page geometry and redaction matching, `--selftest-icons` for the icon set, `--selftest-marks` for
+handwritten marks and `--selftest-signing-local` for signing and verification on temporary fixtures.
+The full `--selftest` also includes the hardware key test where supported. It prints the current group
+before running it, followed by the result and elapsed time for each core or signing group.
+
+Run `.build/debug/LBL42 --selftest-files` with
+the matching Rust label library for template, output, row selection and document checks. It does not open
+the editor or send anything to a printer. Full `LBL42 --selftest` also creates windows and exercises controls.
+Use `.build/debug/LBL42 --selftest-data` for a synthetic 5,000-row table with ten columns. It measures
+validation, label count and sheet layout, including ordered, repeated and descending rows. Both
+`--selftest-files` and `--selftest-data` are debug-only options.
+
+The row checkboxes in LBL42 cover ascending, descending and open-ended ranges such as `2-4`, `4–2`
+and `2-`. Separate entries with commas or semicolons. Each row has a single checkbox even when the
+typed list requests it more than once. The print engine validates row numbers against the table size.
+
+For a focused check of IMG42, SCN42 or PDF42, append `--case list` to the corresponding CLI audit command below.
+Choose one or more names, for example `python3 scripts/audit-images-cli.py --case webp --case ocr`.
+The scan audit uses `--case text_output` for OCR. The PDF audit uses `--case ocr` for searchable scans and
+`--case ocr_failure` for an oversized second page. These checks use Pillow, with pypdf for PDFs.
+Each selected run creates a fresh `focused-*` directory inside the output directory. Inspect `result.json` for
+the executable hash, timings and skipped cases. Omit `--case` for the full audit.
+
 These checks cover the macOS implementation. Run them from the repository root after installing the Xcode Command
 Line Tools and Python 3.
 The document CLI check also needs Poppler's `pdfinfo` and `pdftotext` on PATH. The spreadsheet CLI check uses them for
@@ -1228,6 +1285,11 @@ explicitly limited run. The presentation CLI runner writes corresponding artifac
 `build/ppt-cli-audit`; it accepts `--binary build/PPT42.app/Contents/MacOS/PPT42`, `--output-dir`, `--skip-pdf` and
 `--skip-movie`. PDF checks require Poppler and report explicit SKIP results when unavailable; an explicitly skipped
 movie check also remains visible in the report. Movie checks exercise successful creation and replacement.
+With `ffprobe` available, the runner verifies frame timestamps and durations for one-frame slides, fractional holds
+and two half-second transitions. Without it, the short movie still has its container checked and the separate
+transition timing case reports SKIP. PPT42 exports transitions as cross-fades. At the default 30 fps, a requested
+hold below 1/30 second lasts one frame. The presentation file checks also verify exact unedited PPTX, POTX, ODP
+and OTP output, media replacement and undo, and in-memory thumbnail pixels without a slide show.
 The SCN42 CLI runner requires Pillow and pypdf. It writes generated input/output files to `build/scn-cli-audit`;
 `result.json` records command results and the tested executable's SHA-256. Use `--output-dir` to choose an isolated directory
 and `--binary build/SCN42.app/Contents/MacOS/SCN42` to test a packaged build. It checks output geometry, compression,

@@ -90,7 +90,7 @@ extension ImageWindowController {
         let saved = ImageLoader.load(url, page: page)
         guard saved.image != nil, saved.error == nil else { showError(CocoaError(.fileReadCorruptFile)); return }
         invalidateCache(url)
-        ImageLoader.thumbnailCache.removeObject(forKey: url as NSURL)
+        ImageLoader.invalidateThumbnail(url)
         display(saved)
         banner.show(.success, L("Saved"))
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in self?.banner.hide() }
@@ -269,18 +269,42 @@ extension ImageWindowController {
 
     // MARK: - Live Text
 
-    /// Recognises text once per shown image (background), then calls `done`.
-    func withRecognizedText(_ done: @escaping ([PixelOps.TextLine]) -> Void) {
+    // Search only needs the latest query. Copy can wait for the same Vision request.
+    final class PendingOCR {
+        enum Purpose { case search, copy }
+        let image: CGImage
+        var callbacks: [Purpose: ([PixelOps.TextLine]) -> Void] = [:]
+        init(_ image: CGImage) { self.image = image }
+    }
+
+    func withRecognizedText(for purpose: PendingOCR.Purpose, _ done: @escaping ([PixelOps.TextLine]) -> Void) {
         guard let image = displayed ?? base else { done([]); return }
         if let lines = textLines, textLinesFor === image { done(lines); return }
+        if let pendingOCR, pendingOCR.image === image {
+            pendingOCR.callbacks[purpose] = done
+            return
+        }
+        let request = PendingOCR(image)
+        request.callbacks[purpose] = done
+        pendingOCR = request
         let session = imageSession
         window?.subtitle = L("Recognising text…")
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            let lines = PixelOps.recognizeText(image)
+        DispatchQueue.global(qos: .userInitiated).async { [weak self, weak request] in
+            guard request != nil else { return }
+            let result = Result { try PixelOps.recognizeText(image) }
             DispatchQueue.main.async {
-                guard let self, self.acceptRecognizedText(lines, image: image, session: session) else { return }
+                guard let self, let request, self.pendingOCR === request else { return }
+                self.pendingOCR = nil
+                guard self.imageSession == session, (self.displayed ?? self.base) === image else { return }
                 self.updateSubtitle()
-                done(lines)
+                switch result {
+                case .success(let lines):
+                    guard self.acceptRecognizedText(lines, image: image, session: session) else { return }
+                    request.callbacks[.search]?(lines)
+                    request.callbacks[.copy]?(lines)
+                case .failure:
+                    if !request.callbacks.isEmpty { self.banner.show(.warning, L("Text recognition failed. Try again.")) }
+                }
             }
         }
     }
@@ -308,12 +332,13 @@ extension ImageWindowController {
         let generation = searchGeneration
         let q = query.trimmingCharacters(in: .whitespaces)
         guard !q.isEmpty, let image = displayed ?? base else {
+            pendingOCR?.callbacks[.search] = nil
             canvas.markup.searchBoxes = []
             searchIndex = -1; canvas.markup.currentSearchBox = -1
             banner.hide()
             return
         }
-        withRecognizedText { [weak self] lines in
+        withRecognizedText(for: .search) { [weak self] lines in
             self?.applySearch(q, lines: lines, image: image, generation: generation)
         }
     }
@@ -337,7 +362,7 @@ extension ImageWindowController {
     }
 
     @objc func copyTextAction(_ sender: Any?) {
-        withRecognizedText { [weak self] lines in
+        withRecognizedText(for: .copy) { [weak self] lines in
             guard let self else { return }
             guard !lines.isEmpty else { self.banner.show(.info, L("No text found in this image")); return }
             let text = lines.map(\.text).joined(separator: "\n")

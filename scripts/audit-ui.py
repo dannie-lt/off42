@@ -10,7 +10,9 @@ import json
 import os
 from pathlib import Path
 import plistlib
+import re
 import runpy
+import time
 import zipfile
 import shutil
 import signal
@@ -42,7 +44,11 @@ shots.mkdir(exist_ok=True)
 
 
 def sha256(path):
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+    digest = hashlib.sha256()
+    with path.open('rb') as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b''):
+            digest.update(chunk)
+    return digest.hexdigest()
 
 
 def resource_manifest(folder):
@@ -122,15 +128,88 @@ def prepare(app):
     return binary
 
 
-binaries = {app: prepare(app) for app in APPS if not args.app or args.app == app}
+tests = [
+    ('XLS42', 'xls-ui', ('--uitest',), {'K42_PASTEBOARD': '1'}, 'ALL PASSED', False),
+    ('IMG42', 'img-ui', ('--uitest',), {}, 'IMG42 UI: 0 failures', False),
+    ('IMG42', 'img-markup', ('--audit', 'markup'), {}, 'IMG42 markup regressions:', False),
+    ('IMG42', 'img-editing', ('--audit', 'editing'), {}, 'IMG42 editing regressions:', False),
+    ('IMG42', 'img-files', ('--audit', 'files'), {}, 'IMG42 file UI regressions:', False),
+    ('IMG42', 'img-core', ('--audit', 'core'), {}, 'IMG42 core regressions:', False),
+    ('IMG42', 'img-window-modes', ('--audit', 'window-modes'), {}, 'IMG42 window mode regressions:', False),
+    ('IMG42', 'img-live-text', ('--audit', 'live-text'), {}, 'IMG42 Live Text regressions:', False),
+    ('IMG42', 'img-vision', ('--audit', 'vision'), {}, 'IMG42 Vision regressions:', False),
+    ('SCN42', 'scn-ui', ('--uitest',), {}, 'SCN42 UI: 0 failures', False),
+    ('SCN42', 'scn-core', ('--audit', 'core'), {}, 'SCN42 core regressions:', False),
+    ('SCN42', 'scn-scanner', ('--audit', 'scanner'), {}, 'SCN42 scanner regressions:', False),
+    ('SCN42', 'scn-editing', ('--audit', 'editing'), {}, 'SCN42 editing regressions:', False),
+    ('SCN42', 'scn-files', ('--audit', 'files'), {}, 'SCN42 file UI regressions:', False),
+    ('SCN42', 'scn-marks', ('--audit', 'marks'), {}, 'SCN42 mark regressions:', False),
+    ('PDF42', 'pdf-technical', (out / 'sample.pdf',), {'K42_AUDIT': 'technical'}, 'PDF technical:', True),
+    ('SCN42', 'scn-vision', ('--audit', 'vision'), {}, 'SCN42 Vision regressions:', False),
+    ('DOC42', 'doc-panels', (), {'K42_NEW': '1', 'K42_SCRIPT': 'auditpanels', 'K42_AUDIT_RECENT': '1'}, 'DOC panel UI regressions: 16/16 passed', True),
+    ('DOC42', 'doc-rulers', (), {'K42_NEW': '1', 'K42_SCRIPT': 'auditrulers'}, 'DOC ruler UI regressions:', True),
+    ('DOC42', 'doc-format-panel', (), {'K42_NEW': '1', 'K42_SCRIPT': 'auditformatpanel'}, 'DOC format panel UI regressions:', True),
+    ('DOC42', 'doc-markup', (), {'K42_NEW': '1', 'K42_SCRIPT': 'auditmarkup'}, 'DOC markup UI regressions:', True),
+    ('DOC42', 'doc-code', (), {'K42_NEW': '1', 'K42_SCRIPT': 'auditcode'}, 'DOC code UI regressions:', True),
+    ('DOC42', 'doc-editing', (), {'K42_NEW': '1', 'K42_SCRIPT': 'auditediting'}, 'DOC editing UI regressions:', True),
+    ('DOC42', 'doc-document', (), {'K42_NEW': '1', 'K42_SCRIPT': 'auditdocument'}, 'DOC document UI regressions:', True),
+    ('DOC42', 'doc-technical', (), {'K42_NEW': '1', 'K42_SCRIPT': 'audittechnical'}, 'DOC technical:', True),
+    ('DOC42', 'doc-modes', (), {'K42_NEW': '1', 'K42_SCRIPT': 'auditmodes'}, 'DOC modes UI regressions:', True),
+    ('DOC42', 'doc-pagination', (out / 'sample.docx',), {'K42_SCRIPT': 'auditpagination'}, 'DOC pagination UI regressions:', True),
+    ('PDF42', 'pdf-markup', (out / 'sample.pdf',), {'K42_AUDIT': 'markup'}, 'PDF markup UI regressions:', True),
+    ('PDF42', 'pdf-printer', (out / 'sample.pdf',), {'K42_AUDIT': 'printer'}, 'PDF printer UI regressions:', True),
+    ('PDF42', 'pdf-pages', (out / 'sample.pdf',), {'K42_AUDIT': 'pages'}, 'PDF pages UI regressions:', True),
+    ('PDF42', 'pdf-scanned-copy', (out / 'sample.pdf',), {'K42_AUDIT': 'scanned-copy'}, 'PDF scanned copy UI regressions:', True),
+    ('PDF42', 'pdf-core', (out / 'sample.pdf',), {'K42_AUDIT': 'core'}, 'PDF core UI regressions:', True),
+    ('PDF42', 'pdf-files', (out / 'sample.pdf',), {'K42_AUDIT': 'files'}, 'PDF document lifecycle regressions:', True),
+    ('DOC42', 'doc-signature', (out / 'signed.docx',), {'K42_SCRIPT': 'auditsignature', 'K42_SNAPSHOT_DELAY': '8'}, 'Signature UI regressions:', True),
+    ('XLS42', 'xls-signature', (), {'K42_OPEN': str(out / 'signed.xlsx'), 'K42_SIGNATURE_AUDIT': '1', 'K42_SNAPSHOT_DELAY': '8'},
+     'Signature UI regressions:', True),
+    ('PDF42', 'mark-samples', ('--mark-samples', out / 'marks'), {}, 'Mark samples: ', False),
+    ('PDF42', 'signature-fidelity', ('--signature-fidelity-synthetic', out / 'signature-fidelity'), {}, 'Synthetic checks: passed', False),
+    ('PDF42', 'page-marks', (out / 'page-marks.pdf',), {'K42_DO': 'auditPageMarks', 'K42_SNAPSHOT_DELAY': '3', 'K42_SIZE': '1180x780',
+                                                          'K42_STAMP_LIBRARY': str(out / 'stamps')},
+     'PDF page marks UI regressions:', True),
+    ('PDF42', 'cert-wizard-keys', (out / 'sample.pdf',), {'K42_CERT_WIZARD': '0', 'SUITE42_KEY_DIR': str(out / 'keys')}, None, True),
+    ('PDF42', 'cert-wizard-guide', (out / 'sample.pdf',), {'K42_CERT_WIZARD': '3', 'SUITE42_KEY_DIR': str(out / 'keys')}, None, True),
+    ('PDF42', 'pdf-signing', (), {'K42_SIGNING_AUDIT': '1'}, 'PDF42 signing UI regressions:', False),
+    ('PPT42', 'ppt-notes', (), {'K42_NEW': '1', 'K42_DO': 'auditnotes', 'K42_AUDIT_RECENT': '1'}, 'PPT notes UI regressions: 6/6 passed', True),
+    ('PPT42', 'ppt-editing', (), {'K42_NEW': '1', 'K42_DO': 'auditediting', 'K42_PASTEBOARD': '1'}, 'PPT editing UI regressions:', True),
+    ('PPT42', 'ppt-text', (), {'K42_NEW': '1', 'K42_DO': 'audittext', 'K42_PASTEBOARD': '1'}, 'PPT text/table/show UI regressions:', True),
+    ('PPT42', 'ppt-files', (), {'K42_NEW': '1', 'K42_DO': 'auditfiles', 'K42_KEY_FIXTURE': str(out / 'keynote-fixture.key')}, 'PPT document lifecycle regressions:', True),
+    ('PPT42', 'ppt-inspector', (), {'K42_NEW': '1', 'K42_DO': 'auditinspector'}, 'PPT inspector UI regressions:', True),
+]
+
+available = {name for app, name, *_ in tests if not args.app or args.app == app}
+if set(args.case) - available:
+    parser.error("Unknown or unselected cases: " + ", ".join(sorted(set(args.case) - available)))
+selected = set(args.case) if args.case else available
+requested_apps = {app for app, name, *_ in tests if name in selected}
+started = time.monotonic()
+binaries = {app: prepare(app) for app in APPS if app in requested_apps}
 sources = {app: (args.binary or REPO / '.build/debug' / app).resolve() for app in binaries}
 run_records = []
 
 
+def marker_passed(marker, text):
+    if marker == 'Mark samples: ':
+        return bool(re.search(r'Mark samples: [1-9]\d* files\b', text))
+    if marker == 'PDF technical:':
+        return bool(re.search(r'PDF technical: [1-9]\d* checks, 0 failures\b', text))
+    if marker.endswith(':'):
+        counts = re.findall(re.escape(marker) + r'\s*(\d+)/(\d+) passed\b', text)
+        return bool(counts) and all(int(passed) == int(total) > 0 for passed, total in counts)
+    return marker in text
+
+
 def run(app, name, arguments=(), settings=None, marker=None, snapshot=False, timeout=60):
+    begin = time.monotonic()
     env = {k: v for k, v in os.environ.items() if not k.startswith('K42_')}
     env.update(K42_APPEARANCE='light', K42_UI_TEST_DIR=str(shots), K42_SCAN_DIR=str(out / 'saved-scans'))
     env.update(settings or {})
+    if marker and snapshot and (env.get('K42_NEW') or env.get('K42_AUDIT')) and 'K42_SNAPSHOT_DELAY' not in env:
+        env['K42_WAIT_FOR_EDITOR'] = '1'
+
     target = shots / (name + '.png')
     dialog_target = shots / (name + '-dialog.png') if app == 'XLS42' and env.get('K42_ACTION') else None
     if snapshot:
@@ -167,13 +246,18 @@ def run(app, name, arguments=(), settings=None, marker=None, snapshot=False, tim
         log.write_text(text)
         ok = result.returncode == 0 and 'FAIL' not in text
         if marker:
-            ok = ok and marker in text
+            ok = ok and marker_passed(marker, text)
+            if name == 'pdf-files':
+                ok = ok and marker_passed('PDF compression UI regressions:', text)
         if snapshot:
             ok = ok and target.is_file() and target.stat().st_size > 1000
             if dialog_target:
                 ok = ok and dialog_target.is_file() and dialog_target.stat().st_size > 1000
-        print(f'{"PASS" if ok else "FAIL"} {name} (exit {result.returncode})', flush=True)
-        run_records.append({'name': name, 'app': app, 'kind': 'behavioral' if marker else 'screenshot', 'passed': ok, 'launcher_exit_code': result.returncode})
+        seconds = round(time.monotonic() - begin, 3)
+        print(f'{"PASS" if ok else "FAIL"} {name} (exit {result.returncode}, {seconds}s)', flush=True)
+        run_records.append({'name': name, 'app': app, 'kind': 'behavioral' if marker else 'screenshot', 'passed': ok,
+                            'seconds': seconds, 'skips': [line for line in text.splitlines() if line.startswith('SKIP ')],
+                            'launcher_exit_code': result.returncode})
         if not ok:
             print(text[-3500:], flush=True)
         return ok
@@ -190,14 +274,15 @@ def run(app, name, arguments=(), settings=None, marker=None, snapshot=False, tim
         else:
             log.write_bytes((error.stdout or b'') + (error.stderr or b''))
         print(f'FAIL {name}: timeout; see {log}', flush=True)
-        run_records.append({'name': name, 'app': app, 'kind': 'behavioral' if marker else 'screenshot', 'passed': False, 'timeout': True})
+        run_records.append({'name': name, 'app': app, 'kind': 'behavioral' if marker else 'screenshot', 'passed': False, 'timeout': True, 'seconds': round(time.monotonic() - begin, 3)})
         return False
 
 
 def fixture(app, arguments):
     executable = args.binary if app == args.app and args.binary else REPO / '.build/debug' / app
+    # Input generation, not a check: SCN42's six scan pages take about a minute on a busy machine.
     result = subprocess.run([str(executable), *map(str, arguments)],
-                            capture_output=True, timeout=30)
+                            capture_output=True, timeout=180)
     if result.returncode:
         raise RuntimeError(result.stderr.decode(errors='replace'))
 
@@ -236,101 +321,66 @@ def signed_fixtures():
        '-days', '30', '-extfile', 'ext.cnf')
     sh('pkcs12', '-export', '-inkey', 'user.key', '-in', 'user.pem', '-out', 'user.p12', '-passout', 'pass:test')
     p12 = ['--p12', pki / 'user.p12', '--password', 'test']
-    if 'DOC42' in binaries:
+    if 'doc-signature' in selected:
         fixture('DOC42', ['--sign-document', out / 'sample.docx', out / 'signed.docx', *p12])
-    if 'XLS42' in binaries:
-        if not (out / 'sample.xlsx').exists(): fixture('XLS42', ['--feature-demo', out / 'sample.xlsx'])
+    if 'xls-signature' in selected:
         fixture('XLS42', ['--sign-document', out / 'sample.xlsx', out / 'signed.xlsx', *p12])
     return {'K42_P12': str(pki / 'user.p12'), 'K42_P12_PASSWORD': 'test'}
 
 
+# Generate only the selected inputs, once per invocation. Never reuse a previous binary's output.
+screens = args.mode in ('all', 'screenshots')
+inputs = {arg for _, name, arguments, *_ in tests if name in selected and args.mode != 'screenshots'
+          for arg in arguments if isinstance(arg, Path)}
+need_pdf = (screens and 'PDF42' in binaries) or out / 'sample.pdf' in inputs
+need_doc = need_pdf or (screens and 'DOC42' in binaries) or (args.mode != 'screenshots' and
+           ('doc-signature' in selected or out / 'sample.docx' in inputs))
+need_book = (screens and 'XLS42' in binaries) or (args.mode != 'screenshots' and 'xls-signature' in selected)
+with tempfile.TemporaryDirectory(dir=out, prefix='inputs-') as scratch:
+    def generate(app, command, name, *inputs):
+        target = Path(scratch) / name
+        fixture(app, [command, *inputs, target])
+        if not target.is_file() or target.stat().st_size == 0:
+            raise RuntimeError(f'No fresh {name} from {app}')
+        target.replace(out / name)
+
+    if need_doc:
+        generate('DOC42', '--demo', 'sample.docx')
+    if need_pdf:
+        generate('DOC42', '--pdf', 'sample.pdf', out / 'sample.docx')
+    if need_book:
+        generate('XLS42', '--feature-demo', 'sample.xlsx')
+    if screens and 'PPT42' in binaries:
+        generate('PPT42', '--demo', 'sample.pptx')
+    if screens and requested_apps & {'SCN42', 'IMG42'}:
+        fixture('SCN42', ['--make-test-inputs', out / 'scans'])
+
 results = []
 if args.mode in ('all', 'tests'):
-    if 'PDF42' in binaries:
+    if 'page-marks' in selected:
         simple_pdf(out / 'page-marks.pdf')
-        shutil.rmtree(out / 'stamps', ignore_errors=True)   # seeded afresh by the page-marks run
-    if 'DOC42' in binaries and not (out / 'sample.docx').exists():
-        fixture('DOC42', ['--demo', out / 'sample.docx'])
-    if 'PDF42' in binaries and not (out / 'sample.pdf').exists():
-        if not (out / 'sample.docx').exists(): fixture('DOC42', ['--demo', out / 'sample.docx'])
-        fixture('DOC42', ['--pdf', out / 'sample.docx', out / 'sample.pdf'])
-    signing = signed_fixtures()
-    tests = [
-        ('XLS42', 'xls-ui', ('--uitest',), {'K42_PASTEBOARD': '1'}, 'ALL PASSED', False),
-        ('IMG42', 'img-ui', ('--uitest',), {}, 'IMG42 UI: 0 failures', False),
-        ('IMG42', 'img-markup', ('--audit', 'markup'), {}, 'IMG42 markup regressions:', False),
-        ('IMG42', 'img-editing', ('--audit', 'editing'), {}, 'IMG42 editing regressions:', False),
-        ('IMG42', 'img-files', ('--audit', 'files'), {}, 'IMG42 file UI regressions:', False),
-        ('IMG42', 'img-core', ('--audit', 'core'), {}, 'IMG42 core regressions:', False),
-        ('IMG42', 'img-window-modes', ('--audit', 'window-modes'), {}, 'IMG42 window mode regressions:', False),
-        ('IMG42', 'img-live-text', ('--audit', 'live-text'), {}, 'IMG42 Live Text regressions:', False),
-        ('IMG42', 'img-vision', ('--audit', 'vision'), {}, 'IMG42 Vision regressions:', False),
-        ('SCN42', 'scn-ui', ('--uitest',), {}, 'SCN42 UI: 0 failures', False),
-        ('SCN42', 'scn-core', ('--audit', 'core'), {}, 'SCN42 core regressions:', False),
-        ('SCN42', 'scn-scanner', ('--audit', 'scanner'), {}, 'SCN42 scanner regressions:', False),
-        ('SCN42', 'scn-editing', ('--audit', 'editing'), {}, 'SCN42 editing regressions:', False),
-        ('SCN42', 'scn-files', ('--audit', 'files'), {}, 'SCN42 file UI regressions:', False),
-        ('SCN42', 'scn-marks', ('--audit', 'marks'), {}, 'SCN42 mark regressions:', False),
-        ('PDF42', 'pdf-technical', (out / 'sample.pdf',), {'K42_AUDIT': 'technical'}, 'PDF technical:', True),
-        ('SCN42', 'scn-vision', ('--audit', 'vision'), {}, 'SCN42 Vision regressions:', False),
-        ('DOC42', 'doc-panels', (), {'K42_NEW': '1', 'K42_SCRIPT': 'auditpanels', 'K42_AUDIT_RECENT': '1'}, 'DOC panel UI regressions: 16/16 passed', True),
-        ('DOC42', 'doc-rulers', (), {'K42_NEW': '1', 'K42_SCRIPT': 'auditrulers'}, 'DOC ruler UI regressions:', True),
-        ('DOC42', 'doc-format-panel', (), {'K42_NEW': '1', 'K42_SCRIPT': 'auditformatpanel'}, 'DOC format panel UI regressions:', True),
-        ('DOC42', 'doc-markup', (), {'K42_NEW': '1', 'K42_SCRIPT': 'auditmarkup'}, 'DOC markup UI regressions:', True),
-        ('DOC42', 'doc-code', (), {'K42_NEW': '1', 'K42_SCRIPT': 'auditcode'}, 'DOC code UI regressions:', True),
-        ('DOC42', 'doc-editing', (), {'K42_NEW': '1', 'K42_SCRIPT': 'auditediting'}, 'DOC editing UI regressions:', True),
-        ('DOC42', 'doc-document', (), {'K42_NEW': '1', 'K42_SCRIPT': 'auditdocument'}, 'DOC document UI regressions:', True),
-        ('DOC42', 'doc-technical', (), {'K42_NEW': '1', 'K42_SCRIPT': 'audittechnical'}, 'DOC technical:', True),
-        ('DOC42', 'doc-pagination', (out / 'sample.docx',), {'K42_SCRIPT': 'auditpagination'}, 'DOC pagination UI regressions:', True),
-        ('PDF42', 'pdf-markup', (out / 'sample.pdf',), {'K42_AUDIT': 'markup'}, 'PDF markup UI regressions:', True),
-        ('PDF42', 'pdf-printer', (out / 'sample.pdf',), {'K42_AUDIT': 'printer'}, 'PDF printer UI regressions:', True),
-        ('PDF42', 'pdf-pages', (out / 'sample.pdf',), {'K42_AUDIT': 'pages'}, 'PDF pages UI regressions:', True),
-        ('PDF42', 'pdf-scanned-copy', (out / 'sample.pdf',), {'K42_AUDIT': 'scanned-copy'}, 'PDF scanned copy UI regressions:', True),
-        ('PDF42', 'pdf-core', (out / 'sample.pdf',), {'K42_AUDIT': 'core'}, 'PDF core UI regressions:', True),
-        ('PDF42', 'pdf-files', (out / 'sample.pdf',), {'K42_AUDIT': 'files'}, 'PDF document lifecycle regressions:', True),
-        ('DOC42', 'doc-signature', (out / 'signed.docx',), {'K42_SCRIPT': 'auditsignature', 'K42_SNAPSHOT_DELAY': '8', **signing}, 'Signature UI regressions:', True),
-        ('XLS42', 'xls-signature', (), {'K42_OPEN': str(out / 'signed.xlsx'), 'K42_SIGNATURE_AUDIT': '1', 'K42_SNAPSHOT_DELAY': '8', **signing},
-         'Signature UI regressions:', True),
-        ('PDF42', 'mark-samples', ('--mark-samples', out / 'marks'), {}, 'Mark samples: ', False),
-        ('PDF42', 'signature-fidelity', ('--signature-fidelity-synthetic', out / 'signature-fidelity'), {}, 'Synthetic checks: passed', False),
-        ('PDF42', 'page-marks', (out / 'page-marks.pdf',), {'K42_DO': 'auditPageMarks', 'K42_SNAPSHOT_DELAY': '3', 'K42_SIZE': '1180x780',
-                                                              'K42_STAMP_LIBRARY': str(out / 'stamps')},
-         'PDF page marks UI regressions:', True),
-        ('PDF42', 'cert-wizard-keys', (out / 'sample.pdf',), {'K42_CERT_WIZARD': '0', 'SUITE42_KEY_DIR': str(out / 'keys')}, None, True),
-        ('PDF42', 'cert-wizard-guide', (out / 'sample.pdf',), {'K42_CERT_WIZARD': '3', 'SUITE42_KEY_DIR': str(out / 'keys')}, None, True),
-        ('PDF42', 'pdf-signing', (), {'K42_SIGNING_AUDIT': '1'}, 'PDF42 signing UI regressions:', False),
-        ('PPT42', 'ppt-notes', (), {'K42_NEW': '1', 'K42_DO': 'auditnotes', 'K42_AUDIT_RECENT': '1'}, 'PPT notes UI regressions: 6/6 passed', True),
-        ('PPT42', 'ppt-editing', (), {'K42_NEW': '1', 'K42_DO': 'auditediting', 'K42_PASTEBOARD': '1'}, 'PPT editing UI regressions:', True),
-        ('PPT42', 'ppt-text', (), {'K42_NEW': '1', 'K42_DO': 'audittext', 'K42_PASTEBOARD': '1'}, 'PPT text/table/show UI regressions:', True),
-        ('PPT42', 'ppt-files', (), {'K42_NEW': '1', 'K42_DO': 'auditfiles', 'K42_KEY_FIXTURE': str(out / 'keynote-fixture.key')}, 'PPT document lifecycle regressions:', True),
-        ('PPT42', 'ppt-inspector', (), {'K42_NEW': '1', 'K42_DO': 'auditinspector'}, 'PPT inspector UI regressions:', True),
-    ]
-    if 'PPT42' in binaries:
+        shutil.rmtree(out / 'stamps', ignore_errors=True)
+    if 'ppt-files' in selected:
         runpy.run_path(str(REPO / 'scripts/keynote-fixture-audit.py'))['fixture'](out / 'keynote-fixture.key')
         package = out / 'keynote-package.key'
         if package.exists(): shutil.rmtree(package)
         package.mkdir()
         with zipfile.ZipFile(out / 'keynote-fixture.key') as keyzip: keyzip.extractall(package)
-    available = {name for app, name, *_ in tests if app in binaries}
-    if set(args.case) - available:
-        parser.error("Unknown or unselected cases: " + ", ".join(sorted(set(args.case) - available)))
+    signing = signed_fixtures() if selected & {'doc-signature', 'xls-signature'} else {}
     for app, name, arguments, settings, marker, snapshot in tests:
-        if app in binaries and name == 'pdf-printer' and not args.case:
+        if name not in selected:
+            continue
+        if name in ('doc-signature', 'xls-signature'):
+            settings = {**settings, **signing}
+        if name == 'pdf-printer' and not args.case:
             print('SKIP pdf-printer: remote file-panel automation is unverified; run explicitly with --mode tests --case pdf-printer', flush=True)
             run_records.append({'name': name, 'app': app, 'kind': 'behavioral', 'status': 'SKIP', 'reason': 'remote file-panel automation unverified'})
             continue
-        if app in binaries and (not args.case or name in args.case):
-            # The mark sample sheet renders ~240 signatures and stamps in a debug build.
-            timeout = 300 if name in ('mark-samples', 'signature-fidelity') else 180 if name in ('img-vision', 'scn-vision', 'scn-scanner') else 60
-            results.append(run(app, name, arguments, settings, marker, snapshot, timeout=timeout))
+        # The mark sample sheet renders ~240 signatures and stamps in a debug build.
+        timeout = 300 if name in ('mark-samples', 'signature-fidelity') else 180 if name in ('img-vision', 'scn-vision', 'scn-scanner') else 60
+        results.append(run(app, name, arguments, settings, marker, snapshot, timeout=timeout))
 
 if args.mode in ('all', 'screenshots'):
-    # Fixtures come from the apps' existing headless exporters, independent of UI hooks.
-    if not (out / 'sample.docx').exists(): fixture('DOC42', ['--demo', out / 'sample.docx'])
-    if not (out / 'sample.pdf').exists(): fixture('DOC42', ['--pdf', out / 'sample.docx', out / 'sample.pdf'])
-    if not (out / 'sample.pptx').exists(): fixture('PPT42', ['--demo', out / 'sample.pptx'])
-    if not (out / 'sample.xlsx').exists(): fixture('XLS42', ['--feature-demo', out / 'sample.xlsx'])
-    if not (out / 'scans/feed-1.png').exists(): fixture('SCN42', ['--make-test-inputs', out / 'scans'])
     configs = {
         'PDF42': ([out / 'sample.pdf'], {'K42_MARKUP': '1'}, '900x650'),
         'DOC42': ([], {'K42_NEW': '1', 'K42_SCRIPT': 'type Interface audit — проверка интерфейса;findbar'}, '700x420'),
@@ -368,7 +418,7 @@ if args.mode in ('all', 'screenshots'):
                             'K42_GENERATOR_NAME': 'Анна Соколова\nEmma Clarke'},
                            'Generator paraph: PASS', snapshot=True))
         results.append(run('PDF42', 'pdf-properties', [out / 'sample.pdf'], {'K42_ACTION': 'propertiesAction'}, snapshot=True))
-        if not (out / 'page-marks.pdf').exists(): simple_pdf(out / 'page-marks.pdf')
+        simple_pdf(out / 'page-marks.pdf')
         for action in ('eSignatureMarkAction', 'crossPageSealAction', 'certificationNoteAction', 'initialPagesAction'):
             results.append(run('PDF42', 'pdf-' + action, [out / 'page-marks.pdf'],
                                {'K42_ACTION': action, 'K42_STAMP_LIBRARY': str(out / 'stamps')}, snapshot=True))
@@ -396,6 +446,6 @@ for app, path in sources.items():
 unchanged = all(all(item[key] for key in ('unchanged_during_audit', 'tested_executable_unchanged',
                                         'source_resources_unchanged', 'tested_resources_unchanged',
                                         'tested_metadata_unchanged')) for item in identities)
-(out / 'result.json').write_text(json.dumps({'binaries': identities, 'runs': run_records}, indent=2) + '\n')
+(out / 'result.json').write_text(json.dumps({'binaries': identities, 'runs': run_records, 'seconds': round(time.monotonic() - started, 3)}, indent=2) + '\n')
 if not unchanged: print('FAIL: an executable, resource bundle or audit metadata changed during the UI audit', flush=True)
-sys.exit(0 if all(results) and unchanged else 1)
+sys.exit(0 if results and all(results) and unchanged else 1)

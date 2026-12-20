@@ -34,7 +34,7 @@ enum CLI {
             print("\(ext): \(data.count) bytes")
             return
         }
-        let data = ext == "epub" ? try doc.epubData() : ext == "pdf" ? doc.pdfData() : ext == "md" ? doc.markdownData() : try doc.exportData(TextDocument.documentType(for: ext == "doc" ? "com.microsoft.word.doc" : ext))
+        let data = ext == "epub" ? try doc.epubData() : ext == "pdf" ? try doc.pdfData() : ext == "md" ? doc.markdownData() : try doc.exportData(TextDocument.documentType(for: ext == "doc" ? "com.microsoft.word.doc" : ext))
         try data.write(to: URL(fileURLWithPath: path))
         print("\(ext): \(data.count) bytes")
     }

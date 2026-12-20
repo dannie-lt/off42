@@ -13,14 +13,25 @@ public enum SuiteIcon {
     }
 
     /// The suite icon that replaces an SF Symbol name, or nil when the set has no counterpart.
+    /// On the Apple system the Apple set's own SF names come first: icons the suite set lacks (video, handset,
+    /// tray, paper plane, reply, percent, currency) and corrections — "phone" is a call handset there, while the
+    /// suite name "phone" (a smartphone) stays reachable through "iphone" and `SuiteIcon.image("phone")`.
     public static func name(forSymbol symbol: String) -> String? {
+        if let apple = AppleIconData.sfSymbols[symbol] { return apple }
         if SuiteIconData.icons[symbol] != nil || SuiteIconData.aliases[symbol] != nil { return symbol }
         return SuiteIconData.sfSymbols[symbol]
     }
 
     /// A template image of the icon, `side` points square. `solid` fills its closed outlines
-    /// (the SF ".fill" variants used for states such as a resolved comment).
-    public static func image(_ name: String, side: CGFloat = 18, solid: Bool = false, label: String? = nil) -> NSImage? {
+    /// (the SF ".fill" variants used for states such as a resolved comment). On the Apple system the drawing comes
+    /// from OFF42's Apple set (design/icons/APPLE-ICONS.md) when it has the icon; `suiteDrawing` forces the
+    /// cross-platform drawing (for audits and comparisons).
+    public static func image(_ name: String, side: CGFloat = 18, solid: Bool = false, label: String? = nil,
+                             weight: AppleIcon.Weight = .regular, suiteDrawing: Bool = false) -> NSImage? {
+        if !suiteDrawing, let image = AppleIcon.image(SuiteIconData.aliases[name] ?? name, side: side, solid: solid,
+                                                     weight: weight, label: label) {
+            return image
+        }
         guard let (filled, path) = path(name) else { return nil }
         let image = NSImage(size: NSSize(width: side, height: side), flipped: true) { rect in
             guard let ctx = NSGraphicsContext.current?.cgContext else { return false }
@@ -64,7 +75,7 @@ public enum SuiteIcon {
         names.filter { name(forSymbol: $0) == nil }
     }
 
-    private static func build(_ s: [Float]) -> CGPath {
+    static func build(_ s: [Float]) -> CGPath {
         let p = CGMutablePath()
         var i = 0
         func v(_ k: Int) -> CGFloat { CGFloat(s[i + k]) }

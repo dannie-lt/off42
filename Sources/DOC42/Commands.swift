@@ -207,7 +207,7 @@ enum Cmd {
                            .command(goToLine), .command(lineComment)]
         spec.find = [.command(find), .command(findReplace), .separator, .command(findNext), .command(findPrevious),
                      .command(useSelectionForFind), .separator, .command(replaceBar)]
-        spec.view = [.command(viewPages), .command(viewContinuous), .command(viewText), markupSourceHidden, .separator]
+        spec.view = modes.menuElements + [.separator, .command(viewPages), .command(viewContinuous), .command(viewText), markupSourceHidden, .separator]
                      + viewModes.menuElements + [.separator,
                      .command(zoomIn), .command(zoomOut), .command(actualSize), .separator,
                      .command(wrapLines), .separator,
@@ -256,15 +256,19 @@ enum Cmd {
         return spec
     }
 
-    /// Default toolbar: insert actions, panels and search. Zoom lives in the status bar slider;
-    /// print and Save As are in the File menu. The rest stays available in Customize Toolbar.
-    static var toolbar: [ToolbarElement] {
-        // Toolbar contract (DESIGN.md): left — panel, Insert ▾, comment; right — search, Share, inspector.
+    /// Write, Review and Layout (title bar switch and View menu).
+    static let modes: [Command] = DocMode.allCases.map {
+        Command($0.title, #selector(W.modeAction(_:)), symbol: $0.symbol, tag: $0.rawValue, toolTip: $0.toolTip)
+    }
+
+    /// Default toolbar (Apple system, 2026-12-19): contents panel; the Write | Review | Layout switch; compact search,
+    /// Share and the inspector. Insert actions live in the mode's dock at the bottom and in the Insert menu; zoom in
+    /// the status bar; print and Save As in the File menu. The rest stays available in Customize Toolbar.
+    static func toolbar(mode: NSView) -> [ToolbarElement] {
         [
             .command(navigator),
-            .labeledMenu(id: "insert", label: L("Insert"), symbol: "plus", toolTip: L("Insert"),
-                         [insertImage, insertTable, link, nil, footnote, pageBreak, insertTOC, nil, technicalElement, stamps]),
-            .command(review),
+            .flexibleSpace,
+            .view(id: "mode", label: L("Work Mode"), mode),
             .flexibleSpace,
             .search(id: "search", placeholder: L("Search"), action: #selector(W.searchChanged(_:))),
             .share,
@@ -273,8 +277,11 @@ enum Cmd {
     }
 
     static var toolbarOptional: [ToolbarElement] {
-        // The format bar is shown by default and toggled in View (⇧⌘A); the toolbar's Format button opens the Format panel.
-        [.command(comment), .command(insertImage), .command(insertTable), .command(link), .command(stamps), .command(stylesPanel),
+        // Formatting appears next to the selection (View › Hide Format Bar, ⇧⌘A); the Insert menu and Comments
+        // popover of the earlier toolbar stay available here.
+        [.labeledMenu(id: "insert", label: L("Insert"), symbol: "plus", toolTip: L("Insert"),
+                      [insertImage, insertTable, link, nil, footnote, pageBreak, insertTOC, nil, technicalElement, stamps]),
+         .command(review), .command(comment), .command(insertImage), .command(insertTable), .command(link), .command(stamps), .command(stylesPanel),
          .command(formatBar), .command(footnote), .command(trackChanges), .group(id: "zoom", label: L("Zoom"), [zoomOut, zoomIn]),
          .command(print), .command(technicalElement), .command(markupSource)]
     }

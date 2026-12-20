@@ -157,6 +157,8 @@ extension FunctionCatalog {
         f("NUMBERVALUE", .text, "text, [decimal_separator], [group_separator]", "Text to number with given separators"),
         f("FIXED", .text, "number, [decimals], [no_commas]", "Number as text with fixed decimals"),
         f("DOLLAR", .text, "number, [decimals]", "Number as currency text"),
+        f("ARRAYTOTEXT", .text, "array, [format]", "Converts an array to text"),
+        f("VALUETOTEXT", .text, "value, [format]", "Converts a value to text"),
         f("TEXTBEFORE", .text, "text, delimiter, [instance_num], [match_mode], [match_end], [if_not_found]", "Text before a delimiter"),
         f("TEXTAFTER", .text, "text, delimiter, [instance_num], [match_mode], [match_end], [if_not_found]", "Text after a delimiter"),
         f("TEXTSPLIT", .text, "text, col_delimiter, [row_delimiter], [ignore_empty], [match_mode], [pad_with]", "Splits text into rows and columns"),

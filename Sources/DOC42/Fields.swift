@@ -74,8 +74,9 @@ enum Fields {
             }
             return "\(max(1, n))"
         case .formula:
-            guard let s = c.storage, index >= 0 else { return "0" }
-            return formula(f.argument, in: s, at: index)
+            let fallback = f.result.isEmpty ? "!" : f.result
+            guard let s = c.storage, index >= 0 else { return fallback }
+            return formula(f.argument, in: s, at: index, unsupported: fallback)
         }
     }
 
@@ -96,41 +97,109 @@ enum Fields {
         return last ?? found
     }
 
-    /// SUM/AVERAGE/MIN/MAX/COUNT of the numbers ABOVE, LEFT, BELOW or RIGHT of the field's table cell.
-    static func formula(_ expr: String, in s: NSAttributedString, at index: Int) -> String {
-        let e = expr.uppercased().replacingOccurrences(of: " ", with: "")
-        guard let open = e.firstIndex(of: "("), let close = e.lastIndex(of: ")"), open < close else { return "!" }
-        let fn = String(e[..<open]), dir = String(e[e.index(after: open)..<close])
-        guard let grid = TableGrid(s, at: index), let me = grid.cell(containing: index) else { return "!" }
-        var values: [Double] = []
-        for cell in grid.cells where cell !== me {
-            let take: Bool
-            switch dir {
-            case "ABOVE": take = cell.col == me.col && cell.row < me.row
-            case "BELOW": take = cell.col == me.col && cell.row > me.row
-            case "LEFT": take = cell.row == me.row && cell.col < me.col
-            case "RIGHT": take = cell.row == me.row && cell.col > me.col
-            default: take = false
+    /// Absolute Word table references, converted to zero-based grid coordinates.
+    private static func address(_ token: Substring, in grid: TableGrid) -> (row: Int, col: Int)? {
+        func positive(_ part: Substring) -> Int? {
+            guard part.allSatisfy({ $0.isASCII && $0.isNumber }), let n = Int(part), n > 0 else { return nil }
+            return n
+        }
+        let row: Int, col: Int
+        if token.first == "R", let c = token.firstIndex(of: "C"), token.dropFirst().first?.isNumber == true {
+            guard let r = positive(token[..<c].dropFirst()), let k = positive(token[token.index(after: c)...]) else { return nil }
+            row = r
+            col = k
+        } else {
+            let letters = token.prefix { $0.isASCII && $0.isLetter }
+            guard !letters.isEmpty, letters.count <= 6, let r = positive(token.dropFirst(letters.count)) else { return nil }
+            col = letters.utf8.reduce(0) { $0 * 26 + Int($1) - 64 }
+            row = r
+        }
+        guard row <= grid.rows, col <= grid.columns else { return nil }
+        return (row - 1, col - 1)
+    }
+
+    /// Single-level Word table formulas. Keep the imported result for unsupported field codes.
+    static func formula(_ expr: String, in s: NSAttributedString, at index: Int, unsupported: String = "!") -> String {
+        guard expr.utf8.count <= 4096 else { return unsupported }
+        var e = expr.uppercased().filter { !$0.isWhitespace }
+        if e.first == "=" { e.removeFirst() }
+        guard e.last == ")", let open = e.firstIndex(of: "("),
+              let grid = TableGrid(s, at: index), let me = grid.cell(containing: index) else { return unsupported }
+        let fn = String(e[..<open])
+        let args = e[e.index(after: open)...].dropLast().split(omittingEmptySubsequences: false) { $0 == "," || $0 == ";" }
+        guard args.count <= 64, !args.contains(where: \.isEmpty) else { return unsupported }
+        if fn == "ABS" || fn == "INT" || fn == "SIGN" || fn == "ROUND" {
+            guard args.count == (fn == "ROUND" ? 2 : 1),
+                  args.allSatisfy({ number(String($0)) != nil || address($0, in: grid) != nil }) else { return unsupported }
+        }
+        let header = (grid.table as? DocTextTable)?.headerRows ?? 0
+        var count = 0, sum = 0.0, product = 1.0, minimum = Double.infinity, maximum = -Double.infinity
+        var first = 0.0, second = 0.0
+        func add(_ n: Double) {
+            if count == 0 { first = n } else if count == 1 { second = n }
+            count += 1
+            sum += n
+            product *= n
+            minimum = min(minimum, n)
+            maximum = max(maximum, n)
+        }
+        for arg in args {
+            if let n = number(String(arg)) { add(n); continue }
+            let selected: (TableCell) -> Bool
+            switch arg {
+            case "ABOVE": selected = { $0.row >= header && $0.col == me.col && $0.row < me.row }
+            case "BELOW": selected = { $0.row >= header && $0.col == me.col && $0.row > me.row }
+            case "LEFT": selected = { $0.row >= header && $0.row == me.row && $0.col < me.col }
+            case "RIGHT": selected = { $0.row >= header && $0.row == me.row && $0.col > me.col }
+            default:
+                let ends = arg.split(separator: ":", omittingEmptySubsequences: false)
+                guard ends.count <= 2, let a = address(ends[0], in: grid),
+                      let b = address(ends[ends.count - 1], in: grid) else { return unsupported }
+                let rows = min(a.row, b.row)...max(a.row, b.row)
+                let cols = min(a.col, b.col)...max(a.col, b.col)
+                selected = { cell in
+                    cell.row <= rows.upperBound && cell.row + cell.rowSpan > rows.lowerBound &&
+                    cell.col <= cols.upperBound && cell.col + cell.colSpan > cols.lowerBound
+                }
+                if selected(me) { return "!" }
             }
-            if take, let v = number(cell.text(in: s)) { values.append(v) }
+            // Each merged cell has one entry, even when the range covers several of its slots.
+            for cell in grid.cells where selected(cell) {
+                if let n = number(cell.text(in: s)) { add(n) }
+            }
         }
         let r: Double
         switch fn {
-        case "SUM": r = values.reduce(0, +)
-        case "AVERAGE": r = values.isEmpty ? 0 : values.reduce(0, +) / Double(values.count)
-        case "MIN": r = values.min() ?? 0
-        case "MAX": r = values.max() ?? 0
-        case "COUNT": r = Double(values.count)
-        case "PRODUCT": r = values.reduce(1, *)
-        default: return "!"
+        case "SUM": r = sum
+        case "AVERAGE":
+            guard count > 0 else { return "!" }
+            r = sum / Double(count)
+        case "MIN": r = count == 0 ? 0 : minimum
+        case "MAX": r = count == 0 ? 0 : maximum
+        case "COUNT": r = Double(count)
+        case "PRODUCT": r = product
+        case "ABS", "INT", "SIGN":
+            guard args.count == 1, count == 1 else { return "!" }
+            if fn == "ABS" { r = abs(first) }
+            else if fn == "INT" { r = floor(first) }
+            else { r = first == 0 ? 0 : first < 0 ? -1 : 1 }
+        case "ROUND":
+            guard args.count == 2, count == 2, second == second.rounded(), abs(second) <= 15 else { return "!" }
+            let scale = pow(10.0, second)
+            r = (first * scale).rounded() / scale
+            if second > 2, r.isFinite, r != r.rounded() { return String(format: "%.*f", Int32(second), r) }
+        default: return unsupported
         }
-        return format(r)
+        return r.isFinite ? format(r) : "!"
     }
 
     static func number(_ s: String) -> Double? {
-        let t = s.replacingOccurrences(of: "\u{00A0}", with: "").replacingOccurrences(of: " ", with: "").replacingOccurrences(of: ",", with: ".")
-            .trimmingCharacters(in: CharacterSet(charactersIn: "€$£₽₺%\n\t\u{FFFC}"))
-        return t.isEmpty ? nil : Double(t)
+        var t = s.replacingOccurrences(of: "\u{00A0}", with: "").replacingOccurrences(of: " ", with: "").replacingOccurrences(of: ",", with: ".")
+            .trimmingCharacters(in: CharacterSet(charactersIn: "€$£₽₺\n\t\u{FFFC}"))
+        let percent = t.last == "%"
+        if percent { t.removeLast() }
+        guard let n = Double(t), n.isFinite else { return nil }
+        return percent ? n / 100 : n
     }
 
     static func format(_ v: Double) -> String {
@@ -160,7 +229,7 @@ enum Fields {
             var a = out.attributes(at: r.location, effectiveRange: nil)
             a[.attachment] = nil
             a[.docField] = nil
-            let v = f.result.isEmpty ? value(f, at: r.location, FieldContext(page: 1, pages: 1, info: info, storage: text)) : f.result
+            let v = (f.result.isEmpty || f.kind == .formula) ? value(f, at: r.location, FieldContext(page: 1, pages: 1, info: info, storage: text)) : f.result
             out.replaceCharacters(in: r, with: NSAttributedString(string: v, attributes: a))
         }
         return out

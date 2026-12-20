@@ -114,13 +114,13 @@ extension SelfTest {
             wc.grid.cancelEdit()
         }
 
-        // Function catalog: every entry is implemented, described and translated.
+        // Name resolution and metadata only. SelfTest.functions checks calculated values.
         let calc = Calculator(Workbook())
         let unknown = FunctionCatalog.all.filter { f in
             guard let e = try? Formula.parse("=\(f.name)()") else { return true }
             return calc.scalar(calc.eval(e, sheet: 0, at: CellRef(row: 0, col: 0)), at: CellRef(row: 0, col: 0)) == .error("#NAME?")
         }.map(\.name)
-        check("catalog functions all implemented (\(FunctionCatalog.all.count))", unknown.isEmpty, "\(unknown)")
+        check("catalog names resolve (\(FunctionCatalog.all.count))", unknown.isEmpty, "\(unknown)")
         let translated = Set(xls42Strings.map { $0[0] })
         let untranslated = FunctionCatalog.all.filter { !translated.contains($0.summary) }.map(\.name)
             + FunctionCatalog.Category.allCases.filter { !translated.contains($0.rawValue) }.map(\.rawValue)

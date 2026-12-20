@@ -29,7 +29,15 @@ extension PDFAnnotation {
         case is LinkBorderMarker: return nil
         case is PageOverlay: return nil
         default:
+            // Resolve GoTo while the link still belongs to its source document. A lazy
+            // PDFKit copy can otherwise resolve the page number in the one-page OCR PDF.
+            let target = isKind(.link) ? (destination ?? (action as? PDFActionGoTo)?.destination) : nil
             guard let copy = copy() as? PDFAnnotation else { return nil }
+            if let target, let page = target.page {
+                let dest = PDFDestination(page: page, at: target.point)
+                dest.zoom = target.zoom
+                copy.action = PDFActionGoTo(destination: dest)
+            }
             duplicate = copy
         }
         duplicate.bounds = bounds

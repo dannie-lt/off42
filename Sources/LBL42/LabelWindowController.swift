@@ -19,11 +19,12 @@ final class LabelWindowController: NSWindowController, NSWindowDelegate, NSMenuI
     private(set) var page = 0
     private(set) var markingUsed = false
 
-    let banner = BannerView()
+    /// Messages over the stage: a small card under the title bar (not a full-width banner).
+    let banner = LabelToast()
     private let sheet = SheetView()
     private let roll = PDFView()
     private let canvas = LabelCanvas()
-    private lazy var dataPane = DataPane(owner: self)
+    private(set) lazy var dataPane = DataPane(owner: self)
     lazy var inspector = Inspector(owner: self)
     private let summary = NSTextField(labelWithString: "")
     private let problemsButton = NSButton(title: "", target: nil, action: nil)
@@ -44,11 +45,36 @@ final class LabelWindowController: NSWindowController, NSWindowDelegate, NSMenuI
     private(set) var showingSheet = false
     private let labelStage = NSView()
     private let labelCaption = NSTextField(labelWithString: "")
+    /// The inspector (element or sheet settings) is hidden by default; View › Inspector (⌥⌘I) shows it.
+    private var inspectorMinWidth: NSLayoutConstraint?
+    private weak var mainSplit: NSSplitView?
+    var inspectorShown: Bool { !inspector.isHidden }
+    /// The Insert dock at the bottom of the label stage.
+    private(set) lazy var dock: LabelDock = {
+        let shape = LabelDock.menuButton("star", label: L("Shape"), toolTip: L("Add a shape"),
+                                         [Cmd.frame, Cmd.line, Cmd.ellipse, Cmd.polygon, Cmd.star, Cmd.seal, Cmd.scallop, Cmd.tag, Cmd.mark])
+        let print = DockPrimaryButton(title: L("Print"), accent: Theme42.App.lbl.accent, toolTip: L("Print the sheets or the roll"))
+        print.action = #selector(NSDocument.printDocument(_:))
+        print.identifier = NSUserInterfaceItemIdentifier("LBL42.dock.print")
+        return LabelDock(groups: [
+            [LabelDock.button(Cmd.text, label: L("Text")), LabelDock.button(Cmd.code, label: L("Code")),
+             LabelDock.button(Cmd.picture, label: L("Picture")), LabelDock.button(Cmd.icon, label: L("Icon")), shape],
+            [LabelDock.button(Cmd.importData, label: L("Data"))],
+            [print],
+        ])
+    }()
 
     private var pendingRender: DispatchWorkItem?
     private var generation = 0
     private var lastRollData: Data?
-    private static let renderQueue = DispatchQueue(label: "lbl42.render", qos: .userInitiated)
+    private var activeRender: BlockOperation?
+    private static let renderQueue: OperationQueue = {
+        let queue = OperationQueue()
+        queue.name = "lbl42.render"
+        queue.qualityOfService = .userInitiated
+        queue.maxConcurrentOperationCount = 1
+        return queue
+    }()
     /// Set while a pane applies its own edit, so the pane is not rebuilt under the person's caret.
     private var editingFromPane = false
 
@@ -68,11 +94,17 @@ final class LabelWindowController: NSWindowController, NSWindowDelegate, NSMenuI
         dataPane.rebuild()
         inspector.rebuild()
         scheduleRender(delay: 0)
-        if markingUsedHint { banner.show(.info, L("Started a sheet before? Use Missing Labels and click the places where the labels are gone.")) }
+        if markingUsedHint && !UserDefaults.standard.bool(forKey: Self.usedHintKey) {
+            // A one-time tip: shown for the first new sheet only, closable, fades by itself.
+            UserDefaults.standard.set(true, forKey: Self.usedHintKey)
+            banner.show(.info, L("Started a sheet before? Use Missing Labels and click the places where the labels are gone."),
+                        closable: true, lifetime: 8)
+        }
     }
 
     required init?(coder: NSCoder) { fatalError() }
 
+    static let usedHintKey = "lbl.usedSheetTipShown"
     private var markingUsedHint: Bool { file.fileURL == nil && file.model.output.target == "sheet" && file.model.output.used.isEmpty }
 
     // MARK: - Layout
@@ -87,7 +119,9 @@ final class LabelWindowController: NSWindowController, NSWindowDelegate, NSMenuI
         stockButton.toolTip = L("Choose the label sheet you bought")
         viewControl.target = self
         viewControl.action = #selector(viewChanged(_:))
-        viewControl.segmentStyle = .rounded
+        viewControl.segmentStyle = .automatic
+        viewControl.roundedRectangleShape()
+        viewControl.identifier = NSUserInterfaceItemIdentifier("LBL42.view")
         viewControl.setToolTip(L("Edit the label drawn large"), forSegment: 0)
         viewControl.setToolTip(L("The whole sheet or roll as it will print"), forSegment: 1)
         viewControl.setAccessibilityLabel(L("View"))
@@ -102,22 +136,25 @@ final class LabelWindowController: NSWindowController, NSWindowDelegate, NSMenuI
         printButton.contentTintColor = .white
         printButton.font = .systemFont(ofSize: 13, weight: .semibold)
         printButton.toolTip = L("Print the sheets or the roll")
-        toolbarController = ToolbarController(identifier: "LBL42.toolbar.target", elements: [
-            // Toolbar contract (DESIGN.md): left — view, Insert ▾, shapes; right — sheet, Print (the main action), Share.
-            .view(id: "lbl.view", label: L("View"), viewControl),
-            .labeledMenu(id: "lbl.insert", label: L("Insert"), symbol: "plus", toolTip: L("Insert"),
-                         [Cmd.text, Cmd.code, Cmd.picture, Cmd.icon, nil, Cmd.importData]),
-            .menu(id: "lbl.shape", label: L("Shape"), symbol: "star", toolTip: L("Add a shape"),
-                  [Cmd.frame, Cmd.line, nil, Cmd.ellipse, Cmd.polygon, Cmd.star, Cmd.seal, Cmd.scallop, Cmd.tag, nil, Cmd.mark]),
+        toolbarController = ToolbarController(identifier: "LBL42.toolbar.stage", elements: [
+            // Apple system (2026-12-19): the Label | Sheet switch in the centre; the label sheet, Share and the inspector
+            // on the right. Insert, shapes and Print are in the dock under the label; "Print on" is in the inspector.
             .flexibleSpace,
-            .view(id: "lbl.target", label: L("Print on"), targetControl),
+            .view(id: "lbl.view", label: L("View"), viewControl),
             .flexibleSpace,
             .view(id: "lbl.stock", label: L("Sheet"), stockButton),
-            .view(id: "lbl.print", label: L("Print"), printButton),
             .share,
-        ], optional: [.group(id: "lbl.history", label: L("Undo"), [Cmd.undo, Cmd.redo]),
+            .command(Cmd.inspector),
+        ], optional: [.labeledMenu(id: "lbl.insert", label: L("Insert"), symbol: "plus", toolTip: L("Insert"),
+                                   [Cmd.text, Cmd.code, Cmd.picture, Cmd.icon, nil, Cmd.importData]),
+                      .menu(id: "lbl.shape", label: L("Shape"), symbol: "star", toolTip: L("Add a shape"),
+                            [Cmd.frame, Cmd.line, nil, Cmd.ellipse, Cmd.polygon, Cmd.star, Cmd.seal, Cmd.scallop, Cmd.tag, nil, Cmd.mark]),
+                      .view(id: "lbl.target", label: L("Print on"), targetControl),
+                      .view(id: "lbl.print", label: L("Print"), printButton),
+                      .group(id: "lbl.history", label: L("Undo"), [Cmd.undo, Cmd.redo]),
                       .command(Cmd.exportPDF), .command(Cmd.importData), .command(Cmd.testSheet), .command(Cmd.used)])
         window?.toolbar = toolbarController.toolbar
+        toolbarController.toolbar.centeredItemIdentifiers = [NSToolbarItem.Identifier("lbl.view")]
         window?.toolbarStyle = .unified
         toolbarController.toolbar.displayMode = .iconOnly
     }
@@ -151,7 +188,7 @@ final class LabelWindowController: NSWindowController, NSWindowDelegate, NSMenuI
         canvas.onDelete = { [weak self] in self?.deleteElementAction(nil) }
 
         // The sheet (or roll) with its pager.
-        for b in [previousPage, nextPage] { b.bezelStyle = .texturedRounded; b.target = self }
+        for b in [previousPage, nextPage] { b.bezelStyle = .texturedRounded; b.roundedRectangleShape(); b.target = self }
         previousPage.action = #selector(previousPageAction(_:))
         nextPage.action = #selector(nextPageAction(_:))
         previousPage.setAccessibilityLabel(L("Previous Sheet"))
@@ -179,14 +216,24 @@ final class LabelWindowController: NSWindowController, NSWindowDelegate, NSMenuI
         ])
 
         let stage = NSView()
+        stage.identifier = NSUserInterfaceItemIdentifier("LBL42.stage")
         for v in [labelStage, centre] {
             v.translatesAutoresizingMaskIntoConstraints = false
             stage.addSubview(v)
             NSLayoutConstraint.activate([
-                v.topAnchor.constraint(equalTo: stage.topAnchor), v.bottomAnchor.constraint(equalTo: stage.bottomAnchor),
+                // Room for the Insert dock under the label or sheet.
+                v.topAnchor.constraint(equalTo: stage.topAnchor), v.bottomAnchor.constraint(equalTo: stage.bottomAnchor, constant: -70),
                 v.leadingAnchor.constraint(equalTo: stage.leadingAnchor), v.trailingAnchor.constraint(equalTo: stage.trailingAnchor),
             ])
         }
+
+        // The Insert dock floats at the bottom of the stage, above the pager and the caption.
+        stage.addSubview(dock)
+        NSLayoutConstraint.activate([
+            dock.centerXAnchor.constraint(equalTo: stage.centerXAnchor),
+            dock.bottomAnchor.constraint(equalTo: stage.bottomAnchor, constant: -8),
+            dock.widthAnchor.constraint(lessThanOrEqualTo: stage.widthAnchor, constant: -24),
+        ])
 
         // The canvas over the data table, the inspector on the right.
         let work = NSSplitView()
@@ -194,7 +241,7 @@ final class LabelWindowController: NSWindowController, NSWindowDelegate, NSMenuI
         work.dividerStyle = .thin
         work.addArrangedSubview(stage)
         work.addArrangedSubview(dataPane)
-        stage.heightAnchor.constraint(greaterThanOrEqualToConstant: 220).isActive = true
+        stage.heightAnchor.constraint(greaterThanOrEqualToConstant: 290).isActive = true
         dataPane.heightAnchor.constraint(greaterThanOrEqualToConstant: 130).isActive = true
         work.setHoldingPriority(.defaultLow, forSubviewAt: 0)
         work.setHoldingPriority(.defaultHigh, forSubviewAt: 1)
@@ -206,7 +253,8 @@ final class LabelWindowController: NSWindowController, NSWindowDelegate, NSMenuI
         split.addArrangedSubview(work)
         split.addArrangedSubview(inspector)
         work.widthAnchor.constraint(greaterThanOrEqualToConstant: 480).isActive = true
-        inspector.widthAnchor.constraint(greaterThanOrEqualToConstant: 300).isActive = true
+        inspectorMinWidth = inspector.widthAnchor.constraint(greaterThanOrEqualToConstant: 300)
+        mainSplit = split
         split.setHoldingPriority(.defaultLow, forSubviewAt: 0)
         split.setHoldingPriority(.defaultHigh, forSubviewAt: 1)
         split.autosaveName = "LBL42Frame"
@@ -216,6 +264,7 @@ final class LabelWindowController: NSWindowController, NSWindowDelegate, NSMenuI
         summary.lineBreakMode = .byTruncatingTail
         summary.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         problemsButton.bezelStyle = .recessed
+        problemsButton.roundedRectangleShape()
         problemsButton.image = Theme42.symbol("exclamationmark.triangle.fill")?.tinted(.systemRed)
         problemsButton.imagePosition = .imageLeading
         problemsButton.target = self
@@ -229,7 +278,7 @@ final class LabelWindowController: NSWindowController, NSWindowDelegate, NSMenuI
         bar.zoom.isHidden = true
         bar.heightAnchor.constraint(equalToConstant: StatusBar42.height).isActive = true
 
-        let stack = NSStackView(views: [banner, split, bar])
+        let stack = NSStackView(views: [split, bar])
         stack.orientation = .vertical
         stack.spacing = 0
         stack.alignment = .width
@@ -238,7 +287,6 @@ final class LabelWindowController: NSWindowController, NSWindowDelegate, NSMenuI
         stack.distribution = .fill
         split.setContentHuggingPriority(.defaultLow, for: .vertical)
         split.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
-        banner.isHidden = true
         // Pinned to the window below the toolbar (the content view runs under it with a full-size content view).
         let root = NSView()
         stack.translatesAutoresizingMaskIntoConstraints = false
@@ -251,15 +299,28 @@ final class LabelWindowController: NSWindowController, NSWindowDelegate, NSMenuI
             stack.bottomAnchor.constraint(equalTo: root.bottomAnchor),
         ])
         // `.width` alignment only makes the rows equally wide; tie them to the stack so they span the window.
-        for row in [banner, split, bar] { row.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true }
+        for row in [split, bar] { row.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true }
+        // The toast floats over the top of the stage, centred under the title bar.
+        root.addSubview(banner, positioned: .above, relativeTo: nil)
+        NSLayoutConstraint.activate([
+            banner.centerXAnchor.constraint(equalTo: split.centerXAnchor),
+            banner.topAnchor.constraint(equalTo: stack.topAnchor, constant: 12),
+            banner.widthAnchor.constraint(lessThanOrEqualTo: root.widthAnchor, constant: -48),
+        ])
         window.center()
         showingSheet = UserDefaults.standard.string(forKey: "LBL42.view") == "sheet"
         applyView()
+        setInspector(shown: UserDefaults.standard.bool(forKey: "lbl.inspectorShown"), remember: false)
         DispatchQueue.main.async {
+            guard !self.inspector.isHidden else {
+                let data = work.subviews[1].frame.height
+                if data < 130 || data > work.bounds.height - 290 { work.setPosition(work.bounds.height * 0.64, ofDividerAt: 0) }
+                return
+            }
             let side = split.subviews[1].frame.width
             if side < 300 || side > 520 { split.setPosition(split.bounds.width - 340, ofDividerAt: 0) }
             let data = work.subviews[1].frame.height
-            if data < 130 || data > work.bounds.height - 220 { work.setPosition(work.bounds.height * 0.64, ofDividerAt: 0) }
+            if data < 130 || data > work.bounds.height - 290 { work.setPosition(work.bounds.height * 0.64, ofDividerAt: 0) }
         }
     }
 
@@ -335,6 +396,7 @@ final class LabelWindowController: NSWindowController, NSWindowDelegate, NSMenuI
 
     func scheduleRender(delay: TimeInterval) {
         pendingRender?.cancel()
+        activeRender?.cancel()
         generation += 1
         let token = generation
         let item = DispatchWorkItem { [weak self] in self?.render(token) }
@@ -349,7 +411,10 @@ final class LabelWindowController: NSWindowController, NSWindowDelegate, NSMenuI
         let sheetWidth = Int(min(2600, max(600, sheet.pageRect.width * scale)))
         let labelDpi = min(1200, max(150, Double(canvas.scale * scale) * 25.4))
         let wantRoll = model.output.target == "roll"
-        Self.renderQueue.async { [weak self] in
+        let work = BlockOperation()
+        activeRender = work
+        work.addExecutionBlock { [weak self, weak work] in
+            guard let work, !work.isCancelled else { return }
             var report: Report?
             var preview: SheetPreview?
             var sheetImage: NSImage?
@@ -370,25 +435,31 @@ final class LabelWindowController: NSWindowController, NSWindowDelegate, NSMenuI
                 } else if checked.labels > 0 {
                     shownLabel = min(label ?? 0, checked.labels - 1)
                 }
+                guard !work.isCancelled else { return }
                 if wantRoll {
                     rollData = try? LabelCore.bytes("rollPdf", document: model)
                 } else {
-                    preview = try LabelCore.preview(model, page: shownPage)
-                    sheetImage = (try? LabelCore.bytes("sheetPng", document: model, ["index": shownPage, "width": sheetWidth])).flatMap(NSImage.init(data:))
+                    let sheet = try LabelCore.rasterSheet(model, page: shownPage, width: sheetWidth)
+                    preview = sheet.preview
+                    sheetImage = NSImage(data: sheet.png)
                 }
+                guard !work.isCancelled else { return }
                 if let shownLabel {
-                    labelImage = (try? LabelCore.bytes("labelPng", document: model, ["index": shownLabel, "dpi": labelDpi])).flatMap(NSImage.init(data:))
+                    labelImage = (try? LabelCore.bytes("labelPng", document: model, index: shownLabel, dpi: labelDpi)).flatMap(NSImage.init(data:))
                 }
             } catch {
                 failure = error.localizedDescription
             }
+            guard !work.isCancelled else { return }
             DispatchQueue.main.async {
                 guard let self, token == self.generation else { return }
+                self.activeRender = nil
                 self.page = shownPage
                 self.selectedLabel = shownLabel
                 self.apply(report: report, preview: preview, sheetImage: sheetImage, rollData: rollData, labelImage: labelImage, failure: failure)
             }
         }
+        Self.renderQueue.addOperation(work)
     }
 
     private func apply(report: Report?, preview: SheetPreview?, sheetImage: NSImage?, rollData: Data?, labelImage: NSImage?, failure: String?) {
@@ -964,8 +1035,24 @@ final class LabelWindowController: NSWindowController, NSWindowDelegate, NSMenuI
         let model = file.model
         panel.beginSheetModal(for: window) { response in
             guard response == .OK, let url = panel.url else { return }
-            do { try LabelCore.bytes("labelPng", document: model, ["index": index, "dpi": 600]).write(to: url, options: .atomic) }
+            do { try LabelCore.bytes("labelPng", document: model, index: index, dpi: 600).write(to: url, options: .atomic) }
             catch { NSAlert(error: error).beginSheetModal(for: window) }
+        }
+    }
+
+    @objc func toggleInspectorAction(_ sender: Any?) { setInspector(shown: inspector.isHidden) }
+
+    func setInspector(shown: Bool, remember: Bool = true) {
+        inspector.isHidden = !shown
+        inspectorMinWidth?.isActive = shown
+        if remember { UserDefaults.standard.set(shown, forKey: "lbl.inspectorShown") }
+        if shown, let split = mainSplit {
+            inspector.rebuild()
+            split.adjustSubviews()
+            DispatchQueue.main.async {
+                let side = split.subviews[1].frame.width
+                if side < 300 || side > 520 { split.setPosition(split.bounds.width - 340, ofDividerAt: 0) }
+            }
         }
     }
 
@@ -980,6 +1067,9 @@ final class LabelWindowController: NSWindowController, NSWindowDelegate, NSMenuI
         switch item.action {
         case #selector(toggleStatusBarAction(_:)):
             item.title = statusBar.isHidden ? L("Show Status Bar") : L("Hide Status Bar")
+            return true
+        case #selector(toggleInspectorAction(_:)):
+            item.title = inspector.isHidden ? L("Show Inspector") : L("Hide Inspector")
             return true
         case #selector(deleteElementAction(_:)), #selector(duplicateElementAction(_:)),
              #selector(bringToFrontAction(_:)), #selector(bringForwardAction(_:)), #selector(sendBackwardAction(_:)), #selector(sendToBackAction(_:)):
@@ -1006,6 +1096,8 @@ final class LabelWindowController: NSWindowController, NSWindowDelegate, NSMenuI
 
     func windowWillClose(_ notification: Notification) {
         pendingRender?.cancel()
+        activeRender?.cancel()
+        generation += 1
         if NSDocumentController.shared.documents.count <= 1 {
             DispatchQueue.main.async { if NSDocumentController.shared.documents.isEmpty { AppDelegate.shared?.showGallery() } }
         }

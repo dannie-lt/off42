@@ -1,7 +1,7 @@
 import AppKit
 import Shared
 
-/// Function values checked by `--selftest` (expected values verified against LibreOffice with `--lo-compare`).
+/// Function values checked by `--selftest` (optional comparison against LibreOffice with `--lo-compare`).
 extension SelfTest {
     /// Data block K1:X10 the cases refer to.
     static func functionData() -> [(String, String)] {
@@ -43,6 +43,9 @@ extension SelfTest {
         ("=XLOOKUP(6.5,K1:K10,L1:L10,,1)", "Banana"), ("=XLOOKUP(6.5,K1:K10,L1:L10,,-1)", "kiwi"),
         ("=XLOOKUP(\"ap*\",L1:L10,K1:K10,,2)", "3"), ("=XLOOKUP(\"apple\",L1:L10,K1:K10,,0,-1)", "5"),
         ("=XLOOKUP(\"zz\",L1:L10,K1:K10)", "#N/A"), ("=SUM(XLOOKUP(4,O1:O10,K1:L10))", "9"),
+        ("=XLOOKUP(3.5,U1:U5,V1:V5,,1,2)", "1"), ("=XLOOKUP(0,U1:U5,V1:V5,77,-1,2)", "77"),
+        ("=XMATCH(3.5,{5;4;3;2;1},-1,-2)", "3"), ("=XMATCH(1,{5,4,3,2,1},0,-2)", "5"),
+        ("=XMATCH(6,U1:U5,1,2)", "#N/A"), ("=XLOOKUP(1/0,U1:U5,V1:V5,77)", "#DIV/0!"),
         ("=XMATCH(9,K1:K10)", "4"), ("=XMATCH(6.5,K1:K10,1)", "2"), ("=XMATCH(\"apple\",L1:L10,0,-1)", "9"), ("=XMATCH(\"gr?pe\",L1:L10,2)", "8"),
         ("=INDEX(K1:L10,4,2)", "apple"), ("=INDEX(K1:K10,3)", "2"), ("=SUM(INDEX(K1:L10,0,1))", "52"), ("=SUM(INDEX(N1:O10,2,0))", "5.9"),
         ("=INDEX(K1:K10,11)", "#REF!"), ("=MATCH(7,K1:K10,0)", "2"), ("=MATCH(\"Elder\",L1:L10,0)", "6"),
@@ -67,6 +70,12 @@ extension SelfTest {
         ("=LET(x,5,y,x*2,x+y)", "15"), ("=SUM({1,2,3}*2)", "12"),
         // Text
         ("=TEXTJOIN(\"-\",FALSE,\"a\",\"\",\"b\")", "a--b"), ("=CONCAT(L1:L3)", "appleBananacherry"),
+        ("=ARRAYTOTEXT(U1:V2)", "1, 5, 2, 3"), ("=ARRAYTOTEXT(U1:V2,1)", "{1,5;2,3}"),
+        ("=ARRAYTOTEXT(R1:R2,1)", "{TRUE;\"text\"}"), ("=ARRAYTOTEXT(U1:V2,2)", "#VALUE!"),
+        ("=VALUETOTEXT(\"a\"\"b\",1)", "\"a\"\"b\""), ("=ISTEXT(VALUETOTEXT(123))", "TRUE"),
+        ("=ISTEXT(VALUETOTEXT(NA()))", "TRUE"), ("=ARRAYTOTEXT(REPT(\"x\",32767),1)", "#VALUE!"),
+        ("=VALUETOTEXT(123,0.5)", "#VALUE!"), ("=TEXTBEFORE(\"abc\",\"b\",1,2)", "#VALUE!"),
+        ("=TEXTAFTER(\"abc\",\"b\",1,0,2)", "#VALUE!"),
         ("=TEXTBEFORE(\"john.smith@x.com\",\"@\")", "john.smith"), ("=TEXTAFTER(\"a-b-c\",\"-\",2)", "c"), ("=TEXTAFTER(\"a-b-c\",\"-\",-1)", "c"),
         ("=TEXTBEFORE(\"a-b-c\",\"-\",-1)", "a-b"), ("=TEXTBEFORE(\"abc\",\"z\")", "#N/A"), ("=TEXTBEFORE(\"abc\",\"z\",,,,\"none\")", "none"),
         ("=TEXTAFTER(\"aXbxc\",\"x\",1,1)", "bxc"), ("=INDEX(TEXTSPLIT(\"a,b;c,d\",\",\",\";\"),2,1)", "c"), ("=COLUMNS(TEXTSPLIT(\"a,,b\",\",\",,TRUE))", "2"),
@@ -232,8 +241,9 @@ extension SelfTest {
         for (i, c) in functionCases.enumerated() {
             guard let expected = c.1 else { continue }
             checked += 1
-            let got = display(wb.sheets[0][CellRef(row: i, col: 0)].value)
-            if !same(got, expected) {
+            let value = wb.sheets[0][CellRef(row: i, col: 0)].value
+            let got = display(value)
+            if value.isError != expected.hasPrefix("#") || !same(got, expected) {
                 failed += 1
                 print("FAIL", c.0, "→", got, "(expected \(expected))")
             }
@@ -249,23 +259,32 @@ extension SelfTest {
         }
         set("A1", "3"); set("A2", "1"); set("A3", "2")
         set("C1", "=SORT(A1:A3)"); set("D1", "=SEQUENCE(2,3)"); set("D5", "=C2*10"); set("H1", "=TRANSPOSE(A1:A3)")
+        set("N1", "=VALUETOTEXT(A1:A3,1)")
         set("H3", "x"); set("H2", "=SEQUENCE(2)")
         set("J2", "=IF(A1:A3>1,\"y\",\"n\")"); set("K2", "=IFERROR(1/(A1:A3-1),\"e\")"); set("L2", "=LEN(A1:A3)&\"!\"")
         s = Calculator.recalculate(s)
         func v(_ a1: String) -> String { display(s.sheets[0][CellRef(a1)!].value) }
+        let textSpill = ["N1", "N2", "N3"].map { s.sheets[0][CellRef($0)!].value }
+        let expectedText: [Value] = [.string("3"), .string("1"), .string("2")]
+        if textSpill != expectedText { print("FAIL VALUETOTEXT spill", textSpill); failed += 1 }
         let spillOK = [v("C1"), v("C2"), v("C3")] == ["1", "2", "3"] && v("F2") == "6" && v("D5") == "20"
             && [v("H1"), v("I1"), v("J1")] == ["3", "1", "2"] && v("J2") == "n" && v("K2") == "e" && v("L2") == "1!" && v("H2") == "#SPILL!" && s.sheets[0].spills[CellRef("C1")!] == CellRange("C1:C3")
         print(spillOK ? "ok  " : "FAIL", "dynamic arrays spill, #SPILL! when blocked, implicit intersection otherwise", spillOK ? "" : "\(v("C2")) \(v("F2")) \(v("D5")) \(v("I1")) \(v("H2"))")
         if !spillOK { failed += 1 }
         // Spills survive .xlsx and .ods (array formulas over their range) and recalculate after reopening.
-        for (kind, data) in [("xlsx", XLSX.write(s)), ("ods", ODS.write(s))] {
-            let back = (try? SpreadsheetFile.read(data)).map(Calculator.recalculate)
+        let xlsx = XLSX.write(s)
+        for (kind, data) in [("xlsx", xlsx), ("ods", ODS.write(s))] {
+            let back = try? SpreadsheetFile.readCalculated(data)
             let c = back?.sheets[0]
-            let ok = c.map { display($0[CellRef("C3")!].value) == "3" && $0[CellRef("C2")!].input.isEmpty && $0.spills[CellRef("D1")!] == CellRange("D1:F2") } ?? false
+            let ok = c.map { sheet in
+                let text = ["N1", "N2", "N3"].map { sheet[CellRef($0)!].value }
+                return text == expectedText && display(sheet[CellRef("C3")!].value) == "3"
+                    && sheet[CellRef("C2")!].input.isEmpty && sheet.spills[CellRef("D1")!] == CellRange("D1:F2")
+            } ?? false
             print(ok ? "ok  " : "FAIL", "spilled arrays round trip in .\(kind)")
             if !ok { failed += 1 }
         }
-        let xml = String(decoding: (try? ZipArchive(data: XLSX.write(s)))?["xl/worksheets/sheet1.xml"] ?? Data(), as: UTF8.self)
+        let xml = String(decoding: (try? ZipArchive(data: xlsx))?["xl/worksheets/sheet1.xml"] ?? Data(), as: UTF8.self)
         let marked = xml.contains("<c r=\"C1\" cm=\"1\"><f t=\"array\" ref=\"C1:C3\">_xlfn._xlws.SORT(A1:A3)</f>")
         print(marked ? "ok  " : "FAIL", "dynamic array written with cm=\"1\" and _xlfn._xlws. prefix")
         if !marked { failed += 1 }
@@ -295,52 +314,65 @@ extension SelfTest {
 
     // MARK: - LibreOffice comparison
 
-    /// `XLS42 --lo-compare [dir]`: writes the cases to .xlsx without results, lets LibreOffice compute them
+    /// `XLS42 --lo-compare [dir] [--strict]`: writes the cases to .xlsx without results, lets LibreOffice compute them
     /// (headless, private profile), and compares with XLS42's values.
     static func loCompare(dir: String, soffice: String) -> Int32 {
         let fm = FileManager.default
-        try? fm.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        let root = URL(fileURLWithPath: dir, isDirectory: true)
+        let scratch = root.appendingPathComponent("compare-" + UUID().uuidString, isDirectory: true)
+        do { try fm.createDirectory(at: scratch, withIntermediateDirectories: true) }
+        catch { print(error.localizedDescription); return 1 }
+        defer { try? fm.removeItem(at: scratch) }
         // "ods": the same through an OpenDocument file (checks the ODF function names too).
         let ods = CommandLine.arguments.contains("ods")
-        let xlsx = URL(fileURLWithPath: dir).appendingPathComponent(ods ? "functions.ods" : "functions.xlsx")
+        let xlsx = scratch.appendingPathComponent(ods ? "functions.ods" : "functions.xlsx")
         let wb = functionWorkbook()
-        try? (ods ? ODS.write(wb) : XLSX.write(wb)).write(to: xlsx)
+        do {
+            let data = ods ? ODS.write(wb) : XLSX.write(wb)
+            try data.write(to: xlsx)
+            try data.write(to: root.appendingPathComponent(xlsx.lastPathComponent), options: .atomic)
+        } catch { print(error.localizedDescription); return 1 }
         let p = Process()
         p.executableURL = URL(fileURLWithPath: soffice)
-        p.arguments = ["-env:UserInstallation=file://\(dir)/lo-profile", "--headless", "--convert-to",
-                       "csv:Text - txt - csv (StarCalc):44,34,76,1,,1033,false,true,false,false,false", "--outdir", dir, xlsx.path]
+        p.arguments = ["-env:UserInstallation=" + scratch.appendingPathComponent("profile").absoluteString, "--headless", "--convert-to",
+                       "csv:Text - txt - csv (StarCalc):44,34,76,1,,1033,false,true,false,false,false", "--outdir", scratch.path, xlsx.path]
         p.standardOutput = FileHandle.nullDevice
         p.standardError = FileHandle.nullDevice
         do { try p.run() } catch { print("cannot run \(soffice)"); return 1 }
         p.waitUntilExit()
-        guard let csv = try? String(contentsOfFile: dir + "/functions.csv", encoding: .utf8) else { print("no CSV from LibreOffice"); return 1 }
+        guard p.terminationReason == .exit, p.terminationStatus == 0,
+              let csv = try? String(contentsOf: scratch.appendingPathComponent("functions.csv"), encoding: .utf8)
+        else { print("LibreOffice conversion failed"); return 1 }
         let rows = parseCSV(csv)
+        guard rows.count >= functionCases.count else { print("Incomplete LibreOffice CSV"); return 1 }
+        do { try csv.write(to: root.appendingPathComponent("functions.csv"), atomically: true, encoding: .utf8) }
+        catch { print(error.localizedDescription); return 1 }
         let ours = Calculator.recalculate(wb)
         var same = 0, errorsBoth = 0, differ: [String] = []
         for (i, c) in functionCases.enumerated() {
-            let lo = i < rows.count && !rows[i].isEmpty ? rows[i][0] : ""
+            guard let lo = rows[i].first else { print("Missing row \(i + 1)"); return 1 }
             let v = ours.sheets[0][CellRef(row: i, col: 0)].value
             let mine = display(v)
             // LibreOffice formats some results (percent for RATE/IRR, dates for DATE, booleans for MAXA).
             var loNum = Double(lo)
             if loNum == nil, lo.hasSuffix("%"), let d = Double(lo.dropLast()) { loNum = d / 100 }
             if loNum == nil, case let p = lo.split(separator: "/").compactMap({ Int($0) }), p.count == 3 { loNum = DateMath.serial(year: p[2], month: p[0], day: p[1]) }
-            if loNum == nil, case .number = v, lo == "TRUE" || lo == "FALSE" { loNum = lo == "TRUE" ? nil : 0; if lo == "TRUE", case .number(let d) = v, d != 0 { loNum = d } }
+            if loNum == nil, case .number = v, lo == "TRUE" || lo == "FALSE" { loNum = lo == "TRUE" ? 1 : 0 }
             var ok = false
             if case .number(let d) = v, let loNum { ok = abs(d - loNum) <= 1e-9 * max(1, abs(d), abs(loNum)) }
-            else if v.isError, lo.hasPrefix("#") || lo.hasPrefix("Err:") { ok = true; errorsBoth += 1 }
+            else if v.isError { ok = mine == lo; if ok { errorsBoth += 1 } }
             else { ok = mine == lo || mine.uppercased() == lo.uppercased() && (lo == "TRUE" || lo == "FALSE") }
             if ok { same += 1 } else { differ.append("\(c.0)\n      XLS42: \(mine)\n      LibreOffice: \(lo)") }
             if CommandLine.arguments.contains("verbose") { print(ok ? "same" : "DIFF", c.0, "→", mine, "| LO:", lo) }
         }
         print("LibreOffice comparison: \(same) of \(functionCases.count) cases agree (\(errorsBoth) of them are errors in both)")
         for d in differ { print("DIFF", d) }
-        return 0
+        return !differ.isEmpty && CommandLine.arguments.contains("--strict") ? 1 : 0
     }
 
     static func parseCSV(_ text: String) -> [[String]] {
         var rows: [[String]] = [], row: [String] = [], field = "", quoted = false
-        var it = Array(text).makeIterator()
+        var it = text.makeIterator()
         var pending: Character? = nil
         while let ch = pending ?? it.next() {
             pending = nil

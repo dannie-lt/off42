@@ -74,7 +74,7 @@ struct PPTXWriter {
     static var ns: String { "xmlns:a=\"\(nsA)\" xmlns:r=\"\(nsR)\" xmlns:p=\"\(nsP)\"" }
     static let head = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n"
 
-    static func data(_ deck: Deck, template: Bool = false) -> Data {
+    static func archive(_ deck: Deck, template: Bool = false) -> ZipArchive {
         var w = PPTXWriter(deck: deck)
         w.template = template
         return w.write()
@@ -115,7 +115,7 @@ struct PPTXWriter {
 
     mutating func put(_ name: String, _ s: String) { zip[name] = Data(s.utf8) }
 
-    mutating func write() -> Data {
+    mutating func write() -> ZipArchive {
         let n = deck.slides.count
         let hasNotes = deck.slides.contains { !$0.notes.isEmpty }
         writeMaster()
@@ -204,7 +204,7 @@ struct PPTXWriter {
         put("ppt/viewProps.xml", Self.head + "<p:viewPr \(Self.ns)><p:normalViewPr><p:restoredLeft sz=\"15620\"/><p:restoredTop sz=\"94660\"/></p:normalViewPr><p:gridSpacing cx=\"76200\" cy=\"76200\"/></p:viewPr>")
         put("ppt/tableStyles.xml", Self.head + "<a:tblStyleLst xmlns:a=\"\(Self.nsA)\" def=\"{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}\"/>")
         put("ppt/theme/theme1.xml", themeXML(deck.theme))
-        return zip.data()
+        return zip
     }
 
     // MARK: - Parts

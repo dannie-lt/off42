@@ -185,20 +185,33 @@ final class LabelChooser: NSView {
         return Self.card(info, doc: nil, detail: detail)
     }
 
-    private static var cache: [String: NSImage] = [:]
+    private static let cache = RenderCache<String, NSImage>(mebibytes: 24, capacity: 96)
+    private static var waiting: [String: [(NSImage?) -> Void]] = [:]
+    private static let previews = DispatchQueue(label: "cc.off42.labels.previews", qos: .userInitiated)
 
     /// A card whose preview the core renders off the main thread; picking it opens the template (or the laid-out `doc`).
     private static func card(_ info: TemplateInfo, doc: LabelModel?, detail: String) -> WelcomeCard {
-        let key = info.id + (doc.map { "@\($0.label.width)x\($0.label.height)" } ?? "")
+        let language = LabelFile.coreLanguage
+        let key = language + ":" + info.id + (doc.map { "@\($0.label.width)x\($0.label.height)" } ?? "")
         return WelcomeCard(title: info.title, subtitle: info.description, detail: detail, image: cache[key], round: info.shape != "rectangle" && doc == nil,
                            load: { done in
-            DispatchQueue.global(qos: .userInitiated).async {
-                guard let model = doc ?? (try? LabelCore.template(info.id, lang: LabelFile.coreLanguage)) else { return done(nil) }
-                let dpi = min(440 / (model.label.width / 25.4), 250 / (model.label.height / 25.4))
-                guard let data = try? LabelCore.bytes("labelPng", document: model, ["dpi": dpi]), let img = NSImage(data: data) else { return done(nil) }
-                img.size = NSSize(width: CGFloat(model.label.width / 25.4 * dpi / 2), height: CGFloat(model.label.height / 25.4 * dpi / 2))
-                DispatchQueue.main.async { cache[key] = img }
-                done(img)
+            if let image = cache[key] { done(image); return }
+            waiting[key, default: []].append(done)
+            guard waiting[key]?.count == 1 else { return }
+            previews.async {
+                let image: NSImage? = autoreleasepool {
+                    guard let model = doc ?? (try? LabelCore.template(info.id, lang: language)) else { return nil }
+                    let dpi = min(440 / (model.label.width / 25.4), 250 / (model.label.height / 25.4))
+                    guard let data = try? LabelCore.bytes("labelPng", document: model, dpi: dpi),
+                          let img = NSImage(data: data) else { return nil }
+                    img.size = NSSize(width: CGFloat(model.label.width / 25.4 * dpi / 2), height: CGFloat(model.label.height / 25.4 * dpi / 2))
+                    return img
+                }
+                DispatchQueue.main.async {
+                    if let image { cache.insert(image, for: key, cost: 440 * 250 * 4) }
+                    let callbacks = waiting.removeValue(forKey: key) ?? []
+                    for callback in callbacks { callback(image) }
+                }
             }
         }) {
             if let doc { (NSDocumentController.shared as? LabelDocumentController)?.openUntitled(doc) } else { Starter.open(template: info.id) }

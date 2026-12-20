@@ -67,8 +67,8 @@ final class AnimationPane: NSStackView, NSTableViewDataSource, NSTableViewDelega
     private let removeButton = NSButton(), upButton = NSButton(), downButton = NSButton()
     private let effectPopup = NSPopUpButton(), triggerPopup = NSPopUpButton(), directionPopup = NSPopUpButton()
     private let duration = NSTextField(), delay = NSTextField(), amount = NSTextField()
-    private let colorButton = ColorButton(symbol: "paintbrush.fill", toolTip: L("Colour"), color: .systemOrange, allowsNone: false)
-    private var details = NSGridView()
+    private let colorButton = SwatchWell(toolTip: L("Colour"), color: .systemOrange, allowsNone: false)
+    private var details = NSStackView()
     private let hint = NSTextField(wrappingLabelWithString: L("Select an object on the slide, then add an entrance, emphasis, exit or motion effect."))
     private var anims: [Animation] = []
     private var updating = false
@@ -143,19 +143,9 @@ final class AnimationPane: NSStackView, NSTableViewDataSource, NSTableViewDelega
         colorButton.target = self
         colorButton.action = #selector(detailsChanged)
         func unit(_ s: String) -> NSTextField { let t = NSTextField(labelWithString: s); t.textColor = .tertiaryLabelColor; t.font = .systemFont(ofSize: 11); return t }
-        func row(_ label: String, _ views: [NSView]) -> [NSView] {
-            let l = NSTextField(labelWithString: label)
-            l.font = .systemFont(ofSize: 12); l.textColor = .secondaryLabelColor
-            let st = NSStackView(views: views); st.spacing = 6
-            return [l, st]
-        }
-        details = NSGridView(views: [row(L("Effect:"), [effectPopup]), row(L("Start:"), [triggerPopup]), row(L("Duration:"), [duration, unit(L("s"))]),
-                                     row(L("Delay:"), [delay, unit(L("s"))]), row(L("Direction:"), [directionPopup]),
-                                     row(L("Amount:"), [amount, unit("")]), row(L("Colour:"), [colorButton])])
-        details.rowSpacing = 8
-        details.columnSpacing = 10
-        details.column(at: 0).xPlacement = .trailing
-        details.column(at: 0).width = 90
+        details = InspectorFields.make([[(L("Effect:"), [effectPopup])], [(L("Start:"), [triggerPopup])],
+                                        [(L("Duration:"), [duration, unit(L("s"))]), (L("Delay:"), [delay, unit(L("s"))])],
+                                        [(L("Direction:"), [directionPopup])], [(L("Amount:"), [amount, unit("")])], [(L("Colour:"), [colorButton])]])
         hint.textColor = .secondaryLabelColor
         hint.preferredMaxLayoutWidth = 240
         setViews([header, scroll, buttons, details, hint], in: .top)
@@ -206,12 +196,12 @@ final class AnimationPane: NSStackView, NSTableViewDataSource, NSTableViewDelega
         amount.stringValue = a.effect == .spin ? "\(Int(a.amount))" : "\(Int((a.amount * 100).rounded()))"
         (amount.superview?.subviews.last as? NSTextField)?.stringValue = a.effect == .spin ? "°" : "%"
         setRow(colorButton, hidden: a.effect != .colorChange)
+        colorButton.palette = ["dk1", "lt1", "accent1", "accent2", "accent3", "accent4", "accent5", "accent6"].map { PColor(scheme: $0).resolved(owner.deck.theme) }
         colorButton.color = (a.color ?? PColor(scheme: "accent2")).resolved(owner.deck.theme)
     }
 
     private func setRow(_ v: NSView, hidden: Bool) {
-        guard let st = v.superview, let cell = details.cell(for: st) else { return }
-        cell.row?.isHidden = hidden
+        InspectorFields.field(containing: v)?.isHidden = hidden
     }
 
     // MARK: Table

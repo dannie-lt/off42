@@ -48,7 +48,7 @@ final class History {
         if let thumbnail {
             let name = UUID().uuidString + ".jpg"
             let s = 160.0 / Double(max(thumbnail.width, thumbnail.height))
-            let small = Bitmap(thumbnail, gray: false).resized(width: max(1, Int(Double(thumbnail.width) * s)), height: max(1, Int(Double(thumbnail.height) * s)))
+            let small = Bitmap(thumbnail, width: max(1, Int(Double(thumbnail.width) * s)), height: max(1, Int(Double(thumbnail.height) * s)), gray: false)
             if let img = small.cgImage(), let data = Exporter.jpegData(img, quality: 0.8, dpi: 72) {
                 try? data.write(to: folder.appendingPathComponent(name))
                 thumbName = name

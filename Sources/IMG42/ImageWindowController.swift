@@ -25,10 +25,14 @@ final class ImageWindowController: NSWindowController, NSWindowDelegate, NSMenuI
     let infoPanel = InfoPanelController()
     let adjustPanel = AdjustPanelController()
     let inspectorContainer = NSViewController()
-    /// Info | Adjust across the top of the inspector (suite inspector pattern).
-    let inspectorTabs = InspectorTabs([L("Info"), L("Adjust")])
     private let inspectorHost = NSView()
-    var inspectorItem: NSSplitViewItem!
+    /// Adjust mode is on (its dock shows; the card shows the adjust panel unless Info is opened over it).
+    /// Panels belong to modes: the adjust panel only ever shows in Adjust mode; Info is independent.
+    var adjustActive = false
+    /// Apple system: the inspector is a glass card floating over the stage (hidden by default), not a column.
+    var inspectorItem: FloatingInspector!
+    /// Adjust mode's dock: what to do to the photo, then Reset / Done (IMG42 sketch marker 5).
+    lazy var adjustDock = AdjustDock(owner: self)
     lazy var toolbarImpl = ImageToolbar(owner: self)
     let undo = UndoManager()
     /// Undo target for file operations, so that clearing an image's edits keeps them.
@@ -46,7 +50,7 @@ final class ImageWindowController: NSWindowController, NSWindowDelegate, NSMenuI
     var page = 0
     private var loadToken = 0
     private var cacheGeneration = UUID()
-    var imageSession = UUID()
+    var imageSession = UUID() { didSet { pendingOCR = nil } }
     var searchGeneration = UUID()
     var editGeneration = UUID()
     private var cache: [URL: LoadedImage] = [:]
@@ -63,7 +67,7 @@ final class ImageWindowController: NSWindowController, NSWindowDelegate, NSMenuI
     var base: CGImage? {
         didSet {
             if base !== oldValue {
-                textLines = nil; textLinesFor = nil
+                textLines = nil; textLinesFor = nil; pendingOCR = nil
                 if animationTimer == nil { canvas.liveText.analyze(base) }
             }
         }
@@ -87,8 +91,11 @@ final class ImageWindowController: NSWindowController, NSWindowDelegate, NSMenuI
 
     // Markup strip (see Markup bar in Editing.swift)
     lazy var markupBar = MarkupBar(owner: self)
+    // Cinema-First Seret-style floating frosted glass HUD (PhotoHUD.swift)
+    lazy var photoHUD = PhotoHUDController(owner: self)
 
     // Live Text
+    var pendingOCR: PendingOCR?
     var textLines: [PixelOps.TextLine]?
     var textLinesFor: CGImage?
     var searchIndex = -1
@@ -101,11 +108,16 @@ final class ImageWindowController: NSWindowController, NSWindowDelegate, NSMenuI
 
     init(urls: [URL], start: URL?) {
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 760),
-                              styleMask: [.titled, .closable, .miniaturizable, .resizable],
+                              styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                               backing: .buffered, defer: false)
         window.minSize = NSSize(width: 640, height: 420)
         window.toolbarStyle = .unified
+        // Dark stage, as in the IMG42 video player: the photo glows on black, the bars float over it.
+        window.appearance = NSAppearance(named: .darkAqua)
+        window.backgroundColor = .black
         window.collectionBehavior.insert(.fullScreenPrimary)
+        // View mode fades the title bar and dock after the pointer rests (PhotoHUD), so pointer moves must arrive.
+        window.acceptsMouseMovedEvents = true
         super.init(window: window)
         window.delegate = self
         shouldCascadeWindows = true
@@ -113,13 +125,15 @@ final class ImageWindowController: NSWindowController, NSWindowDelegate, NSMenuI
         window.toolbar = toolbarImpl.toolbar
         window.addTitlebarAccessoryViewController(markupBar.strip)
         markupBar.strip.isShown = false
+        window.addTitlebarAccessoryViewController(adjustDock.strip)
+        adjustDock.strip.isShown = false
         window.setFrameAutosaveName("IMG42.window")
         if window.frame.width < 700 { window.setContentSize(NSSize(width: 1100, height: 760)); window.center() }
 
         setSet(urls, current: start ?? urls.first)
         let saved = Self.savedPanels
-        // Images open in the viewer: the editing strip waits for Edit (E).
-        DispatchQueue.main.async { [weak self] in self?.setPanels(saved.subtracting(.markup), remember: false) }
+        // Images open in the viewer (View mode): Markup and Adjust wait for the mode switch or Edit (E).
+        DispatchQueue.main.async { [weak self] in self?.setPanels(Self.openingPanels(saved), remember: false) }
     }
 
     required init?(coder: NSCoder) { fatalError("not supported") }
@@ -187,7 +201,7 @@ final class ImageWindowController: NSWindowController, NSWindowDelegate, NSMenuI
             self.updateSubtitle()
         }
         statusBar.zoom.onFit = { [weak self] in self?.zoomToFitAction(nil) }
-        statusBar.isHidden = UserDefaults.standard.object(forKey: "img.statusBar") as? Bool == false
+        statusBar.isHidden = UserDefaults.standard.object(forKey: "img.statusBar") as? Bool != true
         straightenRuler.isHidden = true
         straightenRuler.onCommit = { [weak self] a in self?.straighten(by: a) }
         let stack = NSStackView(views: [banner, canvas, straightenRuler, filmstrip, statusBar])
@@ -212,35 +226,31 @@ final class ImageWindowController: NSWindowController, NSWindowDelegate, NSMenuI
             messageLabel.widthAnchor.constraint(lessThanOrEqualToConstant: 460),
             root.widthAnchor.constraint(greaterThanOrEqualToConstant: 400), root.heightAnchor.constraint(greaterThanOrEqualToConstant: 300),
         ])
+        photoHUD.install(in: root)
         main.view = root
 
         adjustPanel.onBeginChange = { [weak self] in self?.beginAdjusting() }
         adjustPanel.onChange = { [weak self] a, final in self?.adjustmentsChanged(a, final: final) }
         adjustPanel.onShowOriginal = { [weak self] on in self?.showOriginal(on) }
 
+        // No Info | Adjust tabs: the adjust panel belongs to Adjust mode and Info has its own button (ⓘ).
         let inspectorRoot = NSView()
-        inspectorTabs.onChange = { [weak self] i in
-            guard let self else { return }
-            self.toggleInspector(i == 1 ? self.adjustPanel : self.infoPanel, forceShow: true)
-        }
-        let below = inspectorTabs.pin(in: inspectorRoot)
         inspectorHost.translatesAutoresizingMaskIntoConstraints = false
         inspectorRoot.addSubview(inspectorHost)
         NSLayoutConstraint.activate([
-            inspectorHost.topAnchor.constraint(equalTo: below, constant: 4),
+            inspectorHost.topAnchor.constraint(equalTo: inspectorRoot.topAnchor, constant: 4),
             inspectorHost.leadingAnchor.constraint(equalTo: inspectorRoot.leadingAnchor),
             inspectorHost.trailingAnchor.constraint(equalTo: inspectorRoot.trailingAnchor),
             inspectorHost.bottomAnchor.constraint(equalTo: inspectorRoot.bottomAnchor),
         ])
         inspectorContainer.view = inspectorRoot
+        main.addChild(inspectorContainer)
+        inspectorItem = FloatingInspector(content: inspectorRoot)
+        inspectorItem.install(in: root, below: root.safeAreaLayoutGuide.topAnchor, above: canvas.bottomAnchor)
+        inspectorItem.isCollapsed = true
         let mainItem = NSSplitViewItem(viewController: main)
         mainItem.minimumThickness = 360
-        inspectorItem = NSSplitViewItem(inspectorWithViewController: inspectorContainer)
-        inspectorItem.minimumThickness = Theme42.inspectorWidth
-        inspectorItem.maximumThickness = 420
-        inspectorItem.canCollapse = true
-        inspectorItem.isCollapsed = true
-        splitController.splitViewItems = [mainItem, inspectorItem]
+        splitController.splitViewItems = [mainItem]
         contentViewController = splitController
     }
 
@@ -544,9 +554,16 @@ final class ImageWindowController: NSWindowController, NSWindowDelegate, NSMenuI
         stateValue.isHidden = state.isEmpty
         statusBar.zoom.isHidden = l.error != nil
         statusBar.zoom.setZoom(canvas.magnification)
-        window?.subtitle = ""
+        photoHUD.syncState()
+        // Title bar (Apple system): file name, then "4 of 9 · Edited".
+        var subtitle: [String] = []
+        if urls.count > 1 { subtitle.append(L("%d of %d", index + 1, urls.count)) }
+        if l.pageCount > 1 { subtitle.append(L("Page %d of %d", page + 1, l.pageCount)) }
+        if isDirty { subtitle.append(L("Edited")) }
+        if slideshowTimer != nil { subtitle.append(slideshowPaused ? L("Slideshow paused") : L("Slideshow")) }
+        window?.subtitle = subtitle.joined(separator: " · ")
         window?.isDocumentEdited = isDirty
-        _ = url
+        syncStageMode()
     }
 
     // MARK: - Keys
@@ -640,9 +657,18 @@ final class ImageWindowController: NSWindowController, NSWindowDelegate, NSMenuI
 
     func toggleInspector(_ panel: NSViewController, forceShow: Bool = false, remember: Bool = true) {
         let showing = !inspectorItem.isCollapsed && inspectorContainer.children.first === panel
+        if panel === adjustPanel {
+            // The adjust panel is Adjust mode: closing it leaves the mode, opening it leaves Markup.
+            if adjustActive && !forceShow { leaveAdjustMode(remember: remember); return }
+            if markupBar.strip.isShown { canvas.markup.endTextEditing(); markupBar.show(false); updateEditButton() }
+            adjustActive = true
+        }
         if showing && !forceShow {
-            inspectorItem.animator().isCollapsed = true
+            inspectorItem.isCollapsed = true
+            // Closing Info over Adjust mode brings the adjust panel back.
+            if panel === infoPanel, adjustActive { toggleInspector(adjustPanel, forceShow: true, remember: remember); return }
             if remember { DispatchQueue.main.async { self.rememberPanels() } }
+            syncStageMode()
             return
         }
         if inspectorContainer.children.first !== panel {
@@ -657,19 +683,29 @@ final class ImageWindowController: NSWindowController, NSWindowDelegate, NSMenuI
                 panel.view.bottomAnchor.constraint(equalTo: inspectorHost.bottomAnchor),
             ])
         }
-        inspectorTabs.selectedSegment = panel === adjustPanel ? 1 : 0
         if panel === infoPanel { infoPanel.show(url: url, loaded: loaded, provenance: provenance) }
         if panel === adjustPanel { adjustPanel.set(adjustments); adjustPanel.histogram.show(displayed) }
         if inspectorItem.isCollapsed { inspectorItem.isCollapsed = false }
         if remember { rememberPanels() }
+        syncStageMode()
     }
 
     var inspectorShows: NSViewController? { inspectorItem.isCollapsed ? nil : inspectorContainer.children.first }
+
+    /// Leaves Adjust mode: its dock and panel go; Info stays if it is open.
+    func leaveAdjustMode(remember: Bool = true) {
+        guard adjustActive else { return }
+        adjustActive = false
+        if inspectorShows === adjustPanel { inspectorItem.isCollapsed = true }
+        if remember { DispatchQueue.main.async { self.rememberPanels() } }
+        syncStageMode()
+    }
 
     @objc func toggleFilmstripAction(_ sender: Any?) {
         filmstrip.isHidden.toggle()
         if !filmstrip.isHidden { DispatchQueue.main.async { self.filmstrip.current = self.index } }
         rememberPanels()
+        photoHUD.syncState()
     }
 
     // MARK: - View options
@@ -794,14 +830,19 @@ final class ImageWindowController: NSWindowController, NSWindowDelegate, NSMenuI
         if markupBar.strip.isShown { p.insert(.markup) }
         if !filmstrip.isHidden { p.insert(.filmstrip) }
         if inspectorShows === infoPanel { p.insert(.info) }
-        if inspectorShows === adjustPanel { p.insert(.adjust) }
+        if adjustActive { p.insert(.adjust) }
         if window?.toolbar?.isVisible == true { p.insert(.toolbar) }
         return p
     }
 
     static var savedPanels: Panels {
+        // The title bar (name, position, modes) shows unless the user hid every panel.
         Panels(rawValue: defaults.object(forKey: "panels") as? Int ?? Panels.toolbar.rawValue)
     }
+
+    /// The panels a newly opened window starts with: always View mode (no Markup, no Adjust); Info, the filmstrip
+    /// and the title bar keep the user's last choice.
+    static func openingPanels(_ saved: Panels) -> Panels { saved.subtracting([.markup, .adjust]) }
 
     func rememberPanels() {
         guard window?.styleMask.contains(.fullScreen) != true else { return }
@@ -811,12 +852,21 @@ final class ImageWindowController: NSWindowController, NSWindowDelegate, NSMenuI
     func setPanels(_ p: Panels, remember: Bool = true) {
         if markupBar.strip.isShown != p.contains(.markup) { markupBar.show(p.contains(.markup)); updateEditButton() }
         filmstrip.isHidden = !p.contains(.filmstrip)
+        if p.contains(.adjust) { toggleInspector(adjustPanel, forceShow: true, remember: false) }
+        else if adjustActive { leaveAdjustMode(remember: false) }
         if p.contains(.info) { toggleInspector(infoPanel, forceShow: true, remember: false) }
-        else if p.contains(.adjust) { toggleInspector(adjustPanel, forceShow: true, remember: false) }
-        else if !inspectorItem.isCollapsed { inspectorItem.isCollapsed = true }
-        if window?.styleMask.contains(.fullScreen) != true { window?.toolbar?.isVisible = p.contains(.toolbar) }
+        else if !p.contains(.adjust), !inspectorItem.isCollapsed { inspectorItem.isCollapsed = true }
+        if window?.styleMask.contains(.fullScreen) != true {
+            let showToolbar = p.contains(.toolbar)
+            window?.toolbar?.isVisible = showToolbar
+            let pureCinema = p.isEmpty
+            window?.titlebarAppearsTransparent = pureCinema
+            window?.titleVisibility = pureCinema ? .hidden : .visible
+        }
         if !filmstrip.isHidden { DispatchQueue.main.async { self.filmstrip.current = self.index } }
         if remember { rememberPanels() }
+        photoHUD.syncState()
+        syncStageMode()
     }
 
     /// Hides every bar and panel so only the image is left; again brings them back.
@@ -843,7 +893,7 @@ final class ImageWindowController: NSWindowController, NSWindowDelegate, NSMenuI
         case #selector(toggleEditAction(_:)): menuItem.title = isEditingImage ? L("Done Editing") : L("Edit Image")
         case #selector(toggleAllPanelsAction(_:)): menuItem.state = visiblePanels.isEmpty ? .on : .off
         case #selector(toggleAdjustAction(_:)):
-            menuItem.state = inspectorShows === adjustPanel ? .on : .off
+            menuItem.state = adjustActive ? .on : .off
         case #selector(sortAction(_:)): menuItem.state = menuItem.tag == sortOrder.rawValue ? .on : .off
         case #selector(backgroundAction(_:)): menuItem.state = menuItem.tag == background.rawValue ? .on : .off
         case #selector(toggleWrapAction(_:)): menuItem.state = wraps ? .on : .off
@@ -882,7 +932,8 @@ final class ImageWindowController: NSWindowController, NSWindowDelegate, NSMenuI
              #selector(toggleAdjustAction(_:)), #selector(resizeAction(_:)), #selector(autoEnhanceAction(_:)), #selector(lookAction(_:)),
              #selector(exportAction(_:)), #selector(printDocument(_:)), #selector(runPageLayout(_:)), #selector(removeBackgroundAction(_:)),
              #selector(imageDescriptionAction(_:)), #selector(copyTextAction(_:)), #selector(selectToolAction(_:)),
-             #selector(showStampsAction(_:)), #selector(toggleMarkupAction(_:)), #selector(toggleEditAction(_:)), #selector(highlightAction(_:)), #selector(saveDocumentAs(_:)):
+             #selector(showStampsAction(_:)), #selector(toggleMarkupAction(_:)), #selector(toggleEditAction(_:)), #selector(highlightAction(_:)), #selector(saveDocumentAs(_:)),
+             #selector(cropModeAction(_:)), #selector(compareAction(_:)), #selector(resetAdjustmentsAction(_:)), #selector(adjustDoneAction(_:)):
             return hasImage
         case #selector(copy(_:)): return hasImage && !editingText
         case #selector(selectAll(_:)): return hasImage && !editingText

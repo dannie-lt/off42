@@ -1,3 +1,4 @@
+#if !APP_STORE
 import AppKit
 import Shared
 
@@ -265,3 +266,4 @@ enum SiteSamples {
         ctx.restoreGState()
     }
 }
+#endif

@@ -9,21 +9,21 @@ extension EditorWindowController {
             var observers: [NSObjectProtocol] = []
             var completed = false
             let center = NotificationCenter.default
-            func ready() -> Bool { NSApp.isActive && window.isKeyWindow && NSApp.keyWindow === window }
-            func complete(_ value: Bool) {
+            @MainActor func ready() -> Bool { NSApp.isActive && window.isKeyWindow && NSApp.keyWindow === window }
+            @MainActor func complete(_ value: Bool) {
                 guard !completed else { return }
                 completed = true
                 observers.forEach(center.removeObserver)
                 observers.removeAll()
                 continuation.resume(returning: value)
             }
-            func changed() {
+            @MainActor func changed() {
                 guard !completed else { return }
                 if NSApp.isActive, !window.isKeyWindow { window.makeKeyAndOrderFront(nil); window.makeMain() }
                 if ready() { complete(true) }
             }
-            observers.append(center.addObserver(forName: NSApplication.didBecomeActiveNotification, object: NSApp, queue: .main) { _ in changed() })
-            observers.append(center.addObserver(forName: NSWindow.didBecomeKeyNotification, object: window, queue: .main) { _ in changed() })
+            observers.append(center.addObserver(forName: NSApplication.didBecomeActiveNotification, object: NSApp, queue: .main) { _ in MainActor.assumeIsolated { changed() } })
+            observers.append(center.addObserver(forName: NSWindow.didBecomeKeyNotification, object: window, queue: .main) { _ in MainActor.assumeIsolated { changed() } })
             DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
                 guard !completed else { return }
                 if ready() { complete(true); return }

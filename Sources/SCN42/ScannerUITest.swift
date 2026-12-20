@@ -10,6 +10,7 @@ extension ScanWindowController {
         defer { Store.settings = storedSettings }
         guard let window, let image = Bitmap(width: 160, height: 240, channels: 1, fill: 150).cgImage() else { return false }
         var plain = ScanSettings(); plain.autoCrop = false; plain.deskew = false; plain.autoRotate = false; plain.enhancement = .none; plain.resolution = 100
+        plain.removeBlank = false   // on by default since 2026-12-08; the uniform test page would be removed as blank
         let device = AuditScanner(); choose(device); settingsPanel.apply(plain)
         areas = [CGRect(x: 0.1, y: 0.2, width: 0.5, height: 0.6)]
         settingsPanel.scanButton.performClick(nil)
@@ -22,7 +23,14 @@ extension ScanWindowController {
         if !matchingArea || device.requests.first?.resolution != settings.resolution {
             print("SCN42 scanner request diagnostic:", String(describing: device.requests.first), "areas:", areas, "resolution:", settings.resolution)
         }
-        check(!canScan && !settingsPanel.scanButton.isEnabled && validate(#selector(cancelScanAction(_:))), "active scan disables duplicate scans and enables Stop")
+        // While scanning, the Scan button is the red Stop (2026-12-08): enabled, titled Stop, cancelling the scan.
+        let scanButton = settingsPanel.scanButton
+        let stopShown = scanButton.isEnabled && scanButton.title == L("Stop") && scanButton.action == #selector(cancelScanAction(_:))
+        check(!canScan && stopShown && validate(#selector(cancelScanAction(_:))), "active scan disables duplicate scans and enables Stop")
+        if canScan || !stopShown {
+            print("SCN42 scanner active-scan diagnostic: canScan", canScan, "button", scanButton.isEnabled, scanButton.title,
+                  String(describing: scanButton.action), "status", String(describing: scanner?.status))
+        }
         let gate = DispatchSemaphore(value: 0)
         processQueue.async { gate.wait() }
         device.page?(RawScan(image: image, dpi: 100)); device.done?(nil)

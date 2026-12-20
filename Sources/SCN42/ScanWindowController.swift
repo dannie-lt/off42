@@ -65,10 +65,9 @@ final class ScanWindowController: NSWindowController, NSWindowDelegate, NSMenuIt
     let settingsPanel = SettingsPanelController()
     let historyPanel = HistoryPanelController()
     let pagePanel = PagePanelController()
-    /// The large Scan button in the middle of an empty window.
-    let emptyScanButton = NSButton(title: L("Scan"), target: nil, action: #selector(ScanWindowController.scanAction(_:)))
     lazy var inspector = InspectorController(settings: settingsPanel, page: pagePanel, history: historyPanel)
-    let banner = BannerView()
+    /// Messages float over the stage as a small card (Toast.swift).
+    let banner = ScanToast()
     let statusIcon = NSImageView()
     let statusLabel = NSTextField(labelWithString: "")
     let spinner = NSProgressIndicator()
@@ -79,6 +78,15 @@ final class ScanWindowController: NSWindowController, NSWindowDelegate, NSMenuIt
     var sidebarItem: NSSplitViewItem!
     var inspectorItem: NSSplitViewItem!
     lazy var toolbarImpl = ScanToolbar(owner: self)
+    /// Apple design (2026-12-19): the dock at the bottom of the stage with the round Scan button.
+    let dockScanButton = CaptureButton()
+    let keyHint = NSTextField(labelWithString: L("Space — Scan · ⌫ — Delete Page"))
+    let presetMenuFiller = PresetMenuFiller()
+    lazy var presetMenu: NSMenu = { let m = NSMenu(title: L("Preset")); m.delegate = presetMenuFiller; return m }()
+    lazy var dock = makeDock()
+    /// The stage pane (preview over the status bar); the dock floats centred over it.
+    let stageRoot = NSView()
+    var spaceMonitor: Any?
 
     // Scanning
     var scanner: ScannerBackend?
@@ -136,6 +144,18 @@ final class ScanWindowController: NSWindowController, NSWindowDelegate, NSMenuIt
         shouldCascadeWindows = true
         setupContent()
         window.toolbar = toolbarImpl.toolbar
+        window.addTitlebarAccessoryViewController(dock)
+        if let floating = dock.dock {
+            floating.postsFrameChangedNotifications = true
+            NotificationCenter.default.addObserver(forName: NSView.frameDidChangeNotification, object: floating, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.homeDock()
+                    self?.updateStageInset()
+                }
+            }
+        }
+        updateStageInset()
+        watchSpaceKey()
         window.setFrameAutosaveName("SCN42.window")
         if window.frame.width < 860 { window.setContentSize(NSSize(width: 1180, height: 780)) }
         window.center()
@@ -163,19 +183,12 @@ final class ScanWindowController: NSWindowController, NSWindowDelegate, NSMenuIt
 
     private func setupContent() {
         let main = NSViewController()
-        let root = NSView()
+        let root = stageRoot
         _ = settingsPanel.view
         _ = preview.view
-        emptyScanButton.bezelStyle = .push
-        emptyScanButton.controlSize = .large
-        emptyScanButton.font = .systemFont(ofSize: 15, weight: .semibold)
-        emptyScanButton.imagePosition = .imageLeading
-        emptyScanButton.toolTip = Cmd.scan.fullToolTip
-        emptyScanButton.identifier = NSUserInterfaceItemIdentifier("SCN42.emptyScan")
-        emptyScanButton.target = self
-        preview.empty.addArrangedSubview(emptyScanButton)
-        preview.empty.setCustomSpacing(18, after: preview.emptyHint)
-
+        // The empty stage explains what to do; Scan, iPhone and Import are in the dock right below, so the
+        // stage repeats none of them. The keyboard hint shows here only (polish pass, 2026-12-19).
+        addKeyHint(to: preview.empty)
 
         statusIcon.image = Theme42.symbol("circle.fill", size: 8)
         spinner.style = .spinning
@@ -212,11 +225,10 @@ final class ScanWindowController: NSWindowController, NSWindowDelegate, NSMenuIt
         }
         statusLine.boxType = .separator
         statusLine.isHidden = true   // StatusBar42 draws its own top line
-        let stack = NSStackView(views: [banner, preview.view, statusBar])
+        let stack = NSStackView(views: [preview.view, statusBar])
         stack.orientation = .vertical
         stack.spacing = 0
         for v in stack.arrangedSubviews { v.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true }
-        banner.heightAnchor.constraint(equalToConstant: Theme42.bannerHeight).isActive = true
         statusBar.heightAnchor.constraint(equalToConstant: StatusBar42.height).isActive = true
         statusBar.isHidden = UserDefaults.standard.object(forKey: "scn.statusBar") as? Bool == false
         preview.view.setContentHuggingPriority(.defaultLow, for: .vertical)
@@ -228,6 +240,11 @@ final class ScanWindowController: NSWindowController, NSWindowDelegate, NSMenuIt
             root.widthAnchor.constraint(greaterThanOrEqualToConstant: 380), root.heightAnchor.constraint(greaterThanOrEqualToConstant: 320),
         ])
         main.view = root
+        // The stage is dark whatever the system appearance, like a camera's viewfinder; the whole window follows it
+        // (canvas SCN42.dc.html) so the title bar, the page strip and the stage read as one dark surface.
+        preview.view.appearance = NSAppearance(named: .darkAqua)
+        window?.appearance = NSAppearance(named: .darkAqua)
+        banner.install(in: preview.view)
 
         preview.canvas.onAreasChanged = { [weak self] a in
             self?.areas = a
@@ -247,17 +264,21 @@ final class ScanWindowController: NSWindowController, NSWindowDelegate, NSMenuIt
         settingsPanel.onChange = { [weak self] _ in self?.settingsChanged() }
         settingsPanel.onPreset = { [weak self] i in self?.settingsPanel.choosePreset(i) }
 
-        sidebarItem = NSSplitViewItem(sidebarWithViewController: pageList)
-        sidebarItem.minimumThickness = 160
-        sidebarItem.maximumThickness = 280
+        // Pages collect on the right of the stage (canvas SCN42.dc.html, marker 3), next to the inspector.
+        sidebarItem = NSSplitViewItem(viewController: pageList)
+        sidebarItem.minimumThickness = 150
+        sidebarItem.maximumThickness = 260
         sidebarItem.canCollapse = true
+        sidebarItem.holdingPriority = .init(260)
         let mainItem = NSSplitViewItem(viewController: main)
         mainItem.minimumThickness = 380
         inspectorItem = NSSplitViewItem(inspectorWithViewController: inspector)
         inspectorItem.minimumThickness = Theme42.inspectorWidth
         inspectorItem.maximumThickness = 380
         inspectorItem.canCollapse = true
-        split.splitViewItems = [sidebarItem, mainItem, inspectorItem]
+        // Settings are rare: the inspector starts hidden; the dock's Preset and More reach them (Apple design, 2026-12-19).
+        inspectorItem.isCollapsed = true
+        split.splitViewItems = [mainItem, sidebarItem, inspectorItem]
         contentViewController = split
         window?.setContentSize(NSSize(width: 1180, height: 780))
         DispatchQueue.main.async { [weak self] in
@@ -340,6 +361,7 @@ final class ScanWindowController: NSWindowController, NSWindowDelegate, NSMenuIt
         if showingGlass, settings.source == .flatbed, !areas.isEmpty { text += " · " + L("%d scan areas", areas.count) }
         statusLabel.stringValue = text
         statusIcon.contentTintColor = color
+        showScannerStatus(color)
         let working = hasPendingWork
         spinner.isHidden = !working
         if working { spinner.startAnimation(nil) } else { spinner.stopAnimation(nil) }
@@ -350,7 +372,7 @@ final class ScanWindowController: NSWindowController, NSWindowDelegate, NSMenuIt
         toolbarImpl.scanners.isEnabled = !hasPendingWork
         updateScanButtons()
         if inspector.tab == .page { pagePanel.update() }
-        window?.subtitle = pages.isEmpty ? "" : pagesText(pages.count)
+        window?.subtitle = pages.isEmpty ? "" : pagesText(pages.count) + (doc.isDirty ? " · " + L("not saved") : "")
         window?.toolbar?.validateVisibleItems()
     }
 
@@ -361,14 +383,20 @@ final class ScanWindowController: NSWindowController, NSWindowDelegate, NSMenuIt
         let photos = settings.source == .flatbed && overview != nil && areas.count > 1 ? areas.count : 0
         let title = stop ? L("Stop") : rescanTarget != nil ? L("Rescan Page") : photos > 0 ? L("Scan %d Photos", photos) : L("Scan")
         let action = stop ? #selector(cancelScanAction(_:)) : #selector(scanAction(_:))
-        for b in [settingsPanel.scanButton, emptyScanButton] {
+        for b in [settingsPanel.scanButton, dockScanButton] {
             b.title = title
             b.action = action
             b.bezelColor = stop ? .systemRed : .controlAccentColor
             b.image = Theme42.symbol(stop ? "stop.circle" : "scanner", size: 15, weight: .semibold)
             b.isEnabled = stop || canScan
         }
-        emptyScanButton.isHidden = !pages.isEmpty || showingGlass
+        // Without a scanner the round button stays visibly off and says why; no "Scan" label beside a dead button.
+        dockScanButton.toolTip = stop || canScan ? L("Scan (Space)")
+            : scanner == nil ? L("No scanner found") + "\n" + L("Connect a scanner or turn it on. You can also scan with your iPhone or import images.")
+            : scanner?.status.text
+        keyHint.isHidden = scanner == nil || showingGlass
+        // Page tools appear once there are pages; the dock never shows tools that cannot be used.
+        dock.showGroups(pages.isEmpty ? [0, 2, 3] : [0, 1, 2, 3])
         if let item = toolbarImpl.controller.item(for: Cmd.scan), let button = item.view as? NSButton {
             button.title = stop ? L("Stop") : L("Scan")
             button.image = NSImage.suite(stop ? "stop.circle" : "scanner", button.title)
@@ -502,6 +530,7 @@ final class ScanWindowController: NSWindowController, NSWindowDelegate, NSMenuIt
 
     func windowWillClose(_ notification: Notification) {
         cancelMarkPlacement()
+        stopWatchingSpaceKey()
         windowIsClosed = true
         importProgress?.cancel()
         pageWorkGeneration = UUID(); acquisitionGeneration = UUID(); scanGeneration = UUID(); overviewGeneration = UUID()
@@ -519,6 +548,7 @@ final class ScanWindowController: NSWindowController, NSWindowDelegate, NSMenuIt
         Panels.toggleAll(in: window) { [weak self] hidden in
             self?.statusBar.isHidden = hidden || UserDefaults.standard.object(forKey: "scn.statusBar") as? Bool == false
             if hidden { self?.banner.hide() }
+            self?.updateStageInset()
         }
     }
 

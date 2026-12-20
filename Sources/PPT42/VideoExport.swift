@@ -61,34 +61,43 @@ enum VideoExport {
         // Frames: (image, seconds shown), with cross-fades between slides that have a transition.
         var t = 0.0
         let frame = 1.0 / Double(o.fps)
-        func append(_ img: CGImage, at time: Double) throws {
-            guard time.isFinite, time >= 0, time < Double(Int64.max) / 600 else { throw Failure.writer("Invalid movie dimensions or timing") }
+        let bounds = CGRect(x: 0, y: 0, width: w, height: h)
+        let space = CGColorSpace(name: CGColorSpace.sRGB)!
+        func timestamp(_ seconds: Double) throws -> CMTime {
+            guard seconds >= 0, let ticks = Int64(exactly: (seconds * 600).rounded()) else {
+                throw Failure.writer("Invalid movie dimensions or timing")
+            }
+            return CMTime(value: ticks, timescale: 600)
+        }
+        var lastPTS: CMTimeValue = 0
+        func append(_ img: CGImage, over previous: CGImage? = nil, opacity: CGFloat = 1, at pts: CMTime) throws {
             while !input.isReadyForMoreMediaData {
                 guard writer.status == .writing else { throw Failure.writer(writer.error?.localizedDescription ?? "write") }
                 Thread.sleep(forTimeInterval: 0.005)
             }
-            guard let pool = adaptor.pixelBufferPool else { throw Failure.writer("pool") }
-            var pb: CVPixelBuffer?
-            CVPixelBufferPoolCreatePixelBuffer(nil, pool, &pb)
-            guard let pb else { throw Failure.writer("buffer") }
-            CVPixelBufferLockBaseAddress(pb, [])
-            if let ctx = CGContext(data: CVPixelBufferGetBaseAddress(pb), width: w, height: h, bitsPerComponent: 8, bytesPerRow: CVPixelBufferGetBytesPerRow(pb),
-                                   space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipFirst.rawValue) {
-                ctx.draw(img, in: CGRect(x: 0, y: 0, width: w, height: h))
+            try autoreleasepool {
+                guard let pool = adaptor.pixelBufferPool else { throw Failure.writer("pool") }
+                var buffer: CVPixelBuffer?
+                guard CVPixelBufferPoolCreatePixelBuffer(nil, pool, &buffer) == kCVReturnSuccess,
+                      let buffer, CVPixelBufferLockBaseAddress(buffer, []) == kCVReturnSuccess else { throw Failure.writer("buffer") }
+                do {
+                    defer { CVPixelBufferUnlockBaseAddress(buffer, []) }
+                    guard let base = CVPixelBufferGetBaseAddress(buffer),
+                          let ctx = CGContext(data: base, width: w, height: h, bitsPerComponent: 8,
+                                              bytesPerRow: CVPixelBufferGetBytesPerRow(buffer), space: space,
+                                              bitmapInfo: CGImageAlphaInfo.noneSkipFirst.rawValue) else { throw Failure.writer("frame") }
+                    // Composite directly in the encoder's buffer, without a second full-size bitmap.
+                    if let previous {
+                        ctx.draw(previous, in: bounds)
+                        ctx.setAlpha(opacity)
+                    }
+                    ctx.draw(img, in: bounds)
+                }
+                guard adaptor.append(buffer, withPresentationTime: pts) else {
+                    throw Failure.writer(writer.error?.localizedDescription ?? "frame")
+                }
             }
-            CVPixelBufferUnlockBaseAddress(pb, [])
-            guard adaptor.append(pb, withPresentationTime: CMTime(seconds: time, preferredTimescale: 600)) else {
-                throw Failure.writer(writer.error?.localizedDescription ?? "frame")
-            }
-        }
-        func blend(_ a: CGImage, _ b: CGImage, _ k: CGFloat) -> CGImage? {
-            guard let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
-                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
-            let r = CGRect(x: 0, y: 0, width: w, height: h)
-            ctx.draw(a, in: r)
-            ctx.setAlpha(k)
-            ctx.draw(b, in: r)
-            return ctx.makeImage()
+            lastPTS = pts.value
         }
         var previous: CGImage?
         for (n, i) in slides.enumerated() {
@@ -97,23 +106,39 @@ enum VideoExport {
             var opts = RenderOptions()
             opts.number = Renderer.number(of: i, deck: deck)
             for g in 0...groups {
-                guard let img = Renderer.image(s.animated(after: g, size: deck.size), deck: deck, pixelWidth: w, options: opts) else { throw Failure.writer("Could not render the slide") }
+                let rendered = autoreleasepool {
+                    Renderer.image(s.animated(after: g, size: deck.size), deck: deck, pixelWidth: w, options: opts)
+                }
+                guard let img = rendered else { throw Failure.writer("Could not render the slide") }
                 if g == 0, let prev = previous, s.transition.kind != .none {
                     let d = max(0.2, min(2, s.transition.duration))
-                    var k = 0.0
-                    while k < d {
-                        if let f = blend(prev, img, CGFloat(k / d)) { try append(f, at: t) }
-                        t += frame; k += frame
+                    // Count frames instead of accumulating fractions of a second.
+                    // The next slide starts at the requested transition end.
+                    let count = max(1, Int((d * Double(o.fps)).rounded()))
+                    for step in 0..<count {
+                        let fraction = Double(step) / Double(count)
+                        try append(img, over: prev, opacity: CGFloat(fraction), at: timestamp(t + d * fraction))
                     }
+                    t += d
                 }
-                try append(img, at: t)
+                try append(img, at: timestamp(t))
                 let hold = g < groups ? o.secondsPerStep : (s.transition.advanceAfter ?? o.secondsPerSlide)
                 t += max(frame, hold)
                 previous = img
             }
             progress?(Double(n + 1) / Double(max(1, slides.count)))
         }
-        if let last = previous { try append(last, at: max(0, t - frame)) }
+        // AVAssetWriter infers the last sample duration from the preceding gap.
+        // For a short hold split it at the midpoint (rounded up), then trim to
+        // the requested end. A one-frame hold needs no duplicate sample.
+        let end = try timestamp(t)
+        let holdTicks = end.value - lastPTS
+        let frameTicks = try timestamp(frame).value
+        if let last = previous, holdTicks > frameTicks {
+            let tail = end.value - min(frameTicks, holdTicks / 2)
+            try append(last, at: CMTime(value: tail, timescale: end.timescale))
+        }
+        writer.endSession(atSourceTime: end)
         input.markAsFinished()
         let done = DispatchSemaphore(value: 0)
         writer.finishWriting { done.signal() }

@@ -203,7 +203,13 @@ extension EditorWindowController {
                                  info: L("Lines in a larger font than the body text become bookmarks; the largest sizes are the top level."),
                                  ok: L("Create"), rows: [(L("Levels:"), levels), ("", ocr), ("", replace)])
         guard alert.runModal() == .alertFirstButtonReturn else { return }
-        let found = HeadingDetector.headings(pdf, maxLevels: levels.indexOfSelectedItem + 1, ocr: ocr.state == .on)
+        let found: [HeadingDetector.Heading]
+        do {
+            found = try HeadingDetector.headings(pdf, maxLevels: levels.indexOfSelectedItem + 1, ocr: ocr.state == .on)
+        } catch {
+            presentError(error)
+            return
+        }
         guard !found.isEmpty else {
             let a = NSAlert()
             a.messageText = L("No headings found")
@@ -259,12 +265,12 @@ enum HeadingDetector {
         return out
     }
 
-    static func headings(_ pdf: PDFDocument, maxLevels: Int, ocr: Bool) -> [Heading] {
+    static func headings(_ pdf: PDFDocument, maxLevels: Int, ocr: Bool) throws -> [Heading] {
         var all: [Line] = []
         for i in 0..<pdf.pageCount {
             guard let page = pdf.page(at: i) else { continue }
             var found = lines(page)
-            if found.isEmpty, ocr, let recognized = EditorWindowController.ocrPage(page) {
+            if found.isEmpty, ocr, let recognized = try autoreleasepool(invoking: { try EditorWindowController.ocrPage(page) }) {
                 // Positions from the recognised copy, destinations on the real page.
                 found = lines(recognized).map { var l = $0; l.page = page; return l }
             }

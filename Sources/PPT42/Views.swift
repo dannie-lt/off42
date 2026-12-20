@@ -52,14 +52,27 @@ final class SorterView: NSView {
         NotificationCenter.default.addObserver(forName: NSView.frameDidChangeNotification, object: clip, queue: .main) { [weak self] _ in self?.deckChanged() }
     }
 
+    // Include adjacent rows for the selection ring, shadow and caption.
+    static func candidateSlides(in dirty: CGRect, count: Int, columns: Int, pitch: CGFloat) -> Range<Int> {
+        guard count > 0, columns > 0, pitch > 0 else { return 0..<0 }
+        let rows = ((count - 1) / columns) + 1
+        func row(_ y: CGFloat) -> Int { Int(min(CGFloat(rows), max(0, floor(y / pitch)))) }
+        let start = max(0, row(dirty.minY) - 1)
+        let end = min(rows, row(dirty.maxY) + 2)
+        return start * columns..<min(count, end * columns)
+    }
+
     override func draw(_ dirtyRect: NSRect) {
-        Theme42.desk.setFill()
+        DeckWindowController.stageColor.setFill()
         dirtyRect.fill()
         guard let owner else { return }
         let scale = window?.backingScaleFactor ?? 2
-        for (i, s) in deck.slides.enumerated() {
+        let deck = owner.deck
+        let indices = Self.candidateSlides(in: dirtyRect, count: deck.slides.count, columns: columns, pitch: cellHeight + gap + labelH)
+        for i in indices {
             let r = rect(i)
             guard r.insetBy(dx: -10, dy: -30).intersects(dirtyRect) else { continue }
+            let s = deck.slides[i]
             if owner.slideSelection.contains(i) {
                 let ring = NSBezierPath(roundedRect: r.insetBy(dx: -4, dy: -4), xRadius: 5, yRadius: 5)
                 ring.lineWidth = 3
@@ -454,7 +467,7 @@ final class NotesPageView: NSView, NSTextViewDelegate {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        Theme42.desk.setFill()
+        DeckWindowController.stageColor.setFill()
         dirtyRect.fill()
         guard let owner, let ctx = NSGraphicsContext.current?.cgContext else { return }
         let p = pageRect

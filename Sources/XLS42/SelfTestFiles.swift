@@ -41,7 +41,7 @@ extension SelfTest {
         }
         precise = Calculator.recalculate(precise)
         for (kind, data) in formats(precise) {
-            let back = (try? SpreadsheetFile.read(data)).map(Calculator.recalculate)
+            let back = try? SpreadsheetFile.readCalculated(data)
             for r in 0..<3 { for c in 0..<3 {
                 let ref = CellRef(row: r, col: c)
                 check("\(kind): numeric precision round trip \(ref.a1)", back?.sheets[0][ref].value == precise.sheets[0][ref].value)
@@ -223,7 +223,7 @@ extension SelfTest {
               && !arraySheet.contains("cm=\"1\""), arraySheet.components(separatedBy: "<sheetData>").last?.prefix(500).description ?? "")
         check("ods: matrix spans", text(ODS.write(aw), "content.xml").contains("table:formula=\"of:=[.A1:.A3]*2\" table:number-matrix-columns-spanned=\"1\" table:number-matrix-rows-spanned=\"4\""))
         for (kind, data) in formats(aw) {
-            let back = (try? SpreadsheetFile.read(data)).map(Calculator.recalculate)
+            let back = try? SpreadsheetFile.readCalculated(data)
             // (.ods: TRANSPOSE, a dynamic-array function, spills to its natural size again.)
             let fixed = kind == "ods" ? aw.sheets[0].arrays.filter { $0.key != ref("E1") } : aw.sheets[0].arrays
             check("\(kind): array ranges read back", back?.sheets[0].arrays == fixed && back.map { show($0, "C4") } == "#N/A" && back.map { show($0, "D3") } == "10"

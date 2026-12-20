@@ -218,12 +218,14 @@ final class CalibrationSheet: NSWindowController {
         steps.font = .systemFont(ofSize: 12.5)
         let print = NSButton(title: L("Print Test Sheet…"), target: self, action: #selector(printTest(_:)))
         print.bezelStyle = .rounded
+        print.roundedRectangleShape()
         print.controlSize = .large
         print.keyEquivalent = "\r"
 
         func arrow(_ symbol: String, _ dx: Double, _ dy: Double, _ name: String) -> NSButton {
             let b = NSButton(image: Theme42.symbol(symbol, size: 16, weight: .semibold) ?? NSImage(), target: nil, action: nil)
             b.bezelStyle = .rounded
+            b.roundedRectangleShape()
             b.setAccessibilityLabel(name)
             b.toolTip = name
             b.onAction { [weak self] _ in

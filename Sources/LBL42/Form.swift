@@ -121,17 +121,19 @@ final class FormView: NSView {
         if let height { view.heightAnchor.constraint(equalToConstant: height).isActive = true }
     }
 
-    /// "Label   [control]" on one line.
+    /// The label above its controls (Apple system, 2026-12-19: labels above fields).
     func row(_ label: String, _ views: NSView...) {
         let text = NSTextField(labelWithString: label)
-        text.font = .systemFont(ofSize: 12)
-        text.alignment = .right
-        text.translatesAutoresizingMaskIntoConstraints = false
-        text.widthAnchor.constraint(equalToConstant: 88).isActive = true
-        let line = NSStackView(views: [text] + views)
+        text.font = .systemFont(ofSize: 11.5)
+        text.textColor = .secondaryLabelColor
+        let line = NSStackView(views: views)
         line.spacing = 6
         line.alignment = .firstBaseline
-        fill(line)
+        let block = NSStackView(views: [text, line])
+        block.orientation = .vertical
+        block.alignment = .leading
+        block.spacing = 4
+        fill(block)
     }
 
     /// Several controls on one line.
@@ -181,16 +183,132 @@ final class FormView: NSView {
     func button(_ title: String, symbol: String? = nil, run: @escaping () -> Void) -> NSButton {
         let b = NSButton(title: title, target: nil, action: nil)
         b.bezelStyle = .rounded
+        b.roundedRectangleShape()
         if let symbol { b.image = Theme42.symbol(symbol); b.imagePosition = .imageLeading }
         b.onAction { _ in run() }
         return b
     }
 
-    func segmented(_ titles: [String], selected: Int, change: @escaping (Int) -> Void) -> NSSegmentedControl {
-        let s = NSSegmentedControl(labels: titles, trackingMode: .selectOne, target: nil, action: nil)
-        s.selectedSegment = selected
-        s.onAction { change(($0 as! NSSegmentedControl).selectedSegment) }
+    /// A choice of a few options in a side panel: a plain rounded-rect tab switch (not the capsule segmented control).
+    func segmented(_ titles: [String], selected: Int, change: @escaping (Int) -> Void) -> TabSwitch {
+        let s = TabSwitch(titles: titles, selected: selected)
+        s.onChange = change
         return s
+    }
+}
+
+/// Apple system tab switch (2026-12-19): rounded rectangles on a quiet track, the selected tab accent-tinted, 13 pt
+/// text. Each tab is a radio button for VoiceOver; the whole switch is a radio group.
+final class TabSwitch: NSView {
+    private(set) var selectedIndex: Int
+    var onChange: ((Int) -> Void)?
+    private(set) var tabs: [Tab] = []
+    private let stack = NSStackView()
+
+    init(titles: [String], selected: Int) {
+        selectedIndex = selected
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+        setAccessibilityElement(true)
+        setAccessibilityRole(.radioGroup)
+        stack.orientation = .horizontal
+        stack.spacing = 2
+        stack.distribution = .fillEqually
+        stack.edgeInsets = NSEdgeInsets(top: 2, left: 2, bottom: 2, right: 2)
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.topAnchor.constraint(equalTo: topAnchor), stack.bottomAnchor.constraint(equalTo: bottomAnchor),
+            stack.leadingAnchor.constraint(equalTo: leadingAnchor), stack.trailingAnchor.constraint(equalTo: trailingAnchor),
+            heightAnchor.constraint(equalToConstant: 30),
+        ])
+        for (i, title) in titles.enumerated() {
+            let tab = Tab(title: title) { [weak self] in self?.select(i, notify: true) }
+            tabs.append(tab)
+            stack.addArrangedSubview(tab)
+        }
+        update()
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    func select(_ index: Int, notify: Bool = false) {
+        guard tabs.indices.contains(index) else { return }
+        let changed = index != selectedIndex
+        selectedIndex = index
+        update()
+        if notify && changed { onChange?(index) }
+    }
+
+    func setToolTip(_ text: String, forTab index: Int) {
+        if tabs.indices.contains(index) { tabs[index].toolTip = text }
+    }
+
+    private func update() {
+        for (i, tab) in tabs.enumerated() { tab.isOn = i == selectedIndex }
+    }
+
+    override var wantsUpdateLayer: Bool { true }
+    override func updateLayer() {
+        layer?.cornerRadius = Stage42.buttonRadius
+        layer?.cornerCurve = .continuous
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(0.06).cgColor
+        }
+    }
+
+    final class Tab: NSButton {
+        private let handler: () -> Void
+        var isOn = false {
+            didSet {
+                needsDisplay = true
+                setAccessibilityValue(isOn ? 1 : 0)
+                font = .systemFont(ofSize: 13, weight: isOn ? .semibold : .regular)
+            }
+        }
+
+        init(title: String, handler: @escaping () -> Void) {
+            self.handler = handler
+            super.init(frame: .zero)
+            self.title = title
+            isBordered = false
+            font = .systemFont(ofSize: 13)
+            setButtonType(.momentaryChange)
+            setAccessibilityRole(.radioButton)
+            setAccessibilityLabel(title)
+            target = self
+            action = #selector(clicked)
+            setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
+        }
+
+        required init?(coder: NSCoder) { fatalError() }
+
+        @objc private func clicked() { handler() }
+
+        override var intrinsicContentSize: NSSize {
+            let bold = NSFont.systemFont(ofSize: 13, weight: .semibold)
+            let w = (title as NSString).size(withAttributes: [.font: bold]).width
+            return NSSize(width: ceil(w) + 24, height: 26)
+        }
+
+        override func draw(_ dirtyRect: NSRect) {
+            let accent = NSColor.controlAccentColor
+            if isOn {
+                let tint = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? 0.30 : 0.16
+                accent.withAlphaComponent(tint).setFill()
+                NSBezierPath(roundedRect: bounds, xRadius: Stage42.buttonRadius - 2, yRadius: Stage42.buttonRadius - 2).fill()
+            } else if isHighlighted {
+                NSColor.labelColor.withAlphaComponent(0.06).setFill()
+                NSBezierPath(roundedRect: bounds, xRadius: Stage42.buttonRadius - 2, yRadius: Stage42.buttonRadius - 2).fill()
+            }
+            let dark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            let ink: NSColor = isOn ? (dark ? accent.blended(withFraction: 0.35, of: .white) ?? accent : accent) : .secondaryLabelColor
+            let attrs: [NSAttributedString.Key: Any] = [.font: font ?? .systemFont(ofSize: 13), .foregroundColor: ink]
+            let size = (title as NSString).size(withAttributes: attrs)
+            let rect = NSRect(x: max(4, (bounds.width - size.width) / 2), y: (bounds.height - size.height) / 2,
+                              width: min(size.width, bounds.width - 8), height: size.height)
+            (title as NSString).draw(with: rect, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], attributes: attrs)
+        }
     }
 }
 

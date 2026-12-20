@@ -117,8 +117,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         panel.allowsMultipleSelection = !foldersOnly
         panel.canChooseDirectories = true
         panel.canChooseFiles = !foldersOnly
-        if !foldersOnly { panel.allowedContentTypes = ImageFormats.readableTypes + ImageFormats.vectorSourceTypes + [.folder] }
-        panel.message = foldersOnly ? L("Choose a folder with images") : L("Choose images or a folder")
+        if !foldersOnly { panel.allowedContentTypes = ImageFormats.readableTypes + ImageFormats.vectorSourceTypes + ImageFormats.videoTypes + [.folder] }
+        panel.message = foldersOnly ? L("Choose a folder with images") : L("Choose images, videos or a folder")
         guard panel.runModal() == .OK else { return }
         open(panel.urls)
     }
@@ -145,11 +145,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// One file → its whole folder; one folder → its images; several items → exactly those (folders expanded).
     func open(_ items: [URL]) {
+        // Video files open in the built-in video player & basic editor.
+        let videoOnly = items.filter(ImageFormats.isVideo)
+        for v in videoOnly {
+            VideoWindowController.open(url: v)
+            NSDocumentController.shared.noteNewRecentDocumentURL(v)
+        }
+        if !videoOnly.isEmpty { welcome.close() }
+        let nonVideo = items.filter { !ImageFormats.isVideo($0) }
+
         // Illustrator and EPS files go straight to the vector editor (the viewer cannot show them).
-        let vectorOnly = items.filter(ImageFormats.isVectorSource)
+        let vectorOnly = nonVideo.filter(ImageFormats.isVectorSource)
         vectorOnly.forEach { VectorWindowController.open(url: $0) }
         if !vectorOnly.isEmpty { welcome.close() }
-        let items = items.filter { !ImageFormats.isVectorSource($0) }
+        let items = nonVideo.filter { !ImageFormats.isVectorSource($0) }
         guard !items.isEmpty else { return }
         var set: [URL] = []
         var start: URL?
@@ -308,14 +317,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
             if let q = env["K42_SEARCH"], let image = w.displayed ?? w.base {
                 // Recognise synchronously so the snapshot shows the result.
-                w.textLines = PixelOps.recognizeText(image)
-                w.textLinesFor = image
+                w.textLines = try? PixelOps.recognizeText(image)
+                w.textLinesFor = w.textLines == nil ? nil : image
                 w.toolbarImpl.searchField?.stringValue = q
                 w.runSearch(q)
             }
             if let z = env["K42_ZOOM"].flatMap(Double.init) { w.canvas.zoom(to: CGFloat(z)) }
             if env["K42_DUMP_MENUS"] != nil { print(w.markupBar.dumpMenus()) }
-            if env["K42_STAMPS"] != nil, let b = w.markupBar.strip.view.firstSubview(withToolTipPrefix: L("Insert a signature or stamp")) {
+            if env["K42_STAMPS"] != nil, let b = ((w.markupBar.strip.dock as NSView?) ?? w.markupBar.strip.view).firstSubview(withToolTipPrefix: L("Insert a signature or stamp")) {
                 w.showStampsAction(b)
             }
             if env["K42_RESIZE"] != nil { w.resizeAction(nil) }

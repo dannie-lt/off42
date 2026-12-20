@@ -51,7 +51,7 @@ final class PresentationDocument: NSDocument {
         let before = currentState?() ?? EditState()
         var new = deck
         body(&new)
-        guard new != old || new.media.count != old.media.count else { return }
+        guard new != old else { return }
         set(new, undo: old, state: before, name: name)
         if let state { restoreState?(state) }
     }

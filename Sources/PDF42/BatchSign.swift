@@ -111,7 +111,7 @@ enum BatchSigner {
         var outcomes: [Outcome] = []
         for (i, url) in files.enumerated() {
             guard progress(i, url) else { break }
-            do { outcomes.append(try signFile(url, settings: settings)) } catch {
+            do { outcomes.append(try autoreleasepool { try signFile(url, settings: settings) }) } catch {
                 outcomes.append(Outcome(input: url, error: error.localizedDescription))
             }
         }

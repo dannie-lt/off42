@@ -689,14 +689,16 @@ struct Deck: Equatable {
     var master = Master()
     var layouts: [Layout] = []
     var slides: [Slide] = []
-    var media: [String: Data] = [:]
+    // Thumbnail keys must distinguish replacements even when the file name is unchanged.
+    private(set) var mediaVersion = UUID()
+    var media: [String: Data] = [:] { didSet { mediaVersion = UUID() } }
     /// Starting number of slide numbers.
     var firstSlideNumber = 1
     var notesSize = CGSize(width: 540, height: 720)
 
     static func == (a: Deck, b: Deck) -> Bool {
         a.size == b.size && a.theme == b.theme && a.master == b.master && a.layouts == b.layouts && a.slides == b.slides
-            && a.media.keys.sorted() == b.media.keys.sorted() && a.firstSlideNumber == b.firstSlideNumber
+            && a.media == b.media && a.firstSlideNumber == b.firstSlideNumber && a.notesSize == b.notesSize
     }
 
     func layout(of slide: Slide) -> Layout? {

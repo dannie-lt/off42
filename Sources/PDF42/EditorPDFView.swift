@@ -6,6 +6,9 @@ import PDFKit
 final class EditorPDFView: PDFView {
     weak var editor: EditorWindowController?
     private let stampPreviews = NSMapTable<PDFPage, StampPreview>.weakToWeakObjects()
+    /// Note numbers in the page margins (see MarkupList.swift), by page.
+    let marginViews = NSMapTable<PDFPage, MarginNumbersView>.weakToWeakObjects()
+    var noteNumbers: [ObjectIdentifier: [(Int, CGRect)]] = [:]
 
     func enableStampPreviews() {
         pageOverlayViewProvider = self
@@ -15,7 +18,10 @@ final class EditorPDFView: PDFView {
     }
 
     @objc private func refreshStampPreviews() {
-        for page in visiblePages { stampPreviews.object(forKey: page)?.needsDisplay = true }
+        for page in visiblePages {
+            stampPreviews.object(forKey: page)?.needsDisplay = true
+            marginViews.object(forKey: page)?.needsDisplay = true
+        }
     }
 
     override var highlightedSelections: [PDFSelection]? {
@@ -25,6 +31,7 @@ final class EditorPDFView: PDFView {
     override func annotationsChanged(on page: PDFPage) {
         super.annotationsChanged(on: page)
         stampPreviews.object(forKey: page)?.refresh()
+        editor?.markupsChanged()
     }
 
     var tool: Tool = .select {
@@ -310,6 +317,14 @@ final class EditorPDFView: PDFView {
                 NSSound.beep()
             }
 
+        case .eraser:
+            // Removes the markup under the pointer (Undo puts it back); form fields and links are left alone.
+            if let annotation = hitAnnotation(on: page, at: point), !annotation.isSystemHandled {
+                editor?.remove(annotation, from: page, name: L("Eraser"))
+            } else {
+                NSSound.beep()
+            }
+
         case .link, .crop:
             if tool == .link, let link = hitAnnotation(on: page, at: point), link.isKind(.link) {
                 editor?.editLink(link, on: page)
@@ -479,6 +494,12 @@ final class EditorPDFView: PDFView {
                 editor?.deleteSelectedAnnotation(nil)
                 return
             }
+            // Read mode: ← and → turn the pages (Apple design, 2026-12-19); arrows keep their meaning elsewhere.
+            if editor?.mode == .read, selectedAnnotation == nil, event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty,
+               Int(scalar.value) == NSLeftArrowFunctionKey || Int(scalar.value) == NSRightArrowFunctionKey {
+                if Int(scalar.value) == NSLeftArrowFunctionKey { goToPreviousPage(nil) } else { goToNextPage(nil) }
+                return
+            }
             if scalar.value == 27, isPlacing {
                 endPlacing()
                 return
@@ -551,6 +572,21 @@ extension EditorPDFView: PDFPageOverlayViewProvider {
     func pdfView(_ view: PDFView, overlayViewFor page: PDFPage) -> NSView? {
         let preview = StampPreview(page: page, pdfView: self)
         stampPreviews.setObject(preview, forKey: page)
-        return preview
+        // The stamp preview and the margin numbers share the page's overlay.
+        let numbers = MarginNumbersView(page: page, pdfView: self)
+        numbers.numbers = noteNumbers[ObjectIdentifier(page)] ?? []
+        marginViews.setObject(numbers, forKey: page)
+        let overlay = PageOverlayHost()
+        for v in [preview, numbers] {
+            v.frame = overlay.bounds
+            v.autoresizingMask = [.width, .height]
+            overlay.addSubview(v)
+        }
+        return overlay
     }
+}
+
+/// The page overlay: passes every click through to the page.
+final class PageOverlayHost: NSView {
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }

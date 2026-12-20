@@ -110,7 +110,11 @@ public enum MenuBar {
 
         var view = spec.view
         if !view.isEmpty { view.append(.separator) }
+        let palette = item(L("Commands…"), #selector(CommandPalette.showCommandPaletteAction(_:)), "o", [.command, .shift])
+        palette.target = CommandPalette.shared
         view += [
+            .item(palette),
+            .separator,
             .item(item(L("Show Sidebar"), #selector(NSSplitViewController.toggleSidebar(_:)), "s", [.command, .control])),
             .item(item(L("Show Toolbar"), #selector(NSWindow.toggleToolbarShown(_:)), "t", [.command, .option])),
             .item({

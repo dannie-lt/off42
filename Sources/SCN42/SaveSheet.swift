@@ -27,6 +27,13 @@ final class SaveSheetController: NSWindowController, NSTextFieldDelegate {
     private var grid: NSGridView!
     private var estimateWork: DispatchWorkItem?
     private var estimateGeneration = UUID()
+    private struct EstimateKey: Equatable {
+        let format: SaveFormat
+        let compression: Compression
+        let quality: Double
+    }
+    private var estimateKey: EstimateKey?
+    private let estimateQueue = DispatchQueue(label: "cc.off42.scans.estimate", qos: .userInitiated)
 
     init(pages: [ExportPage], title: String?, options: SaveOptions) {
         self.pages = pages
@@ -186,20 +193,26 @@ final class SaveSheetController: NSWindowController, NSTextFieldDelegate {
         let base = Exporter.expand(options.nameTemplate, counter: options.counter, title: title0)
         let many = !f.isMultiPage && pages.count > 1
         preview.stringValue = many ? L("Files: %@ 001.%@ … %@ %03d.%@", base, f.ext, base, pages.count, f.ext) : L("File: %@.%@", base, f.ext)
+        // Pages are immutable for the lifetime of this sheet. A name, folder or
+        // OCR change cannot affect the encoder sample, even while it is pending.
+        let key = EstimateKey(format: f, compression: f.isPDF ? options.compression : .balanced,
+                              quality: f == .jpeg || f == .heic ? options.quality : 0)
+        guard key != estimateKey else { fitWindow(); return }
+        estimateKey = key
         estimate.stringValue = L("estimating…")
         estimateWork?.cancel()
         estimateGeneration = UUID()
         let generation = estimateGeneration
         let o = options, p = pages
         let work = DispatchWorkItem { [weak self] in
-            let bytes = Exporter.estimate(p, o)
-            DispatchQueue.main.async {
+            let bytes = autoreleasepool { Exporter.estimate(p, o) }
+            DispatchQueue.main.async { [weak self] in
                 guard let self, self.estimateGeneration == generation else { return }
                 self.estimate.stringValue = "≈ " + Exporter.sizeText(bytes)
             }
         }
         estimateWork = work
-        DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + 0.15, execute: work)
+        estimateQueue.asyncAfter(deadline: .now() + 0.15, execute: work)
         fitWindow()
     }
 

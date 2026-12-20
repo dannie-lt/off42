@@ -4,7 +4,7 @@ import Shared
 extension LabelHandoff {
     /// Reads a hand-off file from XLS42, DOC42 or PDF42, removes it and lays out a starting label when it has none.
     static func receive(_ url: URL) throws -> LabelModel {
-        defer { try? FileManager.default.removeItem(at: url) }
+        guard isHandoff(url) else { throw CocoaError(.fileReadInvalidFileName) }
         var model = try JSONDecoder().decode(LabelModel.self, from: Data(contentsOf: url))
         if model.elements.isEmpty, let data = model.data, !data.headers.isEmpty { model.layOut(data) }
         else if model.output.stock == "custom", model.label.width == 70, model.label.height == 37 {
@@ -12,6 +12,7 @@ extension LabelHandoff {
             model.output.stock = "apli-01212"
         }
         try LabelCore.validate(model)
+        try? FileManager.default.removeItem(at: url)
         return model
     }
 }

@@ -18,14 +18,27 @@ extension EditorWindowController {
 
 enum PDFOutput {
     static func textData(_ pdf: PDFDocument, format: String) throws -> Data {
+        let kind = format.lowercased()
+        if kind == "txt" {
+            // Keep only UTF-8 bytes. Collecting fonts and style runs is expensive on long PDFs.
+            var output = Data()
+            for i in 0..<pdf.pageCount {
+                autoreleasepool {
+                    guard let text = pdf.page(at: i)?.string else { return }
+                    if !output.isEmpty { output.append(0x0c) }
+                    output.append(contentsOf: text.utf8)
+                }
+            }
+            return output
+        }
+        guard ["docx", "rtf", "html"].contains(kind) else { throw CocoaError(.featureUnsupported) }
         let text = PDFDoc.attributedText(pdf)
         let range = NSRange(location: 0, length: text.length)
-        switch format.lowercased() {
+        switch kind {
         case "docx": return DocxWriter.data(text)
         case "rtf": return try text.data(from: range, documentAttributes: [.documentType: NSAttributedString.DocumentType.rtf])
         case "html": return try text.data(from: range, documentAttributes: [.documentType: NSAttributedString.DocumentType.html,
                                                                            .characterEncoding: String.Encoding.utf8.rawValue])
-        case "txt": return Data(text.string.utf8)
         default: throw NSError(domain: NSCocoaErrorDomain, code: NSFeatureUnsupportedError)
         }
     }

@@ -127,11 +127,20 @@ extension ImageWindowController {
             }!
             var recognized = LoadedImage(url: a); recognized.pages = [textImage]; recognized.pixelSize = textSize
             display(recognized)
-            let lines = PixelOps.recognizeText(textImage)
-            check(lines.contains { $0.text.localizedCaseInsensitiveContains("needle") }, "Vision recognizes text from the image fixture")
             let session = imageSession
-            check(acceptRecognizedText(lines, image: textImage, session: session), "current OCR results enter the image cache")
+            runSearch("alpha")
+            let pending = pendingOCR
+            var copied: [PixelOps.TextLine]?
+            withRecognizedText(for: .copy) { copied = $0 }
+            runSearch("")
+            check(pending?.callbacks[.search] == nil && pending?.callbacks[.copy] != nil, "clearing a pending search preserves Copy")
             toolbarImpl.searchField?.stringValue = "needle"; runSearch("needle")
+            check(pending != nil && pendingOCR === pending && pending?.callbacks.count == 2, "Search and Copy share one recognition request")
+            check(await UITest.wait({ self.pendingOCR == nil }, seconds: 90), "background text recognition finishes")
+            let lines = textLines ?? []
+            check(lines.contains { $0.text.localizedCaseInsensitiveContains("needle") }, "Vision recognizes text from the image fixture")
+            check(textLinesFor === textImage && copied?.map(\.text) == lines.map(\.text), "current OCR results enter the image cache and reach Copy")
+            check(acceptRecognizedText(lines, image: textImage, session: session), "current OCR results are accepted")
             check(canvas.markup.searchBoxes.count == 2 && searchIndex == 0, "Search highlights separate occurrences on one line")
             let generation = searchGeneration
             runSearch("")

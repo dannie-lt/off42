@@ -40,7 +40,7 @@ enum Cmd {
     static let mark = Command(L("Mark"), #selector(W.addMarkAction(_:)), symbol: "exclamationmark.triangle")
     static let frame = Command(L("Frame"), #selector(W.addFrameAction(_:)), symbol: "rectangle")
     static let line = Command(L("Line"), #selector(W.addLineAction(_:)), symbol: "line.diagonal")
-    static let icon = Command(L("Icon…"), #selector(W.addIconAction(_:)), symbol: "star.square.on.square", shortcut: Shortcut("i", [.command, .option]))
+    static let icon = Command(L("Icon…"), #selector(W.addIconAction(_:)), symbol: "star.square.on.square", shortcut: Shortcut("i", [.command, .option, .shift]))
     static let ellipse = Command(L("Ellipse"), #selector(W.addEllipseAction(_:)), symbol: "circle")
     static let polygon = Command(L("Polygon"), #selector(W.addPolygonAction(_:)), symbol: "hexagon")
     static let star = Command(L("Star"), #selector(W.addStarAction(_:)), symbol: "star")
@@ -65,6 +65,9 @@ enum Cmd {
     static let problems = Command(L("Show Problems"), #selector(W.showProblemsAction(_:)), symbol: "exclamationmark.triangle")
 
     static let statusBar = Command(L("Hide Status Bar"), #selector(W.toggleStatusBarAction(_:)))
+    /// ⌥⌘I as in the other apps (Icon… moved to ⌥⇧⌘I).
+    static let inspector = Command(L("Inspector"), #selector(W.toggleInspectorAction(_:)), symbol: "sidebar.right",
+                                   shortcut: Shortcut("i", [.command, .option]), toolTip: L("Label, element and sheet settings"), label: L("Inspector"))
 
     static func menuBar() -> MenuBarSpec {
         var spec = MenuBarSpec(appName: "LBL42")
@@ -81,7 +84,7 @@ enum Cmd {
             (L("Sheet"), [.command(showLabel), .command(showSheet), .separator, .command(chooseSheet), .separator, .command(used), .command(clearUsed), .separator,
                           .command(previousSheet), .command(nextSheet), .separator, .command(problems)]),
         ]
-        spec.view = [.command(statusBar)]
+        spec.view = [.command(inspector), .command(statusBar)]
         return spec
     }
 }

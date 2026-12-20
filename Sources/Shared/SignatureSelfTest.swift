@@ -21,6 +21,19 @@ public enum SignatureSelfTest {
             return (0..<(image.width * image.height)).contains { data[$0 * 4 + 3] > 32 }
         }
 
+        // Isolated edge pixels and empty middle rows still determine both crop bounds.
+        if let ctx = InkDraw.context(12, 10) {
+            ctx.setFillColor(gray: 0, alpha: 1)
+            for (x, y) in [(2, 1), (9, 1), (5, 8)] {
+                ctx.fill(CGRect(x: x, y: y, width: 1, height: 1))
+            }
+            let cropped = ctx.makeImage().map { InkDraw.trim($0, pad: 1) }
+            check(cropped?.width == 10 && cropped?.height == 10 && hasInk(cropped), "ink bounds include both edges and single-pixel rows")
+            ctx.clear(CGRect(x: 0, y: 0, width: 12, height: 10))
+            let empty = ctx.makeImage().map { InkDraw.trim($0, pad: 0) }
+            check(empty?.width == 12 && empty?.height == 10 && !hasInk(empty), "a transparent image keeps its dimensions")
+        } else { check(false, "ink bounds fixture") }
+
         // A straight drag is valid input. Formerly height == 0 expanded this to billions of pixel samples.
         let horizontal = sample([[0, 0, 0, 0.5], [200, 0, 0.4, 0.5]])
         let normalized = SignatureLearning.normalized(horizontal).flatMap { $0 }

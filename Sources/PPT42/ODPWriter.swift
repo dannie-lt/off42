@@ -4,7 +4,7 @@ import Shared
 /// Writes a Deck as an OpenDocument presentation (.odp). Every property is written explicitly
 /// (colours flattened with the theme, inherited text styles resolved), so LibreOffice shows what we draw.
 enum ODPWriter {
-    static func data(_ deck: Deck, template: Bool = false) -> Data {
+    static func archive(_ deck: Deck, template: Bool = false) -> ZipArchive {
         var w = ODPWriterImpl(deck: deck)
         w.template = template
         return w.write()
@@ -125,7 +125,7 @@ private struct ODPWriterImpl {
 
     // MARK: Document
 
-    mutating func write() -> Data {
+    mutating func write() -> ZipArchive {
         let content = contentXML()
         let styles = stylesXML()
         var zip = ZipArchive()
@@ -149,7 +149,7 @@ private struct ODPWriterImpl {
         for (path, type) in shared.manifest { manifest += "<manifest:file-entry manifest:full-path=\"\(presentationXMLEscape(path))\" manifest:media-type=\"\(type)\"/>" }
         manifest += "</manifest:manifest>"
         zip["META-INF/manifest.xml"] = Data(manifest.utf8)
-        return zip.data()
+        return zip
     }
 
     static let ns = """

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Independent PDF42 output regressions (pypdf; optional signing requires openssl).
+"""Independent PDF42 output regressions (pypdf, Pillow for OCR and openssl for optional signing).
 
 All fixtures and signing keys are generated locally. No Keychain changes or timestamp/network requests.
 """
@@ -14,7 +14,8 @@ import subprocess
 import time
 from zipfile import ZipFile
 
-from pypdf import PdfReader
+from audit_cases import add_case_option, select_cases
+from pypdf import PdfReader, PdfWriter
 
 
 def require(value, message):
@@ -50,18 +51,15 @@ def main():
     parser.add_argument('--binary', type=Path, default=repo / '.build/debug/PDF42')
     parser.add_argument('--output-dir', type=Path, default=repo / 'build/pdf-cli-audit')
     parser.add_argument('--skip-signing', action='store_true', help='Explicitly skip isolated self-signed signature checks')
+    add_case_option(parser)
     args = parser.parse_args()
-    binary, out = args.binary.resolve(), args.output_dir.resolve()
-    out.mkdir(parents=True, exist_ok=True)
-    source = out / 'fixture.pdf'
-    fixture(source)
-    report = {'started_at': datetime.now(timezone.utc).isoformat(), 'binary': str(binary),
-              'binary_sha256': hashlib.sha256(binary.read_bytes()).hexdigest(), 'checks': []}
+    if args.skip_signing and 'signatures' in (args.cases or []):
+        parser.error('--case signatures conflicts with --skip-signing')
 
     def run(*arguments, success=True):
         result = subprocess.run([str(binary), *map(str, arguments)], capture_output=True, timeout=90)
         text = (result.stdout + result.stderr).decode(errors='replace')
-        require((result.returncode == 0) == success, f'{arguments[0]} exit {result.returncode}: {text[-1800:]}')
+        require(result.returncode >= 0 and (result.returncode == 0) == success, f'{arguments[0]} exit {result.returncode}: {text[-1800:]}')
         return text
 
     def text(path):
@@ -97,7 +95,6 @@ def main():
         values = field_values(cleared)
         require(str(values['Name'].get('/V', '')) == '' and str(values['Agree']['/V']) == '/Off', values)
         return 'text/checkbox/choice values and explicit empty text survive reopen'
-    check('Fillable form fields', forms)
 
     def redaction():
         target = out / 'redacted.pdf'
@@ -113,7 +110,6 @@ def main():
         require('Name' not in fields and set(fields) == {'Agree', 'Colour'}, fields)
         require(all(ref.get_object().get('/T') != 'Name' for ref in PdfReader(partial).pages[0].get('/Annots', [])), 'partial-overlap widget remained on page')
         return 'source glyphs removed; a <1% overlap removes the whole widget and its catalog field without deleting other fields'
-    check('Redaction removes source content', redaction)
 
     def edited():
         target = out / 'edited.pdf'
@@ -121,7 +117,6 @@ def main():
         content = text(target)
         require('REPLACED' in content and 'SECRET-ONE' not in content and 'VISIBLE-TWO' in content, content)
         return 'replacement is searchable and the replaced source text is absent'
-    check('Edit page text', edited)
 
     def document_parts():
         properties, bookmarks, labeled, attached, detached = [out / name for name in ['properties.pdf', 'bookmarks.pdf', 'labels.pdf', 'attached.pdf', 'detached.pdf']]
@@ -145,7 +140,6 @@ def main():
         run('--detach', attached, detached, 'all')
         require(not PdfReader(detached).attachments, 'detached files remain')
         return 'metadata, nested bookmark destination, labels and attachment bytes preserved; extraction avoids overwrite'
-    check('Document parts and attachments', document_parts)
 
     def crop_size():
         cropped, sized = out / 'cropped.pdf', out / 'sized.pdf'
@@ -158,7 +152,6 @@ def main():
         require(abs(float(reader.pages[0].mediabox.width) - 210 * 72 / 25.4) < 0.1, 'page width incorrect')
         require('SECRET-ONE' in text(sized) and float(reader.pages[1].mediabox.width) == 400, 'resizing changed content/scope')
         return 'crop margins and page-size scope verified from PDF boxes'
-    check('Crop and page size', crop_size)
 
     def links():
         linked = out / 'linked.pdf'
@@ -170,7 +163,6 @@ def main():
         destination = links[1]['/A']['/D']
         require(destination[0] == reader.pages[2].indirect_reference and str(destination[1]) == '/FitH', destination)
         return 'URI and internal FitH destination point at the expected targets'
-    check('Link destinations', links)
 
     def split_merge():
         directory = out / 'split'; directory.mkdir(exist_ok=True)
@@ -181,7 +173,6 @@ def main():
         reader = PdfReader(merged)
         require([page.extract_text().strip() for page in reader.pages] == ['VISIBLE-THREE', 'SECRET-ONE', 'VISIBLE-TWO'], 'merged page order')
         return 'split scopes and reordered merge retain all selected pages'
-    check('Split and merge pages', split_merge)
 
     def overlays():
         numbered, header, bates, marked = [out / name for name in ['numbers.pdf', 'headers.pdf', 'bates.pdf', 'watermark.pdf']]
@@ -196,25 +187,84 @@ def main():
         require(len(PdfReader(marked).pages) == 3 and 'VISIBLE-TWO' in text(marked), 'watermark lost content')
         require(PdfReader(marked).pages[1].get_contents().get_data() != PdfReader(source).pages[1].get_contents().get_data(), 'watermark did not add page drawing commands')
         return 'page numbering, scoped header, sequential Bates and watermark drawing commands verified'
-    check('Page overlays', overlays)
 
     def exports():
         for suffix in ['txt', 'rtf', 'html', 'docx']:
             target = out / ('export.' + suffix)
             run('--export', source, target)
+            if suffix == 'txt':
+                require(target.read_bytes() == b'SECRET-ONE\x0cVISIBLE-TWO\x0cVISIBLE-THREE', 'wrong text or page separators')
             if suffix == 'docx':
                 with ZipFile(target) as archive: content = archive.read('word/document.xml').decode()
             else: content = target.read_text(errors='replace')
             require(all(token in content for token in ['SECRET-ONE', 'VISIBLE-TWO', 'VISIBLE-THREE']), suffix + ' lost text')
         return 'TXT, RTF, HTML and DOCX contain all three pages of source text'
-    check('Text exports', exports)
+
+    def image_batch():
+        from PIL import Image
+        sources, target = [], out / 'image-batch.pdf'
+        colors = [(21, 40, 185), (194, 88, 33), (69, 142, 17)]
+        for n, color in enumerate(colors):
+            path = out / f'page-{3-n}.png'
+            Image.new('RGB', (240, 120) if n == 1 else (120, 240), color).save(path)
+            sources.append(path)
+        run('--images-to-pdf', target, *sources)
+        reader = PdfReader(target)
+        require(len(reader.pages) == len(sources), 'missing image page')
+        for n, page in enumerate(reader.pages):
+            size = (page.mediabox.width, page.mediabox.height)
+            require(size == ((842, 595) if n == 1 else (595, 842)), f'wrong A4 orientation on page {n+1}')
+            pixel = page.images[0].image.convert('RGB').getpixel((60, 60))
+            require(max(abs(a-b) for a, b in zip(pixel, colors[n])) < 10, f'wrong image on page {n+1}')
+        before = target.read_bytes()
+        damaged = out / 'bad-page.png'
+        damaged.write_bytes(b'broken image')
+        run('--images-to-pdf', target, sources[0], damaged, sources[2], success=False)
+        require(target.read_bytes() == before, 'a partial batch replaced the previous PDF')
+        absent = out / 'partial.pdf'
+        run('--images-to-pdf', absent, sources[0], damaged, success=False)
+        require(not absent.exists(), 'a partial PDF was written')
+        return 'A4 size, order and pixel values after reopening. Invalid middle and final inputs leave no partial output.'
 
     def compression():
         target = out / 'compressed.pdf'
         run('--compress', source, target, 'balanced')
         require(target.stat().st_size <= source.stat().st_size and text(target) == text(source), 'compression changed text or enlarged file')
         return 'compressed/no-gain output is written, readable, complete and no larger than the source'
-    check('Compression output', compression)
+
+    def ocr_failure():
+        invalid, target = out / 'oversize.pdf', out / 'preserved-ocr.pdf'
+        writer = PdfWriter()
+        writer.add_page(PdfReader(source).pages[0])
+        writer.add_blank_page(width=10000, height=400)
+        writer.write(str(invalid))
+        target.write_bytes(b'KEEP')
+        message = run('--ocr', invalid, target, success=False)
+        require('OCR failed on page 2' in message and target.read_bytes() == b'KEEP', message)
+        return 'Oversized second page aborts OCR and preserves the existing destination'
+
+    def ocr():
+        from PIL import Image, ImageDraw, ImageFont
+        scans, linked, marked, result = [out / name for name in ('scan.pdf', 'scan-link.pdf', 'scan-mark.pdf', 'searchable.pdf')]
+        images = [Image.new('RGB', (880, 250), 'white') for _ in range(2)]
+        font = ImageFont.truetype('/System/Library/Fonts/Helvetica.ttc', 62)
+        labels = ['ALPHA INVOICE 4217', 'BETA ORDER 5273']
+        for page, label in zip(images, labels):
+            ImageDraw.Draw(page).text((45, 75), label, fill='black', font=font)
+        images[0].save(scans, resolution=180, save_all=True, append_images=images[1:])
+        run('--link', scans, linked, '10,10,40,20@1', '2')
+        run('--bookmarks', linked, marked, 'Order@2')
+        require(not text(marked).strip(), 'fixture already contains searchable text')
+        run('--ocr', marked, result)
+        reader = PdfReader(result)
+        require(len(reader.pages) == 2, 'bad OCR page count')
+        for page, label in zip(reader.pages, labels):
+            require(label in page.extract_text(), page.extract_text())
+        require(reader.get_destination_page_number(reader.outline[0]) == 1, 'lost bookmark target')
+        link = reader.pages[0]['/Annots'][0].get_object()
+        dest = link['/A']['/D'] if '/A' in link else link['/Dest']
+        require(dest[0] == reader.pages[1].indirect_reference, 'lost link target')
+        return 'Two raster pages gained searchable text with working bookmark and internal link'
 
     def failures():
         target = out / 'preserved.pdf'
@@ -232,35 +282,30 @@ def main():
             require(target.read_bytes() == b'KEEP EXISTING DESTINATION', f'{arguments[0]} changed existing destination')
         run('--merge', out, source, success=False)
         return f'{len(cases)} invalid operations reject input without replacing an existing destination; directory write fails'
-    check('Failure preservation and numeric bounds', failures)
 
-    if args.skip_signing:
-        report['checks'].append({'name': 'Isolated digital signatures', 'status': 'SKIP', 'detail': '--skip-signing explicitly requested'})
-    else:
-        def signatures():
-            openssl = shutil.which('openssl')
-            require(openssl, 'openssl is required; pass --skip-signing to record an explicit skip')
-            key, certificate, identity = [out / name for name in ['audit-key.pem', 'audit-cert.pem', 'audit-identity.p12']]
-            try:
-                subprocess.run([openssl, 'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', str(key), '-out', str(certificate), '-days', '1', '-subj', '/CN=PDF42 Local Audit'], check=True, capture_output=True, timeout=30)
-                key.chmod(0o600)
-                subprocess.run([openssl, 'pkcs12', '-export', '-out', str(identity), '-inkey', str(key), '-in', str(certificate), '-passout', 'pass:audit-password', '-keypbe', 'PBE-SHA1-3DES', '-certpbe', 'PBE-SHA1-3DES', '-macalg', 'sha1'], check=True, capture_output=True, timeout=30)
-                identity.chmod(0o600)
-                signed, twice, tampered = [out / name for name in ['signed.pdf', 'twice-signed.pdf', 'tampered.pdf']]
-                run('--sign', source, identity, 'audit-password', signed, 'visible')
-                first = run('--verify', signed)
-                require('invalid' not in first.lower() and 'whole=true' in first and 'PDF42 Local Audit' in first, first)
-                run('--sign', signed, identity, 'audit-password', twice)
-                second = run('--verify', twice)
-                rows = [line for line in second.splitlines() if ' | whole=' in line]
-                require(len(rows) == 2 and all('invalid' not in row.lower() for row in rows) and 'whole=true' in rows[-1], second)
-                changed = bytearray(twice.read_bytes()); changed[7] = ord('7') if changed[7] != ord('7') else ord('6'); tampered.write_bytes(changed)
-                detected = run('--verify', tampered)
-                require('invalid' in detected.lower(), detected)
-                return 'temporary self-signed CMS, visible appearance, incremental second signature and same-length tamper detection verified; no TSA/Keychain'
-            finally:
-                for path in [key, certificate, identity]: path.unlink(missing_ok=True)
-        check('Isolated digital signatures', signatures)
+    def signatures():
+        openssl = shutil.which('openssl')
+        require(openssl, 'openssl is required; pass --skip-signing to record an explicit skip')
+        key, certificate, identity = [out / name for name in ['audit-key.pem', 'audit-cert.pem', 'audit-identity.p12']]
+        try:
+            subprocess.run([openssl, 'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', str(key), '-out', str(certificate), '-days', '1', '-subj', '/CN=PDF42 Local Audit'], check=True, capture_output=True, timeout=30)
+            key.chmod(0o600)
+            subprocess.run([openssl, 'pkcs12', '-export', '-out', str(identity), '-inkey', str(key), '-in', str(certificate), '-passout', 'pass:audit-password', '-keypbe', 'PBE-SHA1-3DES', '-certpbe', 'PBE-SHA1-3DES', '-macalg', 'sha1'], check=True, capture_output=True, timeout=30)
+            identity.chmod(0o600)
+            signed, twice, tampered = [out / name for name in ['signed.pdf', 'twice-signed.pdf', 'tampered.pdf']]
+            run('--sign', source, identity, 'audit-password', signed, 'visible')
+            first = run('--verify', signed)
+            require('invalid' not in first.lower() and 'whole=true' in first and 'PDF42 Local Audit' in first, first)
+            run('--sign', signed, identity, 'audit-password', twice)
+            second = run('--verify', twice)
+            rows = [line for line in second.splitlines() if ' | whole=' in line]
+            require(len(rows) == 2 and all('invalid' not in row.lower() for row in rows) and 'whole=true' in rows[-1], second)
+            changed = bytearray(twice.read_bytes()); changed[7] = ord('7') if changed[7] != ord('7') else ord('6'); tampered.write_bytes(changed)
+            detected = run('--verify', tampered)
+            require('invalid' in detected.lower(), detected)
+            return 'temporary self-signed CMS, visible appearance, incremental second signature and same-length tamper detection verified; no TSA/Keychain'
+        finally:
+            for path in [key, certificate, identity]: path.unlink(missing_ok=True)
 
     def printer_files():
         # Fixed, independently specified asymmetric pixels: row 0 has dots 0 and 8; row 1 dot 1.
@@ -286,13 +331,44 @@ def main():
         run('--printer-to-pdf', invalid, out/'invalid.pdf', 'zpl', success=False)
         run('--pdf-to-printer', source, out/'too-wide.zpl', 'zpl', success=False)
         return 'five explicit printer profiles, exact asymmetric raster after PDF reopen, page geometry, malformed and oversized input'
-    check('Printer file conversion', printer_files)
 
+    scenarios = [
+        ('Fillable form fields', forms),
+        ('Redaction removes source content', redaction),
+        ('Edit page text', edited),
+        ('Document parts and attachments', document_parts),
+        ('Crop and page size', crop_size),
+        ('Link destinations', links),
+        ('Split and merge pages', split_merge),
+        ('Page overlays', overlays),
+        ('Text exports', exports),
+        ('Image batch to PDF', image_batch),
+        ('Compression output', compression),
+        ('OCR batch failure', ocr_failure),
+        ('Searchable PDF and destinations', ocr),
+        ('Failure preservation and numeric bounds', failures),
+        ('Isolated digital signatures', signatures),
+        ('Printer file conversion', printer_files),
+    ]
+    out, selected = select_cases(parser, args, scenarios)
+    binary = args.binary.resolve()
+    source = out / 'fixture.pdf'
+    fixture(source)
+    report = {'started_at': datetime.now(timezone.utc).isoformat(), 'binary': str(binary),
+              'binary_sha256': hashlib.sha256(binary.read_bytes()).hexdigest(), 'checks': []}
+
+    for name, operation in scenarios:
+        if (name, operation) not in selected or (operation is signatures and args.skip_signing):
+            reason = '--skip-signing' if operation is signatures and args.skip_signing else 'not selected'
+            report['checks'].append({'name': name, 'status': 'SKIP', 'detail': reason})
+        else:
+            check(name, operation)
+    report['unchanged_during_audit'] = hashlib.sha256(binary.read_bytes()).hexdigest() == report['binary_sha256']
     report['finished_at'] = datetime.now(timezone.utc).isoformat()
     (out / 'result.json').write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n')
     totals = {status: sum(item['status'] == status for item in report['checks']) for status in ['PASS', 'FAIL', 'SKIP']}
     print(f"{totals['PASS']} passed, {totals['FAIL']} failed, {totals['SKIP']} skipped; {out / 'result.json'}", flush=True)
-    return 1 if totals['FAIL'] else 0
+    return 1 if totals['FAIL'] or not report['unchanged_during_audit'] else 0
 
 
 if __name__ == '__main__':

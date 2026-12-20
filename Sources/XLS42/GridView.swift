@@ -563,8 +563,9 @@ final class GridView: NSView, NSTextFieldDelegate {
     private func drawPageLayout(_ dirty: NSRect) {
         guard let p = pageLayout else { return }
         let printed = rect(p.range)
-        // Dim what is not printed.
-        NSColor(white: 0.5, alpha: 0.12).setFill()
+        // Dim what is not printed: a faint grey on paper; in dark mode the desk around the white page is dark.
+        let darkDesk = SheetPalette.current(effectiveAppearance).dark
+        (darkDesk ? NSColor(srgbRed: 0.12, green: 0.12, blue: 0.13, alpha: 0.86) : NSColor(white: 0.5, alpha: 0.12)).setFill()
         for r in [NSRect(x: dirty.minX, y: dirty.minY, width: dirty.width, height: max(0, printed.minY - dirty.minY)),
                   NSRect(x: dirty.minX, y: printed.maxY, width: dirty.width, height: max(0, dirty.maxY - printed.maxY)),
                   NSRect(x: dirty.minX, y: printed.minY, width: max(0, printed.minX - dirty.minX), height: printed.height),
@@ -572,20 +573,31 @@ final class GridView: NSView, NSTextFieldDelegate {
             r.fill()
         }
         let blue = NSColor.systemBlue
-        // Page numbers, large and faint, in the middle of each page.
+        // Page numbers: a small label at each page's lower right corner, outside the printed range where the page
+        // ends at its edge (never on top of the data), otherwise tucked into the corner on a small tag.
         let rowEdges = p.rows.map { y($0) } + [printed.maxY], colEdges = p.cols.map { x($0) } + [printed.maxX]
         var number = 1
-        let attributes: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 30 * min(1.5, max(0.6, scale)), weight: .semibold),
-                                                         .foregroundColor: NSColor(white: 0.5, alpha: 0.25)]
+        let labelColor = darkDesk ? NSColor(white: 0.78, alpha: 1) : NSColor(white: 0.42, alpha: 1)
+        let attributes: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 11, weight: .medium), .foregroundColor: labelColor]
         for c in 0..<(colEdges.count - 1) {
             for r in 0..<(rowEdges.count - 1) {
                 let page = NSRect(x: colEdges[c], y: rowEdges[r], width: colEdges[c + 1] - colEdges[c], height: rowEdges[r + 1] - rowEdges[r])
                 defer { number += 1 }
-                guard page.intersects(dirty) else { continue }
                 let text = L("Page %d", number) as NSString
                 let size = text.size(withAttributes: attributes)
-                if size.width < page.width - 8, size.height < page.height - 8 {
-                    text.draw(at: NSPoint(x: page.midX - size.width / 2, y: page.midY - size.height / 2), withAttributes: attributes)
+                let lastRow = r == rowEdges.count - 2
+                // Flipped grid: maxY is the page's bottom edge.
+                let origin = NSPoint(x: page.maxX - size.width - 4, y: lastRow ? page.maxY + 4 : page.maxY - size.height - 4)
+                let label = NSRect(origin: origin, size: size)
+                guard label.insetBy(dx: -6, dy: -3).intersects(dirty) else { continue }
+                if !lastRow {
+                    guard size.width < page.width - 8, size.height < page.height - 8 else { continue }
+                    let tag = NSBezierPath(roundedRect: label.insetBy(dx: -5, dy: -2), xRadius: Stage42.tagRadius, yRadius: Stage42.tagRadius)
+                    NSColor.white.withAlphaComponent(0.9).setFill()
+                    tag.fill()
+                    text.draw(at: origin, withAttributes: [.font: attributes[.font]!, .foregroundColor: NSColor(white: 0.42, alpha: 1)])
+                } else {
+                    text.draw(at: origin, withAttributes: attributes)
                 }
             }
         }
@@ -826,7 +838,9 @@ final class GridView: NSView, NSTextFieldDelegate {
         let r = rect(ref).insetBy(dx: -2, dy: -2)
         let clip = scroll.contentView
         var o = clip.bounds.origin
-        let size = clip.bounds.size
+        var size = clip.bounds.size
+        // The floating dock and sheet panel cover the bottom of the clip view (the scroll view's bottom inset).
+        if clip.frame.height > 0 { size.height = max(1, size.height - scroll.contentInsets.bottom * size.height / clip.frame.height) }
         // Split panes: a cell visible in the left/top pane needn't scroll the main pane.
         let po = paneOffset
         let inLeftPane = split != nil && r.minX >= po.x && r.maxX <= po.x + frozenWidth
