@@ -1,5 +1,6 @@
 import AppKit
 import Shared
+import SharedContacts
 import Foundation
 
 enum ComSelfTest {
@@ -37,6 +38,8 @@ enum ComSelfTest {
         let onSel = ComRoomAvatar.colors(tint: .blue, onSelection: true)
         check(onSel.ink == .white && ComRoomAvatar.colors(tint: .blue, onSelection: false).ink != .white,
               "Avatar initials turn white on a selected chat row")
+        ComInterchangeSelfTest.run { name, ok in check(ok, name) }
+        OFF42ContactsSelfTest.run { ok, name in check(ok, name) }
         print("COM42 self-test: \(passed)/\(passed + failed) passed")
         return failed == 0 ? 0 : 1
     }
@@ -60,6 +63,17 @@ final class ComAppDelegate: NSObject, NSApplicationDelegate {
         fileMenu.addItem(withTitle: L("New Meeting"), action: #selector(newRoomMenu), keyEquivalent: "n")
         fileMenu.addItem(withTitle: L("Join by Link…"), action: #selector(joinLinkMenu), keyEquivalent: "j")
         fileMenu.addItem(withTitle: L("Settings…"), action: #selector(settingsMenu), keyEquivalent: ",")
+        fileMenu.addItem(.separator())
+        fileMenu.addItem(withTitle: L("Schedule Call…"), action: #selector(scheduleCallMenu), keyEquivalent: "")
+        let exportChat = NSMenuItem(title: L("Export Chat"), action: nil, keyEquivalent: "")
+        let exportChatMenu = NSMenu(title: L("Export Chat"))
+        exportChatMenu.addItem(withTitle: L("Plain Text (.txt)…"), action: #selector(exportChatTextMenu), keyEquivalent: "")
+        exportChatMenu.addItem(withTitle: L("PDF…"), action: #selector(exportChatPDFMenu), keyEquivalent: "")
+        exportChat.submenu = exportChatMenu
+        fileMenu.addItem(exportChat)
+        fileMenu.addItem(.separator())
+        fileMenu.addItem(withTitle: OFF42ContactFiles.importTitle, action: #selector(importContactsMenu), keyEquivalent: "")
+        fileMenu.addItem(withTitle: OFF42ContactFiles.exportTitle, action: #selector(exportContactsMenu), keyEquivalent: "")
         fileMenu.addItem(.separator())
         fileMenu.addItem(withTitle: L("Close Window"), action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
         fileItem.submenu = fileMenu
@@ -97,6 +111,7 @@ final class ComAppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         ComDemo.seedIfRequested()
+        OFF42SystemContactsSync.shared.startIfEnabled()
         LocalCallServer.shared.start()
         NSApp.activate(ignoringOtherApps: true)
         let vc = ComWindowController()
@@ -141,6 +156,18 @@ final class ComAppDelegate: NSObject, NSApplicationDelegate {
     @objc private func newRoomMenu() { mainController?.newRoomAction() }
     @objc private func joinLinkMenu() { mainController?.joinByLinkAction() }
     @objc private func settingsMenu() { mainController?.serverSettingsAction() }
+    @objc private func scheduleCallMenu() { ComScheduleCall.show() }
+    @objc private func exportChatTextMenu() { ComChatExport.exportSelected(pdf: false) }
+    @objc private func exportChatPDFMenu() { ComChatExport.exportSelected(pdf: true) }
+    @objc private func importContactsMenu() { OFF42ContactFiles.runImportPanel() }
+    @objc private func exportContactsMenu() { OFF42ContactFiles.runExportPanel(contacts: OFF42ContactStore.shared.contacts) }
+
+    @objc func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        let needsRoom: [Selector] = [#selector(scheduleCallMenu), #selector(exportChatTextMenu), #selector(exportChatPDFMenu)]
+        if let a = item.action, needsRoom.contains(a) { return ComAppState.shared.selectedRoom != nil }
+        if item.action == #selector(exportContactsMenu) { return !OFF42ContactStore.shared.contacts.isEmpty }
+        return true
+    }
 }
 
 /// `K42_COM42_DEMO=1` with `COM42_DATA_DIR` (screenshots): one conversation with a file, an invitation and a missed call.

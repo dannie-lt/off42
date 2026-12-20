@@ -41,8 +41,10 @@
 	<true/>
 	<key>NSHumanReadableCopyright</key>
 	<string>© 2026 UAB DANNIE LT</string>
+	<key>NSCalendarsWriteOnlyAccessUsageDescription</key>
+	<string>COM42 adds the calls you schedule to your calendar. It does not read your events.</string>
 	<key>NSContactsUsageDescription</key>
-	<string>COM42 использует контакты для быстрого старта звонков и чатов.</string>
+	<string>COM42 uses your contacts to start calls and chats quickly. Your address book is not uploaded.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>COM42 uses the microphone for audio and video calls.</string>
 </dict>

@@ -878,6 +878,9 @@ struct MailRootView: View {
     @State private var newContactEmail = ""
     @State private var newContactPhone = ""
     @State private var newContactCompany = ""
+    /// The contact being edited in the contact sheet (nil: a new contact).
+    @State private var editingContactId: String? = nil
+    @ObservedObject private var contactSync = OFF42SystemContactsSync.shared
 
     private let accent = mailAccent
 
@@ -1187,15 +1190,24 @@ struct MailRootView: View {
                 Spacer()
                 Button {
                     newContactName = ""; newContactEmail = ""; newContactPhone = ""; newContactCompany = ""
+                    editingContactId = nil
                     showAddContactSheet = true
                 } label: { MailIcon(name: "plus", side: 15) }
                 .buttonStyle(.borderless)
                 .help(L("Add Contact"))
                 .accessibilityLabel(L("Add Contact"))
-                Button { contactStore.importFromMacOSContacts() } label: { MailIcon(name: "download", side: 15) }
-                    .buttonStyle(.borderless)
-                    .help(L("Import from Mac Contacts"))
-                    .accessibilityLabel(L("Import from Mac Contacts"))
+                Menu {
+                    Button(L("Import from Mac Contacts")) { contactStore.importFromMacOSContacts() }
+                    Button(OFF42ContactFiles.importTitle) { OFF42ContactFiles.runImportPanel() }
+                    Divider()
+                    Button(OFF42ContactFiles.exportTitle) { OFF42ContactFiles.runExportPanel(contacts: contactStore.contacts) }
+                        .disabled(contactStore.contacts.isEmpty)
+                } label: { MailIcon(name: "download", side: 15) }
+                    .menuStyle(.borderlessButton)
+                    .menuIndicator(.hidden)
+                    .fixedSize()
+                    .help(L("Import and export contacts"))
+                    .accessibilityLabel(L("Import and export contacts"))
             }
             .padding(.horizontal, 14)
             .frame(height: 52)
@@ -1210,8 +1222,9 @@ struct MailRootView: View {
                     Text(L("No contacts yet")).font(.system(size: 13, weight: .medium)).foregroundStyle(.secondary)
                     Text(L("Contacts are shared with COM42 and CAL42.")).font(.caption).foregroundStyle(.tertiary)
                     HStack(spacing: 8) {
-                        Button(L("Add Contact")) { showAddContactSheet = true }
+                        Button(L("Add Contact")) { editingContactId = nil; showAddContactSheet = true }
                         Button(L("Import from Mac Contacts")) { contactStore.importFromMacOSContacts() }
+                        Button(OFF42ContactFiles.importTitle) { OFF42ContactFiles.runImportPanel() }
                     }
                     .controlSize(.small)
                 }
@@ -1235,11 +1248,13 @@ struct MailRootView: View {
                         }
                         .padding(.vertical, 3)
                         .tag(c.id)
+                        .onDrag { OFF42ContactFiles.itemProvider(for: c) }
                     }
                 }
                 .listStyle(.inset)
             }
         }
+        .onDrop(of: [.fileURL, .vCard], isTargeted: nil) { OFF42ContactFiles.handleDrop($0) }
     }
 
     @ViewBuilder
@@ -1262,8 +1277,9 @@ struct MailRootView: View {
                         .frame(maxWidth: 360)
                     Divider()
                     VStack(alignment: .leading, spacing: 10) {
-                        if !c.email.isEmpty { labelled(L("Email"), c.email) }
-                        if !c.phone.isEmpty { labelled(L("Phone"), c.phone) }
+                        ForEach(c.allEmails, id: \.self) { labelled(L("Email"), $0) }
+                        ForEach(c.allPhones, id: \.self) { labelled(L("Phone"), $0) }
+                        if let n = c.note, !n.isEmpty { labelled(L("Note"), n) }
                         labelled(L("Source"), c.source == "macos" ? L("Mac Contacts") : L("OFF42 contacts"))
                     }
                     if !related.isEmpty {
@@ -1290,6 +1306,16 @@ struct MailRootView: View {
                         }
                     }
                     HStack {
+                        Button(L("Edit Contact…")) {
+                            editingContactId = c.id
+                            newContactName = c.name; newContactEmail = c.allEmails.joined(separator: ", ")
+                            newContactPhone = c.allPhones.joined(separator: ", "); newContactCompany = c.company
+                            showAddContactSheet = true
+                        }
+                        if c.systemID == nil {
+                            Button(OFF42ContactFiles.addToContactsTitle) { OFF42SystemContactsSync.shared.addToSystem(c) }
+                                .help(L("Add this person to Contacts on this Mac"))
+                        }
                         Spacer()
                         Button(L("Delete Contact"), role: .destructive) {
                             contactStore.delete(c.id)
@@ -1303,7 +1329,7 @@ struct MailRootView: View {
             VStack(spacing: 12) {
                 Text(L("Contacts")).font(.system(size: 16, weight: .semibold))
                 Text(L("One address book for EML42, COM42 and CAL42.")).font(.system(size: 13)).foregroundStyle(.secondary)
-                Button(L("Add Contact")) { showAddContactSheet = true }
+                Button(L("Add Contact")) { editingContactId = nil; showAddContactSheet = true }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
@@ -1318,7 +1344,7 @@ struct MailRootView: View {
 
     private var addContactSheet: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(L("New Contact")).font(.title3.bold())
+            Text(editingContactId == nil ? L("New Contact") : L("Edit Contact")).font(.title3.bold())
             Text(L("The contact appears in EML42, COM42 and CAL42.")).font(.caption).foregroundStyle(.secondary)
             labelledField(L("Name"), $newContactName)
             labelledField(L("Email"), $newContactEmail)
@@ -1326,20 +1352,19 @@ struct MailRootView: View {
             labelledField(L("Company"), $newContactCompany)
             HStack {
                 Spacer()
-                Button(L("Cancel")) { showAddContactSheet = false }.keyboardShortcut(.cancelAction)
+                Button(L("Cancel")) { editingContactId = nil; showAddContactSheet = false }.keyboardShortcut(.cancelAction)
                 Button(L("Save")) {
-                    let c = OFF42Contact(
-                        id: UUID().uuidString,
-                        name: newContactName.trimmingCharacters(in: .whitespacesAndNewlines),
-                        email: newContactEmail.trimmingCharacters(in: .whitespacesAndNewlines),
-                        phone: newContactPhone.trimmingCharacters(in: .whitespacesAndNewlines),
-                        company: newContactCompany.trimmingCharacters(in: .whitespacesAndNewlines),
-                        com42Slug: "",
-                        favorite: false,
-                        source: "local"
-                    )
-                    contactStore.upsert(c)
+                    let list: (String) -> [String] = { $0.split(separator: ",").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) } }
+                    var c = contactStore.contacts.first { $0.id == editingContactId } ?? OFF42Contact(
+                        id: UUID().uuidString, name: "", email: "", phone: "", company: "", com42Slug: "", favorite: false, source: "local")
+                    c.name = newContactName.trimmingCharacters(in: .whitespacesAndNewlines)
+                    c.allEmails = list(newContactEmail)
+                    c.allPhones = list(newContactPhone)
+                    c.company = newContactCompany.trimmingCharacters(in: .whitespacesAndNewlines)
+                    // With Mac Contacts sync on, the edit also goes to the card this contact came from.
+                    OFF42SystemContactsSync.shared.saveUserEdit(c)
                     state.selectedContactId = c.id
+                    editingContactId = nil
                     showAddContactSheet = false
                 }
                 .buttonStyle(.borderedProminent)
@@ -1561,6 +1586,7 @@ struct MailSettingsView: View {
             } header: { Text(L("Mailboxes")) } footer: {
                 Text(L("Passwords are kept in the macOS keychain.")).font(.system(size: 11.5)).foregroundStyle(.secondary)
             }
+            OFF42ContactsSyncSection()
         }
         .formStyle(.grouped)
         .frame(width: 500)

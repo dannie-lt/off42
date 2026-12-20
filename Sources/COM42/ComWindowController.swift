@@ -2057,7 +2057,7 @@ private struct AddContactSheet: View {
                                 company: "",
                                 com42Slug: "",
                                 favorite: false,
-                                source: "local",
+                                source: "com42",
                                 registeredUserId: uid,
                                 username: m["username"] as? String,
                                 isOnline: m["online"] as? Bool
@@ -2089,7 +2089,7 @@ private struct AddContactSheet: View {
                         company: "",
                         com42Slug: "",
                         favorite: false,
-                        source: "local"
+                        source: "com42"
                     )
                     OFF42ContactStore.shared.upsert(c)
                     ComRelayClient.shared.matchContacts()
@@ -2169,6 +2169,7 @@ private struct ServerSettingsSheet: View {
                 TextField(L("Your name"), text: $name)
                 TextField(L("Server address"), text: $baseURL)
                 TextField("WebSocket / SFU", text: $sfuURL)
+                OFF42ContactsSyncSection()
             }
             .formStyle(.grouped)
             HStack {

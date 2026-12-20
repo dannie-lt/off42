@@ -411,9 +411,10 @@ final class ComRelayClient {
         }.resume()
     }
 
-    /// Privacy-preserving contact book sync: sends ONLY SHA-256 hashes of phone numbers.
+    /// Finds which people the user added in COM42 ("Add by Phone or @Name…") are registered, by SHA-256 phone hashes.
+    /// The address book is never uploaded: contacts imported from Mac Contacts, vCard or CSV files are not sent.
     func matchContacts(completion: ((Int) -> Void)? = nil) {
-        let contacts = OFF42ContactStore.shared.contacts
+        let contacts = ComRelayClient.relayMatchable(OFF42ContactStore.shared.contacts)
         let hashes = Array(Set(contacts.map(\.hashedPhone).filter { !$0.isEmpty }))
         guard !hashes.isEmpty,
               let req = makeRequest("/api/users/match-contacts", method: "POST", body: ["hashes": hashes]) else {
@@ -446,6 +447,9 @@ final class ComRelayClient {
             }
         }.resume()
     }
+
+    /// Only contacts added in COM42 itself may be matched on the relay.
+    static func relayMatchable(_ contacts: [OFF42Contact]) -> [OFF42Contact] { contacts.filter { $0.source == "com42" } }
 
     func lookupUser(_ query: String, completion: @escaping ([[String: Any]]) -> Void) {
         let enc = query.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? query

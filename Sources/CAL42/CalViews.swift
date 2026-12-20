@@ -36,6 +36,19 @@ final class CalUI: ObservableObject {
 
     func goToday() { anchorDate = Date(); selectedDay = Date() }
 
+    /// The days on screen: [start, end).
+    var visibleRange: (start: Date, end: Date) {
+        let comp: Calendar.Component
+        switch mode {
+        case .day: comp = .day
+        case .week: comp = .weekOfYear
+        case .month: comp = .month
+        case .year: comp = .year
+        }
+        let i = cal.dateInterval(of: comp, for: anchorDate) ?? DateInterval(start: cal.startOfDay(for: anchorDate), duration: 86_400)
+        return (i.start, i.end)
+    }
+
     func shift(_ delta: Int) {
         let comp: Calendar.Component
         switch mode {
@@ -62,7 +75,7 @@ final class CalUI: ObservableObject {
         let h = hour ?? (cal.isDateInToday(base) ? min(22, cal.component(.hour, from: Date()) + 1) : 10)
         let start = cal.date(bySettingHour: h, minute: 0, second: 0, of: base) ?? base
         let ev = CalEvent(id: UUID().uuidString, title: L("New event"), startDate: start, endDate: start.addingTimeInterval(3600),
-                          location: "", notes: "", callURL: "", calendarName: "Work")
+                          location: "", notes: "", callURL: "", calendarName: CalStore.shared.defaultCalendarName)
         CalStore.shared.upsert(ev, actionName: L("New Event"))
         if mode == .year { mode = .week }
         open(CalInstance(event: ev, start: start, end: ev.endDate), editing: true)
@@ -72,7 +85,7 @@ final class CalUI: ObservableObject {
     func commitQuickAdd() {
         guard let r = QuickAddParser.parse(quickText) else { return }
         let ev = CalEvent(id: UUID().uuidString, title: r.title, startDate: r.start, endDate: r.end, location: "", notes: "",
-                          callURL: "", calendarName: "Work")
+                          callURL: "", calendarName: CalStore.shared.defaultCalendarName)
         CalStore.shared.upsert(ev, actionName: L("New Event"))
         quickText = ""
         if mode == .year || mode == .month { mode = .week }
@@ -628,6 +641,7 @@ struct EventBlock: View {
         .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
         .contentShape(Rectangle())
         .onTapGesture { ui.popoverEditing = false; ui.popoverKey = inst.id }
+        .onDrag { CalFiles.dragProvider(for: inst.event) }
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isButton)
         .accessibilityLabel("\(inst.event.title), \(CalFmt.dayAndRange(inst.start, inst.end))")
@@ -917,7 +931,8 @@ struct EventCard: View {
     private var detailText: String {
         var parts: [String] = []
         if draft.reminder != .none { parts.append(L("Alert %@", draft.reminder.title.lowercased(with: CalFmt.locale))) }
-        if draft.repeatRule != .none { parts.append(draft.repeatRule.title) }
+        if !draft.rrule.isEmpty { parts.append(L("Custom repeat")) }
+        else if draft.repeatRule != .none { parts.append(draft.repeatRule.title) }
         parts.append(CalStore.displayName(draft.calendarName))
         return parts.joined(separator: " · ")
     }
@@ -957,6 +972,7 @@ struct EventCard: View {
                 Picker(L("Repeat"), selection: $draft.repeatRule) {
                     ForEach(CalRepeat.allCases, id: \.self) { Text($0.title).tag($0) }
                 }.labelsHidden()
+                    .onChange(of: draft.repeatRule) { _, _ in draft.rrule = "" }
             }
         }
         field(L("Alert")) {
@@ -1023,17 +1039,31 @@ struct EventCard: View {
 
 struct CalSettingsView: View {
     @ObservedObject var store = CalStore.shared
+    @ObservedObject var sync = CalSync.shared
     @State private var newURL = ""
 
     var body: some View {
         Form {
             Section {
-                LabeledContent {
-                    Button(store.macCalendarsConnected ? L("Sync Now") : L("Connect…")) { store.syncMacOSCalendars() }
-                } label: {
+                Toggle(isOn: Binding(get: { sync.enabled }, set: { sync.setEnabled($0) })) {
                     Text(L("Mac calendars"))
                     Text(L("iCloud, Google, Exchange and other accounts set up in System Settings › Internet Accounts."))
                 }
+                if sync.enabled {
+                    ForEach(Dictionary(grouping: sync.settings.calendars, by: \.source).sorted(by: { $0.key < $1.key }), id: \.key) { source, cals in
+                        Text(source.isEmpty ? L("On this Mac") : source).font(.system(size: 11.5, weight: .semibold)).foregroundStyle(.secondary)
+                        ForEach(cals) { c in
+                            Toggle(isOn: Binding(get: { sync.settings.shown.contains(c.id) }, set: { sync.setShown(c.id, $0) })) {
+                                Text(c.writable ? c.title : L("%@ (read-only)", c.title))
+                            }
+                        }
+                    }
+                    Picker(L("New events go to"), selection: Binding(get: { sync.settings.defaultCalendarID }, set: { sync.setDefaultCalendar($0) })) {
+                        ForEach(sync.settings.calendars.filter { $0.writable && sync.settings.shown.contains($0.id) }) { Text($0.title).tag($0.id) }
+                    }
+                    Button(L("Sync Now")) { sync.refreshCalendars(); sync.pull() }
+                }
+                if !sync.status.isEmpty { Text(sync.status).font(.system(size: 12)).foregroundStyle(.secondary) }
             } header: { Text(L("Accounts")) }
 
             Section {
@@ -1064,6 +1094,8 @@ struct CalSettingsView: View {
                 }
             } header: { Text(L("Files")) }
 
+            OFF42ContactsSyncSection()
+
             if !store.syncStatus.isEmpty {
                 Text(store.syncStatus).font(.system(size: 12)).foregroundStyle(.secondary)
             }
@@ -1082,12 +1114,87 @@ enum CalFiles {
         if p.runModal() == .OK { p.urls.forEach { CalStore.shared.importICS($0) } }
     }
 
-    static func exportICS() {
-        let p = NSSavePanel()
-        p.nameFieldStringValue = "CAL42.ics"
-        if p.runModal() == .OK, let u = p.url {
-            try? ICSCodec.export(CalStore.shared.events).write(to: u, atomically: true, encoding: .utf8)
+    /// What File ▸ Export .ics… writes: all events, the period on screen, or one calendar.
+    enum Scope: Equatable {
+        case all, visible, calendar(String)
+    }
+
+    static func events(for scope: Scope, store: CalStore = .shared, ui: CalUI = .shared) -> [CalEvent] {
+        switch scope {
+        case .all: return store.events
+        case .calendar(let name): return store.events.filter { $0.calendarName == name }
+        case .visible:
+            let range = ui.visibleRange
+            var ids = Set<String>()
+            var day = range.start
+            while day < range.end {
+                for inst in store.instances(on: day) { ids.insert(inst.event.id) }
+                day = CalFmt.calendar.date(byAdding: .day, value: 1, to: day) ?? range.end
+            }
+            return store.events.filter { ids.contains($0.id) }
         }
+    }
+
+    private final class ScopeTarget: NSObject {
+        weak var panel: NSSavePanel?
+        var names: [String] = []
+        @objc func changed(_ sender: NSPopUpButton) {
+            guard let panel else { return }
+            let i = sender.indexOfSelectedItem
+            let stem = i >= 2 ? CalStore.displayName(names[i - 2]) : (i == 1 ? L("Visible period") : "CAL42")
+            panel.nameFieldStringValue = OFF42PDF.sanitizedFileName(stem) + ".ics"
+        }
+    }
+
+    static func exportICS() {
+        let store = CalStore.shared
+        let p = NSSavePanel()
+        p.allowedContentTypes = [.init(filenameExtension: "ics") ?? .data]
+        p.nameFieldStringValue = "CAL42.ics"
+        let names = store.allCalendarNames.filter { n in store.events.contains { $0.calendarName == n } }
+        let popup = NSPopUpButton(frame: .zero, pullsDown: false)
+        popup.addItems(withTitles: [L("All events"), L("Visible period")] + names.map { L("Calendar “%@”", CalStore.displayName($0)) })
+        let target = ScopeTarget()
+        target.panel = p
+        target.names = names
+        popup.target = target
+        popup.action = #selector(ScopeTarget.changed(_:))
+        let row = NSStackView(views: [NSTextField(labelWithString: L("Export:")), popup])
+        row.edgeInsets = NSEdgeInsets(top: 8, left: 12, bottom: 8, right: 12)
+        p.accessoryView = row
+        guard p.runModal() == .OK, let u = p.url else { return }
+        withExtendedLifetime(target) {}
+        let i = popup.indexOfSelectedItem
+        let scope: Scope = i == 0 ? .all : i == 1 ? .visible : .calendar(names[i - 2])
+        var calName: String? = nil
+        if case .calendar(let n) = scope { calName = CalStore.displayName(n) }
+        try? ICSCodec.export(events(for: scope), calendarName: calName).write(to: u, atomically: true, encoding: .utf8)
+    }
+
+    /// The event whose card is open (File ▸ Export Event…).
+    static var openEvent: CalEvent? {
+        guard let key = CalUI.shared.popoverKey?.split(separator: "@").first.map(String.init) else { return nil }
+        return CalStore.shared.events.first { $0.id == key }
+    }
+
+    static func exportEvent(_ ev: CalEvent) {
+        let p = NSSavePanel()
+        p.allowedContentTypes = [.init(filenameExtension: "ics") ?? .data]
+        p.nameFieldStringValue = OFF42PDF.sanitizedFileName(ev.title) + ".ics"
+        if p.runModal() == .OK, let u = p.url {
+            try? ICSCodec.export([ev]).write(to: u, atomically: true, encoding: .utf8)
+        }
+    }
+
+    /// Dragging an event out of the grid gives an `.ics` file (Finder, Mail, COM42 and other calendars accept it).
+    static func dragProvider(for ev: CalEvent) -> NSItemProvider {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("CAL42-drag", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let url = dir.appendingPathComponent(OFF42PDF.sanitizedFileName(ev.title) + ".ics")
+        try? ICSCodec.export([ev]).write(to: url, atomically: true, encoding: .utf8)
+        let provider = NSItemProvider(contentsOf: url) ?? NSItemProvider()
+        provider.suggestedName = url.lastPathComponent
+        return provider
     }
 }
 

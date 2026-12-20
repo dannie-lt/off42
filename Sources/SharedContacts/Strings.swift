@@ -35,6 +35,26 @@ let sharedContactsStrings: [[String]] = [
     ["No access to macOS Contacts", "Нет доступа к Контактам macOS", "macOS Kişiler'e erişim yok"],
     ["Imported from macOS: %d", "Импортировано из macOS: %d", "macOS'ten içe aktarıldı: %d"],
     ["Delete Account…", "Удалить аккаунт…", "Hesabı Sil…"],
+    // Import, export and sync (2026-12-20)
+    ["Add to Contacts", "Добавить в контакты", "Kişilere Ekle"],
+    ["Added to Mac Contacts", "Добавлено в Контакты Mac", "Mac Kişiler'e eklendi"],
+    ["CSV for Google Contacts", "CSV для Google Контактов", "Google Kişiler için CSV"],
+    ["CSV for Outlook", "CSV для Outlook", "Outlook için CSV"],
+    ["Contacts", "Контакты", "Kişiler"],
+    ["Contacts from iCloud, Google and Exchange accounts on this Mac. Your edits in OFF42 go back to the same card. Nothing leaves this Mac.", "Контакты из iCloud, Google и Exchange на этом Mac. Правки в OFF42 возвращаются в ту же карточку. Ничего не покидает этот Mac.", "Bu Mac'teki iCloud, Google ve Exchange hesaplarındaki kişiler. OFF42'deki düzenlemeleriniz aynı karta geri yazılır. Hiçbir şey bu Mac'ten çıkmaz."],
+    ["Contacts imported: %d new, %d updated", "Импорт контактов: %d новых, %d обновлено", "Kişiler içe aktarıldı: %d yeni, %d güncellendi"],
+    ["Couldn't update the card in Mac Contacts", "Не удалось обновить карточку в Контактах Mac", "Mac Kişiler'deki kart güncellenemedi"],
+    ["Export Contacts", "Экспорт контактов", "Kişileri Dışa Aktar"],
+    ["Export Contacts…", "Экспорт контактов…", "Kişileri Dışa Aktar…"],
+    ["Format:", "Формат:", "Biçim:"],
+    ["Import Contacts", "Импорт контактов", "Kişileri İçe Aktar"],
+    ["Import Contacts…", "Импорт контактов…", "Kişileri İçe Aktar…"],
+    ["Mac Contacts: %d new, %d updated", "Контакты Mac: %d новых, %d обновлено", "Mac Kişiler: %d yeni, %d güncellendi"],
+    ["Sync Now", "Синхронизировать", "Şimdi Eşzamanla"],
+    ["Sync with Mac Contacts", "Синхронизация с Контактами Mac", "Mac Kişiler ile Eşitle"],
+    ["Sync with Mac Contacts is off", "Синхронизация с Контактами Mac выключена", "Mac Kişiler ile eşitleme kapalı"],
+    ["vCard 3.0 (.vcf)", "vCard 3.0 (.vcf)", "vCard 3.0 (.vcf)"],
+    ["vCard 4.0 (.vcf)", "vCard 4.0 (.vcf)", "vCard 4.0 (.vcf)"],
 ]
 
 /// Registers the rows once, the first time an account or contacts store is created.

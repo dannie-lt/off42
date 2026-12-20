@@ -121,4 +121,17 @@ let cal42Strings: [[String]] = [
     ["Warehouse delivery", "Поставка на склад", "Depo teslimatı"],
     ["Exhibition", "Выставка", "Sergi"],
     ["Training", "Тренировка", "Antrenman"],
+    // Import, export and sync (2026-12-20)
+    ["%@ (read-only)", "%@ (только чтение)", "%@ (salt okunur)"],
+    ["All events", "Все события", "Tüm etkinlikler"],
+    ["Calendar “%@”", "Календарь «%@»", "“%@” takvimi"],
+    ["Couldn't save “%@” to the Mac calendar", "Не удалось сохранить «%@» в календарь Mac", "“%@” Mac takvimine kaydedilemedi"],
+    ["Custom repeat", "Особый повтор", "Özel tekrar"],
+    ["Export Event…", "Экспортировать событие…", "Etkinliği Dışa Aktar…"],
+    ["Export:", "Экспорт:", "Dışa aktar:"],
+    ["Import Events", "Импорт событий", "Etkinlikleri İçe Aktar"],
+    ["New events go to", "Новые события в", "Yeni etkinliklerin takvimi"],
+    ["Sync with Mac calendars is off", "Синхронизация с календарями Mac выключена", "Mac takvimleriyle eşitleme kapalı"],
+    ["Visible period", "Видимый период", "Görünen dönem"],
+    ["“%@” is read-only; the change stays in CAL42 only", "«%@» только для чтения; изменение останется только в CAL42", "“%@” salt okunur; değişiklik yalnızca CAL42'de kalır"],
 ]

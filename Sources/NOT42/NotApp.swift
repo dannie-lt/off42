@@ -289,15 +289,17 @@ final class NoteStore: ObservableObject {
         attachment: FileAttachmentMeta? = nil
     ) -> NoteItem {
         var title = url.deletingPathExtension().lastPathComponent
+        var titleFromHeading = false
         var tagSet = Set<String>()
         var linkSet = Set<String>()
         var detectedURL = linkURL
         var openT = 0, doneT = 0
         for rawLine in text.split(separator: "\n", omittingEmptySubsequences: false) {
             let line = rawLine.trimmingCharacters(in: .whitespaces)
-            if title == url.deletingPathExtension().lastPathComponent, line.hasPrefix("# ") {
+            // The first heading is the title (even when it equals the file name, a later heading must not replace it).
+            if !titleFromHeading, line.hasPrefix("# ") {
                 let h = String(line.dropFirst(2)).trimmingCharacters(in: .whitespaces)
-                if !h.isEmpty { title = h }
+                if !h.isEmpty { title = h; titleFromHeading = true }
             }
             if line.hasPrefix("- [ ] ") || line.hasPrefix("* [ ] ") { openT += 1 }
             else if line.hasPrefix("- [x] ") || line.hasPrefix("- [X] ") || line.hasPrefix("* [x] ") { doneT += 1 }
@@ -467,6 +469,53 @@ final class NoteStore: ObservableObject {
             at: point,
             wall: wall
         )
+    }
+
+    /// Imported attachments live next to the notes, so relative links (`attachments/x.png`) work in other editors too.
+    var attachmentsURL: URL { folderURL.appendingPathComponent("attachments", isDirectory: true) }
+
+    /// A file name in the notes folder that is not taken yet: "Stem.md", "Stem 2.md", …
+    func freeNoteURL(stem: String) -> URL {
+        let bad = CharacterSet(charactersIn: "/:\\?%*|\"<>\n\r\t")
+        var clean = stem.components(separatedBy: bad).joined(separator: "-").trimmingCharacters(in: .whitespaces)
+        if clean.isEmpty || clean.hasPrefix(".") { clean = "Note" + clean }
+        clean = String(clean.prefix(80))
+        var url = folderURL.appendingPathComponent(clean + ".md")
+        var n = 2
+        while FileManager.default.fileExists(atPath: url.path) {
+            url = folderURL.appendingPathComponent("\(clean) \(n).md")
+            n += 1
+        }
+        return url
+    }
+
+    /// Writes imported notes (already converted to Markdown) and places them on a wall in a grid.
+    @discardableResult
+    func addImported(_ items: [(stem: String, body: String, modified: Date?)], wall: String?) -> [URL] {
+        var urls: [URL] = []
+        let wallId = wall ?? defaultWallId
+        var map = prefs.noteWalls ?? [:]
+        let start = notes(onWall: wallId).count
+        for (i, it) in items.enumerated() {
+            let url = freeNoteURL(stem: it.stem)
+            guard (try? it.body.write(to: url, atomically: true, encoding: .utf8)) != nil else { continue }
+            if let m = it.modified { try? FileManager.default.setAttributes([.modificationDate: m], ofItemAtPath: url.path) }
+            let k = url.lastPathComponent
+            map[k] = wallId
+            let idx = start + i
+            wallPositions[k] = WallPoint(x: 64 + Double(idx % 4) * 290, y: 84 + Double(idx / 4) * 230)
+            urls.append(url)
+        }
+        prefs.noteWalls = map
+        savePrefs()
+        reload()
+        return urls
+    }
+
+    /// The wall a note file is on (by file name), for exports.
+    func wallId(ofFile name: String) -> String {
+        let id = prefs.noteWalls?[name] ?? defaultWallId
+        return walls.contains(where: { $0.id == id }) ? id : defaultWallId
     }
 
     func save(url: URL, newText: String) {
@@ -769,6 +818,15 @@ struct NotRootView: View {
         store.notes.first(where: { $0.url == selectedNoteURL }) ?? filteredNotes.first
     }
 
+    /// File ▸ Export Note acts on the card being edited or the single selected card (the open note in the list).
+    private func publishSelection() {
+        NotSelection.wallId = currentWallId
+        if let e = editingNoteURL { NotSelection.noteURL = e }
+        else if selectedCards.count == 1 { NotSelection.noteURL = selectedCards.first }
+        else if viewStyle == .list { NotSelection.noteURL = currentNote?.url }
+        else { NotSelection.noteURL = nil }
+    }
+
     private var effectivePan: CGSize {
         CGSize(width: pan.width + panDrag.width, height: pan.height + panDrag.height)
     }
@@ -889,6 +947,11 @@ struct NotRootView: View {
         .onReceive(NotificationCenter.default.publisher(for: NotCommand.notification)) { n in
             if let raw = n.object as? String, let cmd = NotCommand(rawValue: raw) { perform(cmd) }
         }
+        .onChange(of: editingNoteURL) { _, _ in publishSelection() }
+        .onChange(of: selectedCards) { _, _ in publishSelection() }
+        .onChange(of: selectedNoteURL) { _, _ in publishSelection() }
+        .onChange(of: currentWallId) { _, _ in publishSelection() }
+        .onChange(of: viewStyle) { _, _ in publishSelection() }
         .onAppear {
             if selectedNoteURL == nil, let first = store.notes.first {
                 selectedNoteURL = first.url
@@ -1429,7 +1492,12 @@ struct NotRootView: View {
                     _ = provider.loadObject(ofClass: URL.self) { url, _ in
                         guard let url else { return }
                         DispatchQueue.main.async {
-                            store.attachAnyFile(from: url, at: WallPoint(x: wx + Double(i) * 32, y: wy + Double(i) * 24), wall: wall)
+                            // Markdown, text, Evernote and NOT42 zips become notes; any other file becomes a file card.
+                            if ["md", "markdown", "enex"].contains(url.pathExtension.lowercased()) {
+                                NotImport.importURLs([url], wall: wall)
+                            } else {
+                                store.attachAnyFile(from: url, at: WallPoint(x: wx + Double(i) * 32, y: wy + Double(i) * 24), wall: wall)
+                            }
                         }
                     }
                 }
@@ -2596,8 +2664,15 @@ enum NotSelfTest {
             && !plan.insetBy(dx: 1, dy: 1).contains(down.start) && !ideas.insetBy(dx: 1, dy: 1).contains(down.end)
         print(ok6 ? "PASS NOT42: Links start and end on the facing card edges" : "FAIL NOT42: link anchors \(down.start) → \(down.end)")
         if ok6 { passed += 1 }
-        print("NOT42 self-test: \(passed)/6 passed")
-        return passed == 6 ? 0 : 1
+        // Import, export and folder sync (temporary data folder; see NotInterchangeSelfTest).
+        var total = 6
+        NotInterchangeSelfTest.run { ok, name in
+            total += 1
+            if ok { passed += 1 }
+            print(ok ? "PASS NOT42: \(name)" : "FAIL NOT42: \(name)")
+        }
+        print("NOT42 self-test: \(passed)/\(total) passed")
+        return passed == total ? 0 : 1
     }
 }
 
@@ -2612,11 +2687,42 @@ final class NotAppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidatio
         return it
     }
 
+    private func action(_ title: String, _ sel: Selector, _ key: String = "", _ mods: NSEvent.ModifierFlags = .command) -> NSMenuItem {
+        let it = NSMenuItem(title: title, action: sel, keyEquivalent: key)
+        it.keyEquivalentModifierMask = mods
+        it.target = self
+        return it
+    }
+
+    @objc private func importNotes() { NotFiles.runImportPanel(wall: NotSelection.wallId) }
+    @objc private func exportNoteMarkdown() { if let n = NotSelection.note { NotFiles.exportNote(n, as: .markdown) } }
+    @objc private func exportNotePDF() { if let n = NotSelection.note { NotFiles.exportNote(n, as: .pdf) } }
+    @objc private func exportNoteText() { if let n = NotSelection.note { NotFiles.exportNote(n, as: .text) } }
+    @objc private func exportWallZip() {
+        let store = NoteStore.shared
+        let id = NotSelection.wallId ?? store.defaultWallId
+        NotFiles.exportZip(store.notes(onWall: id), name: store.walls.first { $0.id == id }?.title ?? "NOT42", byWall: false)
+    }
+    @objc private func exportAllZip() { NotFiles.exportZip(NoteStore.shared.notes, name: "NOT42", byWall: true) }
+    @objc private func chooseSyncFolder() { NotFolderSync.shared.choose() }
+    @objc private func syncFolderNow() { NotFolderSync.shared.sync() }
+    @objc private func stopSyncFolder() { NotFolderSync.shared.stop() }
+
+    func applicationDidBecomeActive(_ notification: Notification) {
+        if NotFolderSync.shared.isOn { NotFolderSync.shared.sync() }
+    }
+
     @objc private func runCommand(_ sender: NSMenuItem) {
         NotificationCenter.default.post(name: NotCommand.notification, object: sender.representedObject as? String)
     }
 
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        switch menuItem.action {
+        case #selector(exportNoteMarkdown), #selector(exportNotePDF), #selector(exportNoteText): return NotSelection.note != nil
+        case #selector(exportAllZip), #selector(exportWallZip): return !NoteStore.shared.notes.isEmpty
+        case #selector(syncFolderNow), #selector(stopSyncFolder): return NotFolderSync.shared.isOn
+        default: break
+        }
         if menuItem.representedObject as? String == NotCommand.deleteCard.rawValue {
             // ⌘⌫ belongs to the text while a card or field is being edited.
             return !(NSApp.keyWindow?.firstResponder is NSText)
@@ -2641,6 +2747,21 @@ final class NotAppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidatio
         fileMenu.addItem(item(L("New Card"), .newCard, "n"))
         fileMenu.addItem(item(L("New Wall"), .newWall, "n", [.command, .shift]))
         fileMenu.addItem(item(L("Group Cards"), .newGroup, "g", [.command, .option]))
+        fileMenu.addItem(.separator())
+        fileMenu.addItem(action(L("Import…"), #selector(importNotes), "i", [.command, .shift]))
+        let exportNote = NSMenuItem(title: L("Export Note"), action: nil, keyEquivalent: "")
+        let exportMenu = NSMenu(title: L("Export Note"))
+        exportMenu.addItem(action(L("Markdown (.md)…"), #selector(exportNoteMarkdown)))
+        exportMenu.addItem(action(L("PDF…"), #selector(exportNotePDF)))
+        exportMenu.addItem(action(L("Plain Text (.txt)…"), #selector(exportNoteText)))
+        exportNote.submenu = exportMenu
+        fileMenu.addItem(exportNote)
+        fileMenu.addItem(action(L("Export Wall as Zip…"), #selector(exportWallZip)))
+        fileMenu.addItem(action(L("Export All Notes as Zip…"), #selector(exportAllZip)))
+        fileMenu.addItem(.separator())
+        fileMenu.addItem(action(L("Sync with Notes Folder…"), #selector(chooseSyncFolder)))
+        fileMenu.addItem(action(L("Sync Notes Folder Now"), #selector(syncFolderNow)))
+        fileMenu.addItem(action(L("Stop Syncing Notes Folder"), #selector(stopSyncFolder)))
         fileMenu.addItem(.separator())
         fileMenu.addItem(withTitle: L("Close Window"), action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
         fileItem.submenu = fileMenu
@@ -2698,6 +2819,7 @@ final class NotAppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidatio
         win.center()
         win.makeKeyAndOrderFront(nil)
         self.window = win
+        NotFolderSync.shared.startTimer()
         DebugSnapshot.scheduleIfRequested()
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }

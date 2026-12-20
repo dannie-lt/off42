@@ -1,5 +1,6 @@
 import AppKit
 import Shared
+import SharedContacts
 import SwiftUI
 
 // MARK: - Self-Test
@@ -15,6 +16,8 @@ enum CalSelfTest {
         let ev = CalEvent(id: "t1", title: fixtureTitle, startDate: Date(timeIntervalSince1970: 1797600000), endDate: Date(timeIntervalSince1970: 1797603600), location: "COM42", notes: "План", callURL: "com42://join/plan42", calendarName: "Work")
         let back = ICSCodec.parse(ICSCodec.export([ev]))
         check(back.count == 1 && back[0].title == "Встреча 42" && back[0].callURL == "com42://join/plan42", "ICS export/import roundtrip")
+        CalInterchangeSelfTest.run(check)
+        OFF42ContactsSelfTest.run(check)
 
         // Quick add: a phrase becomes title + time, as shown under the field before saving.
         var cal = Calendar(identifier: .gregorian)
@@ -119,6 +122,7 @@ final class CalAppDelegate: NSObject, NSApplicationDelegate {
             .separator(),
             item(L("Import .ics…"), #selector(importICS), "o"),
             item(L("Export .ics…"), #selector(exportICS), "e", [.command, .shift]),
+            item(L("Export Event…"), #selector(exportEvent)),
             .separator(),
             item(L("Close Window"), #selector(NSWindow.performClose(_:)), "w"),
         ])
@@ -168,6 +172,7 @@ final class CalAppDelegate: NSObject, NSApplicationDelegate {
     @objc private func quickAdd() { ui.focusQuickAdd = true }
     @objc private func importICS() { CalFiles.importICS() }
     @objc private func exportICS() { CalFiles.exportICS() }
+    @objc private func exportEvent() { if let ev = CalFiles.openEvent { CalFiles.exportEvent(ev) } }
     @objc private func findEvent() { ui.focusSearch = true }
     @objc private func setMode(_ sender: NSMenuItem) { if let m = CalDisplayMode(rawValue: sender.tag) { ui.mode = m } }
     @objc private func goToday() { ui.goToday() }
@@ -176,6 +181,7 @@ final class CalAppDelegate: NSObject, NSApplicationDelegate {
 
     @objc func validateMenuItem(_ item: NSMenuItem) -> Bool {
         if item.action == #selector(setMode(_:)) { item.state = item.tag == ui.mode.rawValue ? .on : .off }
+        if item.action == #selector(exportEvent) { return CalFiles.openEvent != nil }
         return true
     }
 
@@ -195,6 +201,8 @@ final class CalAppDelegate: NSObject, NSApplicationDelegate {
         win.makeKeyAndOrderFront(nil)
         self.window = win
         CalStore.shared.undoManager = win.undoManager
+        CalSync.shared.startIfEnabled()
+        OFF42SystemContactsSync.shared.startIfEnabled()
 
         let env = ProcessInfo.processInfo.environment
         DebugSnapshot.scheduleIfRequested {

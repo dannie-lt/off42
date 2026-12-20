@@ -122,6 +122,13 @@ enum EMLSelfTest {
         check(hAtt.minY >= hBody.maxY && hAtt.minY - hBody.maxY <= 40 && hAtt.maxY < hReply.minY,
               "Attachments follow an HTML body (\(hAtt))")
 
+        MailInterchangeSelfTest.run(check)
+        OFF42ContactsSelfTest.run(check)
+        let pdfMsg = sample
+        let doc = MailFiles.pdfDocument(pdfMsg).string
+        check(doc.contains(sample.subject) && doc.contains(sample.textBody) && doc.contains("doc.txt"),
+              "Message PDF has the subject, headers, body and attachment names")
+
         print("EML42 self-test: \(passed)/\(passed + failed) passed")
         return failed == 0 ? 0 : 1
     }
@@ -141,6 +148,7 @@ final class EML42AppDelegate: NSObject, NSApplicationDelegate {
         let vc = MailWindowController()
         mainController = vc
         vc.showWindow(nil)
+        OFF42SystemContactsSync.shared.startIfEnabled()
 
         // K42_EML_CARD=1 opens the sender card, K42_EML_REPLY="text" fills the reply field,
         // K42_EML_COMPOSE=1 opens the compose window (snapshots).
@@ -162,8 +170,12 @@ final class EML42AppDelegate: NSObject, NSApplicationDelegate {
             mainController = vc
             vc.showWindow(nil)
         }
-        for url in urls where url.pathExtension.lowercased() == "eml" {
-            mainController?.openEMLFile(url)
+        for url in urls {
+            switch url.pathExtension.lowercased() {
+            case "eml": mainController?.openEMLFile(url)
+            case "mbox": MailFiles.importMbox(url)
+            default: break
+            }
         }
     }
 
@@ -205,11 +217,17 @@ final class EML42AppDelegate: NSObject, NSApplicationDelegate {
         top(L("File"), [
             item(L("New Message"), #selector(newMessageMenuAction), "n"),
             item(L("Open .eml…"), #selector(openEMLMenuAction), "o"),
+            item(L("Import Mailbox (.mbox)…"), #selector(importMboxMenuAction), "i", [.command, .shift]),
             .separator(),
             item(L("Get New Mail"), #selector(syncMenuAction), "n", [.command, .shift]),
             item(L("Add Mailbox…"), #selector(addAccountMenuAction)),
             .separator(),
             item(L("Save as .eml…"), #selector(saveEMLMenuAction), "s", [.command, .shift]),
+            item(L("Export as PDF…"), #selector(exportPDFMenuAction), "p", [.command, .option]),
+            item(L("Export Mailbox as .mbox…"), #selector(exportMboxMenuAction)),
+            .separator(),
+            item(OFF42ContactFiles.importTitle, #selector(importContactsMenuAction)),
+            item(OFF42ContactFiles.exportTitle, #selector(exportContactsMenuAction)),
             .separator(),
             item(L("Close Window"), #selector(NSWindow.performClose(_:)), "w"),
         ])
@@ -249,6 +267,7 @@ final class EML42AppDelegate: NSObject, NSApplicationDelegate {
             item(L("Mark as Important"), #selector(starMenuAction), "l", [.command, .shift]),
             .separator(),
             item(L("Call Sender in COM42"), #selector(cardMenuAction), "i", [.command, .option]),
+            item(L("Add Sender to Contacts"), #selector(addSenderMenuAction)),
         ])
         let win = top(L("Window"), [
             item(L("Minimize"), #selector(NSWindow.performMiniaturize(_:)), "m"),
@@ -283,6 +302,12 @@ final class EML42AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func unreadMenuAction() { if let m = state.selectedMessage { state.markRead(m, read: false) } }
     @objc private func starMenuAction() { if let m = state.selectedMessage { state.toggleStar(m) } }
     @objc private func cardMenuAction() { if state.selectedMessage != nil { state.senderCardOpen = true } }
+    @objc private func importMboxMenuAction() { MailFiles.runImportPanel() }
+    @objc private func exportMboxMenuAction() { MailFiles.exportMailbox(state.selectedMailbox) }
+    @objc private func exportPDFMenuAction() { if let m = state.selectedMessage { MailFiles.exportPDF(m) } }
+    @objc private func addSenderMenuAction() { if let m = state.selectedMessage { MailFiles.addSenderToContacts(m) } }
+    @objc private func importContactsMenuAction() { OFF42ContactFiles.runImportPanel() }
+    @objc private func exportContactsMenuAction() { OFF42ContactFiles.runExportPanel(contacts: OFF42ContactStore.shared.contacts) }
     @objc private func saveEMLMenuAction() {
         guard let msg = state.selectedMessage else { return }
         let p = NSSavePanel()
@@ -294,7 +319,8 @@ final class EML42AppDelegate: NSObject, NSApplicationDelegate {
     @objc func validateMenuItem(_ item: NSMenuItem) -> Bool {
         let needsMessage: [Selector] = [#selector(replyMenuAction), #selector(replyAllMenuAction), #selector(forwardMenuAction),
                                         #selector(archiveMenuAction), #selector(deleteMenuAction), #selector(unreadMenuAction),
-                                        #selector(starMenuAction), #selector(cardMenuAction), #selector(saveEMLMenuAction)]
+                                        #selector(starMenuAction), #selector(cardMenuAction), #selector(saveEMLMenuAction),
+                                        #selector(exportPDFMenuAction), #selector(addSenderMenuAction)]
         if let a = item.action, needsMessage.contains(a) {
             // Delete (⌘⌫) belongs to the text field while one is being edited.
             if a == #selector(deleteMenuAction), NSApp.keyWindow?.firstResponder is NSTextView { return false }
@@ -305,6 +331,8 @@ final class EML42AppDelegate: NSObject, NSApplicationDelegate {
             return state.selectedMessage != nil && !state.showContactsView
         }
         if item.action == #selector(contactsMenuAction) { item.state = state.showContactsView ? .on : .off }
+        if item.action == #selector(exportMboxMenuAction) { return !MailStore.shared.messages(in: state.selectedMailbox).isEmpty }
+        if item.action == #selector(exportContactsMenuAction) { return !OFF42ContactStore.shared.contacts.isEmpty }
         return true
     }
 }

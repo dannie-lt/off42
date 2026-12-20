@@ -21,6 +21,15 @@ enum CalRepeat: String, CaseIterable, Codable {
         case .monthly: return L("Every month")
         }
     }
+
+    var rrule: String {
+        switch self {
+        case .none: return ""
+        case .daily: return "FREQ=DAILY"
+        case .weekly: return "FREQ=WEEKLY"
+        case .monthly: return "FREQ=MONTHLY"
+        }
+    }
 }
 
 enum CalReminder: String, CaseIterable, Codable {
@@ -35,6 +44,15 @@ enum CalReminder: String, CaseIterable, Codable {
         case .m5: return L("5 minutes before")
         case .m15: return L("15 minutes before")
         case .h1: return L("1 hour before")
+        }
+    }
+
+    var minutes: Int? {
+        switch self {
+        case .none: return nil
+        case .m5: return 5
+        case .m15: return 15
+        case .h1: return 60
         }
     }
 }
@@ -52,6 +70,83 @@ struct CalEvent: Identifiable, Codable, Equatable {
     var reminder: CalReminder = .m15
     var attendees: [String] = []
     var externalSource: String = "local" // "local" | "eventkit" | "ics-url"
+    /// All-day: `startDate` is the first day's midnight and `endDate` the midnight after the last day (exclusive).
+    var allDay = false
+    /// RFC 5545 RRULE value for repeats the four `repeatRule` choices can't express (kept as written; "" = use `repeatRule`).
+    var rrule = ""
+    var exceptionDates: [Date] = []
+    /// IANA time zone of the start and end ("" = floating, shown in the Mac's time zone; "UTC" = UTC).
+    var timeZone = ""
+    /// Further alerts in minutes before the start, besides `reminder`.
+    var extraAlarms: [Int] = []
+    /// EventKit `calendarItemIdentifier` / `calendarIdentifier` when the event lives in a calendar of this Mac.
+    var ekIdentifier = ""
+    var ekCalendarID = ""
+
+    /// The repeat rule to expand and export: the custom one, else the one picked in the card.
+    var effectiveRRule: String { rrule.isEmpty ? repeatRule.rrule : rrule }
+    /// Minutes before the start of every alert.
+    var alarmMinutes: [Int] {
+        get { (reminder.minutes.map { [$0] } ?? []) + extraAlarms.filter { $0 != reminder.minutes } }
+        set {
+            let list = Array(NSOrderedSet(array: newValue)) as? [Int] ?? newValue
+            if let first = list.first, let r = CalReminder.allCases.first(where: { $0.minutes == first }) {
+                reminder = r
+                extraAlarms = Array(list.dropFirst())
+            } else {
+                reminder = .none
+                extraAlarms = list
+            }
+        }
+    }
+}
+
+extension CalEvent {
+    private enum Keys: String, CodingKey {
+        case id, title, startDate, endDate, location, notes, callURL, calendarName, repeatRule, reminder, attendees
+        case externalSource, allDay, rrule, exceptionDates, timeZone, extraAlarms, ekIdentifier, ekCalendarID
+    }
+
+    /// Reads calendar.json from every earlier build: fields added later are optional.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: Keys.self)
+        id = try c.decode(String.self, forKey: .id)
+        title = try c.decode(String.self, forKey: .title)
+        startDate = try c.decode(Date.self, forKey: .startDate)
+        endDate = try c.decode(Date.self, forKey: .endDate)
+        location = try c.decodeIfPresent(String.self, forKey: .location) ?? ""
+        notes = try c.decodeIfPresent(String.self, forKey: .notes) ?? ""
+        callURL = try c.decodeIfPresent(String.self, forKey: .callURL) ?? ""
+        calendarName = try c.decodeIfPresent(String.self, forKey: .calendarName) ?? "Work"
+        repeatRule = try c.decodeIfPresent(CalRepeat.self, forKey: .repeatRule) ?? .none
+        reminder = try c.decodeIfPresent(CalReminder.self, forKey: .reminder) ?? .none
+        attendees = try c.decodeIfPresent([String].self, forKey: .attendees) ?? []
+        externalSource = try c.decodeIfPresent(String.self, forKey: .externalSource) ?? "local"
+        allDay = try c.decodeIfPresent(Bool.self, forKey: .allDay) ?? false
+        rrule = try c.decodeIfPresent(String.self, forKey: .rrule) ?? ""
+        exceptionDates = try c.decodeIfPresent([Date].self, forKey: .exceptionDates) ?? []
+        timeZone = try c.decodeIfPresent(String.self, forKey: .timeZone) ?? ""
+        extraAlarms = try c.decodeIfPresent([Int].self, forKey: .extraAlarms) ?? []
+        ekIdentifier = try c.decodeIfPresent(String.self, forKey: .ekIdentifier) ?? ""
+        ekCalendarID = try c.decodeIfPresent(String.self, forKey: .ekCalendarID) ?? ""
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: Keys.self)
+        try c.encode(id, forKey: .id); try c.encode(title, forKey: .title)
+        try c.encode(startDate, forKey: .startDate); try c.encode(endDate, forKey: .endDate)
+        try c.encode(location, forKey: .location); try c.encode(notes, forKey: .notes)
+        try c.encode(callURL, forKey: .callURL); try c.encode(calendarName, forKey: .calendarName)
+        try c.encode(repeatRule, forKey: .repeatRule); try c.encode(reminder, forKey: .reminder)
+        try c.encode(attendees, forKey: .attendees); try c.encode(externalSource, forKey: .externalSource)
+        if allDay { try c.encode(allDay, forKey: .allDay) }
+        if !rrule.isEmpty { try c.encode(rrule, forKey: .rrule) }
+        if !exceptionDates.isEmpty { try c.encode(exceptionDates, forKey: .exceptionDates) }
+        if !timeZone.isEmpty { try c.encode(timeZone, forKey: .timeZone) }
+        if !extraAlarms.isEmpty { try c.encode(extraAlarms, forKey: .extraAlarms) }
+        if !ekIdentifier.isEmpty { try c.encode(ekIdentifier, forKey: .ekIdentifier) }
+        if !ekCalendarID.isEmpty { try c.encode(ekCalendarID, forKey: .ekCalendarID) }
+    }
 }
 
 /// One occurrence of an event on a given day (repeating events keep their time of day).
@@ -60,60 +155,6 @@ struct CalInstance: Identifiable {
     let start: Date
     let end: Date
     var id: String { event.id + "@" + String(Int(start.timeIntervalSince1970)) }
-}
-
-enum ICSCodec {
-    private static let icsFmt: DateFormatter = {
-        let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyyMMdd'T'HHmmss"; return f
-    }()
-
-    static func export(_ events: [CalEvent]) -> String {
-        var out = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//OFF42//CAL42 1.0//EN\r\n"
-        for ev in events {
-            out += "BEGIN:VEVENT\r\nUID:\(ev.id)\r\nSUMMARY:\(ev.title.replacingOccurrences(of: ",", with: "\\,"))\r\n"
-            out += "DTSTART:\(icsFmt.string(from: ev.startDate))\r\nDTEND:\(icsFmt.string(from: ev.endDate))\r\n"
-            if !ev.location.isEmpty { out += "LOCATION:\(ev.location)\r\n" }
-            if !ev.notes.isEmpty { out += "DESCRIPTION:\(ev.notes.replacingOccurrences(of: "\n", with: "\\n"))\r\n" }
-            if !ev.callURL.isEmpty { out += "URL:\(ev.callURL)\r\n" }
-            out += "END:VEVENT\r\n"
-        }
-        return out + "END:VCALENDAR\r\n"
-    }
-
-    static func parse(_ input: String) -> [CalEvent] {
-        let norm = input.replacingOccurrences(of: "\r\n", with: "\n")
-        var list: [CalEvent] = []
-        var cur: CalEvent? = nil
-        for line in norm.split(separator: "\n").map({ $0.trimmingCharacters(in: .whitespaces) }) {
-            if line == "BEGIN:VEVENT" {
-                cur = CalEvent(id: UUID().uuidString, title: L("(No title)"), startDate: Date(), endDate: Date().addingTimeInterval(3600), location: "", notes: "", callURL: "", calendarName: "Work")
-            } else if line == "END:VEVENT", let ev = cur {
-                list.append(ev); cur = nil
-            } else if var ev = cur, let idx = line.firstIndex(of: ":") {
-                let rawKey = String(line[..<idx])
-                let key = rawKey.split(separator: ";").first.map(String.init)?.uppercased() ?? rawKey.uppercased()
-                let val = String(line[line.index(after: idx)...]).replacingOccurrences(of: "\\n", with: "\n").replacingOccurrences(of: "\\,", with: ",")
-                switch key {
-                case "UID": ev.id = val
-                case "SUMMARY": ev.title = val
-                case "DTSTART": if let d = parseDate(val) { ev.startDate = d }
-                case "DTEND": if let d = parseDate(val) { ev.endDate = d }
-                case "LOCATION": ev.location = val
-                case "DESCRIPTION": ev.notes = val
-                case "URL": ev.callURL = val
-                default: break
-                }
-                cur = ev
-            }
-        }
-        return list
-    }
-
-    private static func parseDate(_ s: String) -> Date? {
-        let digits = s.filter(\.isNumber)
-        guard digits.count >= 14 else { return nil }
-        return icsFmt.date(from: String(digits.prefix(8)) + "T" + String(digits.dropFirst(8).prefix(6)))
-    }
 }
 
 // MARK: - Formatting (follows the app language, not only the system locale)
@@ -186,10 +227,12 @@ final class CalStore: ObservableObject {
     @Published var syncStatus: String = ""
     @Published var macCalendarsConnected = false
     weak var undoManager: UndoManager?
-    private let ekStore = EKEventStore()
+    private lazy var ekStore = EKEventStore()
+    /// Two-way sync with the calendars of this Mac (set when that sync is on; nil in tests of the plain store).
+    weak var sync: CalSync?
 
     /// `K42_DATA_DIR` keeps debug and snapshot runs out of the user's calendar.
-    private static let dir: URL = {
+    static let dir: URL = {
         let base: URL
         if let custom = ProcessInfo.processInfo.environment["K42_DATA_DIR"] {
             base = URL(fileURLWithPath: custom, isDirectory: true)
@@ -200,10 +243,19 @@ final class CalStore: ObservableObject {
         try? FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
         return base
     }()
-    private let url = CalStore.dir.appendingPathComponent("calendar.json")
-    private let subsURL = CalStore.dir.appendingPathComponent("subscriptions.json")
+    let directory: URL
+    private var url: URL { directory.appendingPathComponent("calendar.json") }
+    private var subsURL: URL { directory.appendingPathComponent("subscriptions.json") }
+
+    /// A store in another folder starts empty (self-tests).
+    init(directory: URL) {
+        self.directory = directory
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        load()
+    }
 
     init() {
+        directory = CalStore.dir
         load()
         if let sd = try? Data(contentsOf: subsURL),
            let urls = try? JSONDecoder().decode([String].self, from: sd) {
@@ -250,23 +302,80 @@ final class CalStore: ObservableObject {
             if let old { store.upsert(old, actionName: actionName) } else { store.delete(ev.id) }
         }
         if let actionName { undoManager?.setActionName(actionName) }
+        sync?.push(ev, previous: old)
     }
 
     func delete(_ id: String) {
         guard let old = events.first(where: { $0.id == id }) else { return }
         events.removeAll { $0.id == id }
         save()
-        undoManager?.registerUndo(withTarget: self) { $0.upsert(old) }
+        undoManager?.registerUndo(withTarget: self) { store in
+            // Undo re-creates the event; in a Mac calendar it comes back as a new item.
+            var restored = old
+            restored.ekIdentifier = ""
+            store.upsert(restored)
+        }
         undoManager?.setActionName(L("Delete Event"))
+        sync?.remove(old)
+    }
+
+    /// Updates an event without undo or sync (identifiers assigned by the Mac calendar after a write).
+    func updateQuietly(_ ev: CalEvent) {
+        guard let i = events.firstIndex(where: { $0.id == ev.id }), events[i] != ev else { return }
+        events[i] = ev
+        save()
+    }
+
+    /// Replaces the copies of Mac calendar events with what the calendars hold now.
+    func replaceSynced(_ synced: [CalEvent]) {
+        let local = events.filter { $0.externalSource != "eventkit" }
+        let byEK = Dictionary(events.filter { !$0.ekIdentifier.isEmpty }.map { ($0.ekIdentifier, $0.id) }, uniquingKeysWith: { a, _ in a })
+        let merged = synced.map { e -> CalEvent in
+            var e = e
+            if let id = byEK[e.ekIdentifier] { e.id = id }
+            return e
+        }
+        let new = local + merged
+        guard new.sorted(by: { $0.id < $1.id }) != events.sorted(by: { $0.id < $1.id }) else { return }
+        events = new
+        save()
     }
 
     func importICS(_ u: URL) {
-        guard let s = try? String(contentsOf: u, encoding: .utf8) else { return }
-        var added = 0
-        for ev in ICSCodec.parse(s) where !events.contains(where: { $0.id == ev.id }) { events.append(ev); added += 1 }
-        save()
-        syncStatus = L("Imported %d events", added)
+        let scoped = u.startAccessingSecurityScopedResource()
+        defer { if scoped { u.stopAccessingSecurityScopedResource() } }
+        guard let s = (try? String(contentsOf: u, encoding: .utf8)) ?? (try? String(contentsOf: u, encoding: .isoLatin1)) else { return }
+        importICSText(s)
     }
+
+    /// Adds events from `.ics` text; an event with the same UID replaces the earlier import. ⌘Z undoes the import.
+    @discardableResult
+    func importICSText(_ s: String) -> Int {
+        let parsed = ICSCodec.parse(s)
+        guard !parsed.isEmpty else {
+            syncStatus = L("Imported %d events", 0)
+            return 0
+        }
+        undoManager?.beginUndoGrouping()
+        for var ev in parsed {
+            if let existing = events.first(where: { $0.id == ev.id }) {
+                ev.calendarName = existing.calendarName
+                ev.ekIdentifier = existing.ekIdentifier
+                ev.ekCalendarID = existing.ekCalendarID
+                ev.externalSource = existing.externalSource
+            } else if !allCalendarNames.contains(ev.calendarName) {
+                ev.calendarName = defaultCalendarName
+            }
+            upsert(ev)
+        }
+        undoManager?.endUndoGrouping()
+        undoManager?.setActionName(L("Import Events"))
+        syncStatus = L("Imported %d events", parsed.count)
+        return parsed.count
+    }
+
+    /// Where new events go: the default calendar of this Mac while sync is on, else "Work".
+    var defaultCalendarName: String { sync?.defaultCalendarTitle ?? "Work" }
 
     /// Sync with the calendars macOS already has (iCloud, Google, Exchange and others set up in System Settings).
     func syncMacOSCalendars() {
@@ -349,6 +458,7 @@ final class CalStore: ObservableObject {
     /// All calendar names: built-in ones first, then calendars that came from macOS or subscriptions.
     var allCalendarNames: [String] {
         var names = Self.calendarCategories.map(\.name)
+        for t in sync?.writableCalendarTitles ?? [] where !names.contains(t) { names.append(t) }
         for ev in events where !names.contains(ev.calendarName) { names.append(ev.calendarName) }
         return names
     }
@@ -389,20 +499,13 @@ final class CalStore: ObservableObject {
         for ev in events where isVisible(ev, query: query) {
             let duration = max(0, ev.endDate.timeIntervalSince(ev.startDate))
             if cal.isDate(ev.startDate, inSameDayAs: day) {
-                out.append(CalInstance(event: ev, start: ev.startDate, end: ev.endDate))
+                if !CalRecurrence.isException(ev, day: day, calendar: cal) {
+                    out.append(CalInstance(event: ev, start: ev.startDate, end: ev.endDate))
+                }
                 continue
             }
-            guard cal.startOfDay(for: day) > ev.startDate else { continue }
-            let repeats: Bool
-            switch ev.repeatRule {
-            case .none: repeats = false
-            case .daily: repeats = true
-            case .weekly: repeats = cal.component(.weekday, from: ev.startDate) == cal.component(.weekday, from: day)
-            case .monthly: repeats = cal.component(.day, from: ev.startDate) == cal.component(.day, from: day)
-            }
-            guard repeats else { continue }
-            let t = cal.dateComponents([.hour, .minute], from: ev.startDate)
-            let start = cal.date(bySettingHour: t.hour ?? 0, minute: t.minute ?? 0, second: 0, of: day) ?? day
+            guard cal.startOfDay(for: day) > ev.startDate, !ev.effectiveRRule.isEmpty,
+                  let start = CalRecurrence.occurrence(of: ev, on: day) else { continue }
             out.append(CalInstance(event: ev, start: start, end: start.addingTimeInterval(duration)))
         }
         return out.sorted { $0.start < $1.start }
