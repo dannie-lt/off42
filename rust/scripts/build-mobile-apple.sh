@@ -31,10 +31,14 @@ for target in $targets; do
   cp "$CARGO_TARGET_DIR/$target/$profile/liboff42_mobile.a" "$out/lib/$target/"
 done
 
-# Bindings come from a host build of the same crate (library mode reads the exported interface).
+# The host library is still required by the mobile interoperability tests.
 cargo rustc --locked -p off42-mobile --lib --crate-type cdylib
+# Read UniFFI metadata from the actual iOS archive. The macOS host
+# exports transport methods that are implemented in Swift on iOS.
+set -- $targets
+binding_archive="$out/lib/$1/liboff42_mobile.a"
 cargo run --locked -q -p off42-mobile --features cli --bin uniffi-bindgen -- generate --no-format \
-  --library "$CARGO_TARGET_DIR/debug/liboff42_mobile.dylib" --language swift \
+  --library "$binding_archive" --language swift \
   --out-dir "$out/swift"
 
 if command -v xcodebuild > /dev/null 2>&1 && xcodebuild -version > /dev/null 2>&1; then

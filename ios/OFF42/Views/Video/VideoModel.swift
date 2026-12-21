@@ -47,7 +47,7 @@ enum VideoFormats {
 
 // MARK: - Subtitles (the Mac's pure-Swift parser)
 
-struct VideoSubtitleCue: Codable, Equatable {
+struct PlaybackSubtitleCue: Codable, Equatable {
     let startMs: Int64
     let endMs: Int64
     let text: String
@@ -55,7 +55,7 @@ struct VideoSubtitleCue: Codable, Equatable {
 
 struct VideoSubtitleTrack: Codable, Equatable {
     let format: String
-    let cues: [VideoSubtitleCue]
+    let cues: [PlaybackSubtitleCue]
 
     func activeText(atSeconds seconds: Double, offsetSeconds: Double = 0) -> String? {
         let queryMs = Int64(((seconds - offsetSeconds) * 1000.0).rounded())
@@ -64,7 +64,7 @@ struct VideoSubtitleTrack: Codable, Equatable {
         return matches.isEmpty ? nil : matches.joined(separator: "\n")
     }
 
-    func search(_ query: String) -> [VideoSubtitleCue] {
+    func search(_ query: String) -> [PlaybackSubtitleCue] {
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty else { return cues }
         return cues.filter { $0.text.localizedCaseInsensitiveContains(q) }
@@ -150,8 +150,8 @@ enum VideoSubtitleLoader {
         return out.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    private static func parseSRTorVTT(_ input: String) -> [VideoSubtitleCue] {
-        var cues: [VideoSubtitleCue] = []
+    private static func parseSRTorVTT(_ input: String) -> [PlaybackSubtitleCue] {
+        var cues: [PlaybackSubtitleCue] = []
         for block in input.components(separatedBy: "\n\n") {
             let lines = block.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
             guard let arrowIdx = lines.firstIndex(where: { $0.contains("-->") }) else { continue }
@@ -161,13 +161,13 @@ enum VideoSubtitleLoader {
                   let end = parseTimestamp(parts[1].trimmingCharacters(in: .whitespaces)),
                   end >= start else { continue }
             let body = lines[(arrowIdx + 1)...].map(stripTags).filter { !$0.isEmpty }.joined(separator: "\n")
-            if !body.isEmpty { cues.append(VideoSubtitleCue(startMs: start, endMs: end, text: body)) }
+            if !body.isEmpty { cues.append(PlaybackSubtitleCue(startMs: start, endMs: end, text: body)) }
         }
         return cues.sorted { $0.startMs < $1.startMs }
     }
 
-    private static func parseASS(_ input: String) -> [VideoSubtitleCue] {
-        var cues: [VideoSubtitleCue] = []
+    private static func parseASS(_ input: String) -> [PlaybackSubtitleCue] {
+        var cues: [PlaybackSubtitleCue] = []
         for line in input.split(separator: "\n") {
             let t = line.trimmingCharacters(in: .whitespaces)
             guard t.hasPrefix("Dialogue:") else { continue }
@@ -181,7 +181,7 @@ enum VideoSubtitleLoader {
                 .replacingOccurrences(of: "\\N", with: "\n")
                 .replacingOccurrences(of: "\\n", with: "\n")
                 .replacingOccurrences(of: "\\h", with: " "))
-            if !text.isEmpty { cues.append(VideoSubtitleCue(startMs: start, endMs: end, text: text)) }
+            if !text.isEmpty { cues.append(PlaybackSubtitleCue(startMs: start, endMs: end, text: text)) }
         }
         return cues.sorted { $0.startMs < $1.startMs }
     }

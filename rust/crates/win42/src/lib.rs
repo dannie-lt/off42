@@ -1,3 +1,4 @@
+#[cfg(feature = "ocr")]
 pub mod ocr;
 pub mod recovery;
 pub use suite42_app::{GridAxis, GridRange, SparseTable};

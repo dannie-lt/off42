@@ -33,13 +33,14 @@ def app_files(stage, platform, app):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("platform", choices=("windows", "linux"))
+    parser.add_argument("--app", choices=(*APPS, "COM42"), help="Package a single staged application")
     parser.add_argument("stage", type=Path)
     parser.add_argument("output", type=Path)
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
     suffix = "windows-x64.zip" if args.platform == "windows" else "linux-x86_64.tar.gz"
     checksums = []
-    for app in APPS:
+    for app in ([args.app] if args.app else APPS):
         paths = app_files(args.stage, args.platform, app)
         target = args.output / f"{app}-{suffix}"
         if args.platform == "windows":

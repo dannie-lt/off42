@@ -4,6 +4,10 @@ fn main() {
     if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
         return;
     }
+    // Standalone calls do not link the document OCR API. Editor builds keep it by default.
+    if env::var_os("CARGO_FEATURE_OCR").is_none() {
+        return;
+    }
     let msvc = env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc");
     // GNU source checks need no SDK. Linking/package creation requires a matching static SDK.
     if !msvc && env::var_os("OFF42_OCR_SDK").is_none() {

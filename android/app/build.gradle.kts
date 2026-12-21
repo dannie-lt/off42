@@ -53,6 +53,7 @@ android {
             create(product) {
                 dimension = "product"
                 applicationId = "cc.off42.$product"
+                if (product == "com42") versionName = "1.1.1"
                 manifestPlaceholders["launcherLabel"] = product.uppercase()
                 manifestPlaceholders["launcherIcon"] = "@drawable/app_symbol"
                 manifestPlaceholders["launcherRoundIcon"] = "@drawable/app_symbol"

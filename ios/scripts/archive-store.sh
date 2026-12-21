@@ -9,7 +9,7 @@ derived=${IOS_DERIVED_DATA:-"$out/dd"}
 mkdir -p "$out/archives" "$out/logs" "$derived"
 if [ "$#" -eq 0 ]; then set -- DOC42 XLS42 PPT42 PDF42 IMG42 SCN42 LBL42; fi
 for app in "$@"; do
-  case "$app" in DOC42|XLS42|PPT42|PDF42|IMG42|SCN42|LBL42) ;; *) echo "Unknown store app: $app" >&2; exit 1 ;; esac
+  case "$app" in DOC42|XLS42|PPT42|PDF42|IMG42|SCN42|LBL42|COM42) ;; *) echo "Unknown store app: $app" >&2; exit 1 ;; esac
   id="cc.off42.$(echo "$app" | tr '[:upper:]' '[:lower:]')"
   archive="$out/archives/$app.xcarchive"
   options="$out/$app-export.plist"

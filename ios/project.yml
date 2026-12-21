@@ -157,6 +157,8 @@ targets:
       base:
         SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) SUITE_COM
         PRODUCT_BUNDLE_IDENTIFIER: cc.off42.com42
+        MARKETING_VERSION: "1.1.1"
+        CURRENT_PROJECT_VERSION: "4"
     scheme: {}
   CAL42:
     templates: [Editor]

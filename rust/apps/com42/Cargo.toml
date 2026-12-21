@@ -1,7 +1,7 @@
 [package]
 authors.workspace = true
 name = "com42"
-version = "0.1.0"
+version = "1.1.1"
 edition = "2021"
 build = "../../scripts/windows-icon-build.rs"
 description = "COM42 calls and chats for Windows and Linux (pane app on com42-core)"
@@ -26,7 +26,7 @@ contacts42-core = { path = "../../crates/contacts42-core" }
 contacts42-ui = { path = "../../crates/contacts42-ui" }
 
 [target.'cfg(windows)'.dependencies]
-win42 = { path = "../../crates/win42" }
+win42 = { path = "../../crates/win42", default-features = false }
 
 [target.'cfg(not(windows))'.dependencies]
 egui42 = { path = "../../crates/egui42" }
