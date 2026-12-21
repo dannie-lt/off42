@@ -118,7 +118,10 @@ extension NSControl {
         if #available(macOS 26, *) {
             if let b = self as? NSButton { b.borderShape = .roundedRectangle }
             if let s = self as? NSSegmentedControl { s.borderShape = .roundedRectangle }
+            // Earlier AppKit SDKs only expose this property on buttons and segmented controls.
+            #if compiler(>=6.4)
             if let f = self as? NSTextField { f.borderShape = .roundedRectangle }
+            #endif
         }
     }
 }

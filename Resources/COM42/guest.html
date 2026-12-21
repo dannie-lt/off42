@@ -119,7 +119,9 @@
     transition: transform .1s linear;
   }
   .tile.is-screen video { object-fit: contain; background: #070709; }
-  .tile video.mirrored { transform: scaleX(-1); }
+  /* WebKit draws its play button inside the video. Never mirror that paused control. */
+  #localVideo { transition: none; }
+  .tile video.mirrored:playing { transform: scaleX(-1); }
   .tile.cam-off video { opacity: 0; }
   .tile .cam-placeholder {
     position: absolute; inset: 0; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 10px;

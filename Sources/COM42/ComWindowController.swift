@@ -543,6 +543,7 @@ struct CallWebView: NSViewRepresentable {
     var onCallState: ((Bool, Bool, Int) -> Void)? = nil
 
     final class Coordinator: NSObject, WKUIDelegate, WKScriptMessageHandler {
+        let callMenu = ComCallMenu()
         var onCallEnded: (() -> Void)?
         var onCollapseCapsule: (() -> Void)?
         var onCallState: ((Bool, Bool, Int) -> Void)?
@@ -552,16 +553,22 @@ struct CallWebView: NSViewRepresentable {
             decisionHandler(.grant)
         }
         func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
-            guard let dict = message.body as? [String: Any], let type = dict["type"] as? String else { return }
+            guard message.frameInfo.isMainFrame, message.webView === callMenu.webView,
+                  let dict = message.body as? [String: Any], let type = dict["type"] as? String else { return }
             DispatchQueue.main.async {
+                guard self.callMenu.webView != nil else { return }
                 if type == "call_ended" {
+                    self.callMenu.remove()
                     self.onCallEnded?()
+                } else if type == "hide_call" {
+                    self.callMenu.hideCall()
                 } else if type == "collapse_capsule" {
                     self.onCollapseCapsule?()
                 } else if type == "call_state" {
                     let muted = (dict["muted"] as? Bool) ?? false
                     let acoustic = (dict["acoustic"] as? Bool) ?? true
                     let peers = (dict["peers"] as? Int) ?? 1
+                    self.callMenu.update(sharing: dict["sharing"] as? Bool == true, source: dict["source"] as? String ?? "", muted: muted)
                     self.onCallState?(muted, acoustic, peers)
                 }
             }
@@ -586,6 +593,7 @@ struct CallWebView: NSViewRepresentable {
 
     static func installBearer(in ucc: WKUserContentController) {
         ucc.removeAllUserScripts()
+        ucc.addUserScript(WKUserScript(source: "window.COM42_MENU_BAR = true;", injectionTime: .atDocumentStart, forMainFrameOnly: true))
         let acc = OFF42AccountStore.shared.account
         guard acc.isSignedIn, OFF42AccountStore.secondsLeft(acc.sessionToken) > 20,
               let js = bearerScript(acc.sessionToken) else { return }
@@ -596,10 +604,12 @@ struct CallWebView: NSViewRepresentable {
         let cfg = WKWebViewConfiguration()
         cfg.mediaTypesRequiringUserActionForPlayback = []
         cfg.preferences.isElementFullscreenEnabled = true
+        if #available(macOS 14.0, *) { cfg.preferences.inactiveSchedulingPolicy = .none }
         cfg.userContentController.add(context.coordinator, name: "com42")
         Self.installBearer(in: cfg.userContentController)
         let wv = WKWebView(frame: .zero, configuration: cfg)
         wv.uiDelegate = context.coordinator
+        context.coordinator.callMenu.webView = wv
         context.coordinator.loadedURL = url
         ComAppState.shared.activeCallWebView = wv
         wv.load(URLRequest(url: url))
@@ -619,6 +629,8 @@ struct CallWebView: NSViewRepresentable {
     }
 
     static func dismantleNSView(_ nsView: WKWebView, coordinator: Coordinator) {
+        coordinator.callMenu.remove()
+        coordinator.callMenu.webView = nil
         nsView.stopLoading()
         nsView.loadHTMLString("", baseURL: nil)
         nsView.configuration.userContentController.removeScriptMessageHandler(forName: "com42")
@@ -962,6 +974,8 @@ struct ComRootView: View {
                         if !state.isCallCollapsed {
                             ComCallPeopleButton(room: room)
                                 .padding(.top, 10)
+                                .padding(.leading, 84)
+                                .frame(maxWidth: .infinity, alignment: .leading)
                                 .zIndex(15)
                         }
 
@@ -1362,7 +1376,7 @@ struct ComRootView: View {
             VStack(alignment: .leading, spacing: 1) {
                 Text(room.title)
                     .font(.system(size: 12.5, weight: .semibold))
-                    .lineLimit(1)
+                    .fixedSize(horizontal: false, vertical: true)
                 Text(state.callMicMuted ? L("Microphone off · %d people", state.callPeerCount) : (state.callIsAcoustic ? L("Voice · %d people", state.callPeerCount) : L("Video · %d people", state.callPeerCount)))
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
@@ -1614,15 +1628,17 @@ struct ComRootView: View {
                     VStack(alignment: .leading, spacing: 1) {
                         Text(room.title)
                             .font(.system(size: 13.5, weight: .semibold))
+                            .lineLimit(2)
+                            .help(room.title)
                         Text(state.copiedToast ?? (livePeers > 0 ? L("Call in progress (%d)", livePeers)
                             : (room.kind == .saved ? L("Notes and files for yourself")
-                            : (room.kind == .direct ? (isPeerOnline(for: room) ? L("online") : L("offline")) : ComStore.shared.inviteLink(for: room)))))
+                            : (room.kind == .direct ? (isPeerOnline(for: room) ? L("online") : L("offline")) : room.slug))))
                             .font(.system(size: 11))
                             .foregroundStyle(state.copiedToast != nil || livePeers > 0 ? Color.green : .secondary)
                             .lineLimit(1)
                     }
                 }
-                .fixedSize()
+                .frame(maxWidth: 330, alignment: .leading)
             }
             ToolbarItem(placement: .principal) { Spacer() }
             if room.kind != .saved {
@@ -1895,12 +1911,12 @@ struct ComRootView: View {
                 .overlay(ComIcon(glyph: .video, size: 16).foregroundStyle(.green))
             VStack(alignment: .leading, spacing: 1) {
                 Text(L("Meeting by Link")).font(.system(size: 12.5, weight: .semibold))
-                Text(ComStore.parseInviteSlug(link.absoluteString) ?? link.host ?? "").font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
+                Text(ComStore.parseInviteTitle(link.absoluteString) ?? ComStore.parseInviteSlug(link.absoluteString) ?? link.host ?? "").font(.system(size: 11)).foregroundStyle(.secondary)
             }
             Spacer(minLength: 8)
             Button(L("Join")) {
                 if let slug = ComStore.parseInviteSlug(link.absoluteString) {
-                    state.startCall(in: ComStore.shared.ensureRoom(slug: slug, asHost: false), audioOnly: false)
+                    state.startCall(in: ComStore.shared.ensureRoom(slug: slug, title: ComStore.parseInviteTitle(link.absoluteString), asHost: false), audioOnly: false)
                 }
             }
             .buttonStyle(.borderedProminent)
@@ -2310,7 +2326,7 @@ private struct NewRoomSheet: View {
                 Button(L("Cancel")) { dismiss() }
                 Button(L("Create and Start")) {
                     let clean = title.trimmingCharacters(in: .whitespacesAndNewlines)
-                    let slug = ComStore.shared.sanitizeSlug(clean.isEmpty ? "meet-\(Int.random(in: 100...999))" : clean)
+                    let slug = ComStore.meetingSlug(for: clean.isEmpty ? "meet-\(Int.random(in: 100...999))" : clean)
                     let r = ComStore.shared.ensureRoom(slug: slug, title: clean.isEmpty ? slug : clean, kind: .meeting, asHost: true)
                     ComAppState.shared.startCall(in: r, audioOnly: false)
                     ComAppState.shared.copyInvite(for: r)
@@ -2336,7 +2352,7 @@ private struct JoinLinkSheet: View {
                 Button(L("Cancel")) { dismiss() }
                 Button(L("Join")) {
                     if let slug = ComStore.parseInviteSlug(link) {
-                        let r = ComStore.shared.ensureRoom(slug: slug, asHost: false)
+                        let r = ComStore.shared.ensureRoom(slug: slug, title: ComStore.parseInviteTitle(link), asHost: false)
                         let audioOnly = link.contains("audioOnly=1")
                         ComAppState.shared.startCall(in: r, audioOnly: audioOnly)
                     }
@@ -2421,8 +2437,8 @@ final class ComWindowController: NSWindowController, NSWindowDelegate {
         }
     }
 
-    func joinRoom(slug: String, autoStartCall: Bool = true) {
-        let r = ComStore.shared.ensureRoom(slug: slug, asHost: false)
+    func joinRoom(slug: String, title: String? = nil, autoStartCall: Bool = true) {
+        let r = ComStore.shared.ensureRoom(slug: slug, title: title, asHost: false)
         if autoStartCall { ComAppState.shared.startCall(in: r, audioOnly: false) }
         else { ComAppState.shared.selectedRoomId = r.id }
     }

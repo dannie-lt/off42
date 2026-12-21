@@ -47,6 +47,7 @@ struct ComRoom: Codable, Equatable, Identifiable {
     var kind: ComRoomKind
     var participants: [String]
     var hostToken: String? = nil
+    var invitationTitle: String? = nil
     var peerUserId: String? = nil
     var lastMessagePreview: String? = nil
     var lastMessageTime: String? = nil
@@ -169,7 +170,8 @@ final class ComStore {
             title: title ?? slug.replacingOccurrences(of: "-", with: " ").capitalized,
             kind: kind,
             participants: [config.displayName],
-            hostToken: token
+            hostToken: token,
+            invitationTitle: asHost ? nil : title
         )
         rooms.insert(room, at: 0)
         save()
@@ -317,9 +319,23 @@ final class ComStore {
         messages.filter { $0.roomId == roomId }
     }
 
+    // The relay accepts only short ASCII identifiers. Keep the displayed title separate.
+    static func meetingSlug(for title: String) -> String {
+        let slug = title.lowercased().filter { $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" }
+        guard !slug.isEmpty, slug.utf8.count <= 80, slug.allSatisfy(\.isASCII),
+              !slug.hasPrefix("dm-"), !slug.hasPrefix("saved-") else {
+            return "meet-" + UUID().uuidString.lowercased()
+        }
+        return slug
+    }
+
     func inviteLink(for room: ComRoom) -> String {
         let base = config.publicBaseURL.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-        return "\(base)/join/\(room.slug)"
+        let link = "\(base)/join/\(room.slug)"
+        guard room.kind == .meeting,
+              let label = room.hostToken != nil ? room.title : room.invitationTitle,
+              label != room.slug, let title = label.addingPercentEncoding(withAllowedCharacters: .alphanumerics) else { return link }
+        return link + "#title=" + title
     }
 
     /// The call page, joined at once. The organizer's host key and a room token, when there are any, go in the
@@ -338,7 +354,7 @@ final class ComStore {
             items.append(URLQueryItem(name: "callingName", value: cn))
         }
         comps?.queryItems = items
-        var fragment: [String] = []
+        var fragment = comps?.percentEncodedFragment.map { [$0] } ?? []
         if let key = room.hostToken, !key.isEmpty { fragment.append("hk=\(key)") }
         if let rt = ComRelayClient.shared.cachedRoomToken(for: room.slug) { fragment.append("rt=\(rt)") }
         if !fragment.isEmpty { comps?.percentEncodedFragment = fragment.joined(separator: "&") }
@@ -360,6 +376,17 @@ final class ComStore {
     func sanitizeSlug(_ raw: String) -> String {
         let clean = raw.lowercased().filter { $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" }
         return clean.isEmpty ? "room-\(Int.random(in: 1000...9999))" : clean
+    }
+
+    static func parseInviteTitle(_ input: String) -> String? {
+        guard let hash = input.firstIndex(of: "#") else { return nil }
+        for item in input[input.index(after: hash)...].split(separator: "&") {
+            let pair = item.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
+            guard pair.count == 2, pair[0] == "title" else { continue }
+            let title = String(pair[1]).removingPercentEncoding?.trimmingCharacters(in: .whitespacesAndNewlines)
+            if let title, !title.isEmpty { return title }
+        }
+        return nil
     }
 
     static func parseInviteSlug(_ input: String) -> String? {

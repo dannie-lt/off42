@@ -301,6 +301,14 @@ editing commands. In the web scanner, manual and assistant moves update the same
   Download-as in DOC42: File › Save As… picks the format (one loss line in the dialog when the target holds less);
   another editable format becomes the open file, PDF is written as a copy and the window stays on the original.
 
+### COM42 browser calls (2026-12-21)
+
+The room title wraps in the lobby and on the stage. A short code identifies the room when the invitation contains no title. Pre-join device buttons have their own sizing and stack when the labels would overlap. During a call, size the controls to the space left after opening the inspector. Keep microphone, camera, chat and hang-up reachable. Position banners and video controls below the measured title area. A failed audio start keeps a visible retry action until playback succeeds.
+
+### COM42 screen sharing (2026-12-21)
+
+The presenter keeps the camera stage and a live source card with the local source name, switch, stop and hide controls. The viewer starts with the shared image fitted to the stage and the speaker camera in the corner. Swap these views without changing the transmitted tracks. Fullscreen includes the picker, leave modal and chat. Remove focus when its owner leaves. A hidden browser call keeps its media active and identifies itself in the tab title. Restore on return to the tab, click or Escape.
+
 ## Web kit and app layout (`web/src/shell`, `web/src/apps`, `web/src/shared`) — added 2026-12-03
 
 The web apps share one frame and one set of controls. This kit is the reference of the cross-platform design system:
@@ -1925,6 +1933,10 @@ iPhone and iPad follow the Apple design system with macOS. Android and the brows
     centred, Undo/Redo and the screen's own items at the right; when the tools do not fit (portrait, Split View) they
     move to a centred format bar under it. The inspector is 320 pt, the status bar 32 pt on the bar material. Every
     editor takes its product's accent (SCN42 teal, not PDF red). Settings is an inset-grouped form.
+  - **COM42 Mac calls (2026-12-21).** Participants sits beside the window controls, leaving the top right for collapse and elapsed time. The meeting title has a separate row. The floating capsule wraps the name and keeps the call view mounted while the user works in chat.
+
+  - **COM42 Mac presentation controls (2026-12-21).** During capture the menu bar item belongs to the active call view. Hiding leaves WebKit mounted. Click the item to bring the hidden call forward. Right-click for the current source, microphone and stop actions. Remove the item on stop or teardown.
+
   - **COM42 blocking, reporting and removing people — added 2026-12-20 (Mac and iPhone/iPad, local, not released).**
     Same model on both (`Sources/COM42/ComSafety.swift`, `ios/OFF42/Views/Suite/ComSafety.swift`): Block, Report… and
     (host, in a call) Remove from Call are menu items wherever a person appears — the message context menu, the direct

@@ -41,7 +41,7 @@
   .main { flex: 1; display: flex; min-height: 0; min-width: 0; position: relative; }
   .stage {
     flex: 1; min-width: 0; min-height: 0; position: relative;
-    background: var(--desk); overflow: hidden;
+    background: var(--desk); overflow: hidden; container-type: inline-size;
   }
   .stage-canvas {
     position: absolute; inset: 0;
@@ -55,16 +55,17 @@
     display: grid; grid-template-columns: 1fr;
     gap: 0; position: relative;
   }
-  .grid.multi {
-    padding: 12px; gap: 10px;
-    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
-    align-content: center;
+  .grid.multi:not(.focused) {
+    padding: var(--banner-top, 54px) 10px 84px; gap: 8px;
+    grid-template-columns: repeat(var(--cols, 2), minmax(0, 1fr));
+    grid-auto-rows: minmax(0, 1fr);
   }
+  .stage.hud-idle .grid.multi:not(.focused) { padding-bottom: 10px; }
   .grid.focused .tile:not(.is-focused) { display: none; }
   .grid.focused .tile.is-focused { width: 100%; height: 100%; border-radius: 0; border: none; }
 
   /* 1-on-1 & Presentation Mode: Remote fills 100% edge-to-edge, Local is sleek draggable PiP */
-  .grid.has-remote:not(.multi) #localTile {
+  .grid.has-remote:not(.multi):not(.focused) #localTile {
     position: absolute; bottom: 86px; right: 18px;
     width: 188px; height: 118px; z-index: 6;
     border-radius: 12px;
@@ -110,17 +111,21 @@
     display: flex; align-items: center; justify-content: center;
     width: 100%; height: 100%;
   }
-  .grid.multi .tile {
+  .grid.multi:not(.focused) .tile {
     border-radius: var(--radius); border: 1px solid var(--border-soft);
-    aspect-ratio: 16 / 9; height: auto; max-height: 100%;
+    min-height: 0; min-width: 0;
   }
   .tile video {
     width: 100%; height: 100%; object-fit: cover; background: #0B0B0D; display: block;
     transition: transform .1s linear;
   }
   .tile.is-screen video { object-fit: contain; background: #070709; }
-  .tile video.mirrored { transform: scaleX(-1); }
+  /* WebKit draws its play button inside the video. Never mirror that paused control. */
+  #localVideo { transition: none; }
+  .tile video.mirrored:playing, #speakerVideo.mirrored:playing { transform: scaleX(-1); }
   .tile.cam-off video { opacity: 0; }
+  .tile.interrupted video { visibility: hidden; }
+  .tile.interrupted .conn-badge { z-index: 3; }
   .tile .cam-placeholder {
     position: absolute; inset: 0; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
     background: radial-gradient(circle at 50% 42%, #1B1B24 0%, #0E0E12 72%); pointer-events: none;
@@ -151,13 +156,13 @@
   .tile.is-muted .muted-pill { display: inline-flex; }
 
   .tile .tile-expand {
-    position: absolute; top: 56px; right: 16px; width: 32px; height: 32px; border-radius: 9px;
+    position: absolute; top: var(--banner-top, 56px); right: 16px; width: 32px; height: 32px; border-radius: 9px;
     border: 1px solid var(--border); background: var(--glass);
     backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
     color: var(--text); cursor: pointer; display: inline-flex; align-items: center; justify-content: center;
     transition: opacity .24s var(--ease), background .14s;
   }
-  .grid.multi .tile .tile-expand { top: 10px; right: 10px; }
+  .grid.multi:not(.focused) .tile .tile-expand { top: 10px; right: 10px; }
   .tile .tile-expand:hover { background: rgba(45, 45, 54, 0.88); }
   .stage.hud-idle .tile .tile-expand { opacity: 0; pointer-events: none; }
 
@@ -178,11 +183,18 @@
   /* Floating Top Bar (auto-hides in idle) */
   .topbar {
     position: absolute; top: calc(12px + env(safe-area-inset-top, 0px)); left: 16px; right: 16px; z-index: 9;
-    display: flex; align-items: center; justify-content: space-between; pointer-events: none;
-    transition: opacity .26s var(--ease), transform .26s var(--ease);
+    display: flex; align-items: center; justify-content: space-between; pointer-events: none; gap: 8px;
+    flex-wrap: wrap;
   }
-  .stage.hud-idle .topbar { opacity: 0; transform: translateY(-10px); }
-  .stage.native-mac .topbar { padding-left: 72px; }
+  .stage.hud-idle .call-actions { visibility: hidden; }
+  .call-actions { display: flex; align-items: center; gap: 8px; margin-left: auto; min-width: 0; max-width: 100%; }
+  .stage.native-mac .call-actions { max-width: calc(100% - 226px); }
+  .topbar .room-info {
+    height: auto; min-height: 34px; padding-block: 6px; max-width: 100%; min-width: 0;
+    max-height: 28vh; overflow-y: auto; align-items: baseline;
+  }
+  .stage.native-mac .topbar { flex-direction: column; align-items: stretch; }
+  .stage.native-mac .room-info { order: 1; align-self: flex-start; }
   .top-pill {
     pointer-events: auto;
     height: 34px; padding: 0 12px; border-radius: 10px;
@@ -193,8 +205,10 @@
     font-size: 12.5px; font-weight: 500;
   }
   .live-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--green); flex-shrink: 0; box-shadow: 0 0 8px rgba(34,197,94,0.65); }
-  .room-tag { font-size: 12px; color: var(--muted); font-family: ui-monospace, SFMono-Regular, monospace; max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .meta-right { color: var(--muted); font-variant-numeric: tabular-nums; }
+  .room-tag { font-size: 13px; color: var(--text); overflow-wrap: anywhere; line-height: 1.35; }
+  .meta-right { color: var(--text); font-variant-numeric: tabular-nums; white-space: nowrap; min-width: 0; }
+  #statusText { overflow: hidden; text-overflow: ellipsis; }
+  #timerText, .collapse-pill-btn { flex: none; white-space: nowrap; }
 
   /* Always-Visible Persistent Corner Mute Indicator (so you never talk into a muted mic in Cinema mode) */
   .muted-corner {
@@ -237,7 +251,7 @@
   }
   .ctrl-btn span { display: none; }
   .ctrl-btn.has-count { width: auto; padding: 0 11px; }
-  .ctrl-btn.has-count span { display: inline; font-size: 12px; font-variant-numeric: tabular-nums; }
+  .ctrl-btn.has-count #peopleBtnCount { display: inline; font-size: 12px; font-variant-numeric: tabular-nums; }
   .ctrl-btn:hover { background: var(--surface-hover); border-color: rgba(255, 255, 255, 0.08); }
   .ctrl-btn:active { transform: scale(0.94); }
 
@@ -294,7 +308,7 @@
     z-index: 11; display: flex; flex-direction: column; align-items: center; gap: 6px; max-width: calc(100% - 24px);
     transition: top .24s var(--ease);
   }
-  .stage:not(.hud-idle) .stage-banners { top: calc(54px + env(safe-area-inset-top, 0px)); }
+  .stage .stage-banners { top: var(--banner-top, 54px); }
   .stage-pill {
     display: flex; align-items: center; gap: 8px; padding: 6px 12px; border-radius: 11px;
     background: var(--glass-strong); backdrop-filter: blur(20px) saturate(1.6); -webkit-backdrop-filter: blur(20px) saturate(1.6);
@@ -303,7 +317,88 @@
     flex-wrap: wrap; justify-content: center;
   }
   .stage-pill.knock { border-color: rgba(245, 158, 11, 0.6); }
-  .stage-pill.self-share { border-color: rgba(34, 197, 94, 0.55); }
+  /* The selected source stays visible even when the rest of the controls fade. */
+  .presentation {
+    position: absolute; inset: 0; z-index: 7; pointer-events: none;
+    --preview-width: min(244px, 42cqw); --preview-bottom: calc(88px + env(safe-area-inset-bottom, 0px));
+  }
+  .presentation[hidden], .presentation [hidden] { display: none; }
+  body.call-hidden > :not(#returnCall) { visibility: hidden !important; pointer-events: none !important; }
+  #returnCall {
+    position: fixed; inset: 0; z-index: 100; border: 0; background: #0c0c0e; color: #f6f7ff;
+    font: 500 14px -apple-system, sans-serif; cursor: pointer;
+  }
+  #returnCall span { opacity: 0; transition: opacity .2s; }
+  #returnCall.show-hint span, #returnCall:focus-visible span { opacity: 1; }
+  .presentation button { pointer-events: auto; cursor: pointer; color: white; }
+  .share-preview {
+    position: absolute; bottom: var(--preview-bottom); left: 16px; width: var(--preview-width);
+    border: 1px solid #5ce4ae; background: #090a0c; border-radius: 13px; padding: 0; overflow: hidden;
+    box-shadow: 0 6px 22px #0007; text-align: left;
+  }
+  .share-preview video { display: block; width: 100%; aspect-ratio: 16/9; max-height: 24vh; object-fit: contain; }
+  .share-preview .swap {
+    position: absolute; right: 6px; top: 6px; display: grid; place-items: center; width: 26px; height: 26px;
+    background: #101216b3; border-radius: 8px;
+  }
+  .share-preview:hover .swap { background: var(--accent); }
+  .share-tools {
+    position: absolute; bottom: var(--preview-bottom); left: 16px; width: var(--preview-width);
+    display: flex; flex-wrap: wrap; gap: 6px; padding: 9px; border: 1px solid #ffffff2e;
+    background: rgba(20,22,26,.92); backdrop-filter: blur(18px); border-radius: 0 0 13px 13px;
+    pointer-events: auto; box-shadow: 0 8px 20px #0004;
+  }
+  .share-card { position: absolute; left: 14px; bottom: var(--preview-bottom); width: var(--preview-width); }
+  .share-card .share-preview, .share-card .share-tools { position: relative; inset: auto; width: 100%; }
+  .share-card .share-preview { display: block; border-radius: 13px 13px 0 0; }
+  .presentation:not(.expanded):has(~ .grid.multi:not(.focused)) .share-card { left: auto; right: 12px; }
+  .presentation:not(.expanded):has(~ .grid.multi:not(.focused)) .share-preview video { max-height: 18vh; }
+  .presentation.mine .share-name span:last-child::before { content: "Вы показываете"; color: #80e9bb; display: block; font-size: 11px; margin-bottom: 2px; }
+  .presentation.mine .share-name { align-items: flex-start; }
+  .presentation.mine .live-dot { margin-top: 3px; }
+  .share-card .share-preview[hidden] { display: none; }
+  .share-name { display: flex; gap: 7px; align-items: center; width: 100%; font-size: 12px; font-weight: 550; }
+  .share-name span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .share-tools button {
+    background: #ffffff15; border: 1px solid #ffffff14; border-radius: 8px; flex: 1; min-height: 30px;
+    font: 500 12px -apple-system, sans-serif; padding: 4px 8px;
+  }
+  .share-tools button:hover { background: #ffffff29; }
+  .share-tools #stopShare { color: #ffadb6; background: #ed36572b; }
+  .share-tools #stopShare:hover { background: #cc2943; color: white; }
+  .share-tools button:disabled { opacity: .6; cursor: wait; }
+  .share-tools #hideCall { flex-basis: 100%; }
+  .presentation.expanded.mine .share-tools #hideCall { flex-basis: auto; }
+  .presentation.expanded { background: #08090a; }
+  .presentation.expanded .share-card { position: static; }
+  .presentation.expanded #screenPreview { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; border-radius: 0; cursor: default; pointer-events: none; }
+  .presentation.expanded #screenPreview video { height: 100%; max-height: none; }
+  .presentation.expanded #screenPreview .swap { display: none; }
+  .presentation.expanded .share-tools {
+    position: absolute; bottom: var(--preview-bottom); left: 12px; width: min(244px, 47cqw); border-radius: 12px;
+  }
+  #speakerPreview { left: auto; right: 14px; border-color: #ffffff40; }
+  #speakerPreview video { object-fit: cover; }
+  .presentation:not(.expanded) #speakerPreview { display: none; }
+  .stage.hud-idle .presentation { --preview-bottom: calc(18px + env(safe-area-inset-bottom, 0px)); }
+  .stage.hud-idle:has(.muted-corner.active) .presentation { --preview-bottom: 52px; }
+  .stage:has(.presentation:not([hidden])) .grid:not(.multi) .tile .label { left: auto; right: 16px; bottom: 214px; }
+  .stage:has(.presentation:not([hidden])) .grid.multi:not(.focused) { grid-template-rows: repeat(var(--rows), minmax(0, 1fr)); }
+  .stage:has(.presentation.expanded) .grid { visibility: hidden; }
+  .stage:has(.presentation.expanded) .pip-restore-btn { display: none; }
+  .presentation .share-name:hover span:last-child { white-space: normal; overflow-wrap: anywhere; }
+  @container (max-width: 520px) {
+    .presentation { --preview-width: min(190px, 46cqw); }
+    .share-card { left: 8px; }
+    .share-tools { gap: 4px; padding: 6px; }
+    .share-tools button { padding: 4px; }
+    #speakerPreview { right: 8px; }
+  }
+  @media (max-height: 430px) {
+    .presentation { --preview-width: 158px; }
+    .share-preview video { max-height: 18vh; }
+    .share-tools { padding: 5px; }
+  }
   .stage-pill.hidden { display: none; }
   .stage.hud-idle #shareBanner { opacity: 0; pointer-events: none; }
 
@@ -431,8 +526,9 @@
   .card p { color: var(--muted); font-size: 13px; line-height: 1.5; margin: 6px 0 14px; }
   .card input[type="text"], .card input:not([type]) { width: 100%; height: 40px; padding: 0 12px; margin-bottom: 12px; border-radius: 9px; border: 1px solid var(--border); background: var(--desk); color: var(--text); font-size: 15px; outline: none; }
   .card input:focus { border-color: var(--accent); }
-  .pre-toggles { display: flex; gap: 8px; margin-bottom: 14px; }
-  .pre-toggles .ctrl-btn { flex: 1; width: auto; height: 38px; padding: 0 12px; border: 1px solid var(--border); background: rgba(255,255,255,0.03); }
+  .card { max-height: 100%; overflow-y: auto; }
+  .pre-toggles { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 122px), 1fr)); gap: 8px; margin-bottom: 14px; }
+  .pre-toggles .ctrl-btn { width: 100%; max-width: none; height: 42px; padding: 0 6px; border: 1px solid var(--border); background: rgba(255,255,255,0.03); }
   .pre-toggles .ctrl-btn span { display: inline; }
   .btn-row { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
   .btn-primary { height: 38px; padding: 0 16px; border-radius: 9px; border: none; background: var(--accent); color: #fff; font-size: 14px; font-weight: 600; cursor: pointer; }
@@ -444,22 +540,35 @@
   .spinner { width: 26px; height: 26px; border: 2.5px solid rgba(255,255,255,0.14); border-top-color: var(--accent); border-radius: 50%; margin: 0 auto 12px; animation: spin .9s linear infinite; }
   @keyframes spin { to { transform: rotate(360deg); } }
 
+  /* The chat inspector takes 272px away from the stage, even in a desktop window. */
+  .hud-dock-wrap { width: max-content; }
+  .control-strip { flex-wrap: wrap; }
+  @container (max-width: 710px) {
+    .control-strip { padding: 4px; gap: 1px; }
+    .control-strip .ctrl-btn { width: clamp(34px, 7.5cqw, 42px); padding: 0; margin: 0; }
+    .control-strip .sep, .control-strip .hangup span, .control-strip .has-count #peopleBtnCount { display: none; }
+    .native-mac .meta-right { padding: 0 8px; }
+  }
+  @container (max-width: 590px) {
+    .native-mac #statusText { display: none; }
+  }
+  @container (max-width: 430px) {
+    .native-mac .collapse-pill-btn span, .native-mac .meta-right { display: none; }
+    .native-mac .call-actions { max-width: none; }
+  }
   /* Responsive Mobile Layout */
   @media (max-width: 720px) {
     .topbar { top: calc(8px + env(safe-area-inset-top, 0px)); left: 10px; right: 10px; }
     .top-pill { height: 32px; padding: 0 10px; font-size: 12px; }
-    .room-tag { max-width: 90px; }
     .grid.has-remote:not(.multi) #localTile {
-      top: calc(14px + env(safe-area-inset-top, 0px)); bottom: auto; right: 12px;
+      top: var(--banner-top, 54px); bottom: auto; right: 12px;
       width: 104px; height: 148px;
     }
-    .stage:not(.hud-idle) .grid.has-remote:not(.multi) #localTile {
-      top: calc(52px + env(safe-area-inset-top, 0px));
-    }
+    .grid.has-remote:not(.multi) .remote .tile-expand { right: auto; left: 12px; }
     .hud-dock-wrap { bottom: calc(14px + env(safe-area-inset-bottom, 0px)); width: calc(100% - 20px); }
     .control-strip { padding: 6px 8px; gap: 6px; width: 100%; justify-content: space-between; }
-    .ctrl-btn { flex: 1; min-width: 0; max-width: 54px; height: 44px; padding: 0; border-radius: 11px; }
-    .ctrl-btn span, .ctrl-btn .state-dot { display: none; }
+    .control-strip .ctrl-btn { flex: 1; min-width: 0; max-width: 54px; height: 44px; padding: 0; border-radius: 11px; }
+    .control-strip .ctrl-btn span, .control-strip .hangup span { display: none; }
     .ctrl-btn .ico { width: 20px; height: 20px; }
     .ctrl-btn.hangup { flex: 1.25; max-width: 68px; margin-left: 0; }
     .ctrl-btn.desktop-only, .sep, .edge-tab { display: none; }
@@ -470,6 +579,9 @@
 </style>
 </head>
 <body>
+<button hidden id="returnCall" onclick="restoreCallView()" aria-label="Вернуться к звонку">
+  <span>Показ продолжается. Переключитесь на нужное окно.<br>Нажмите здесь или Esc, чтобы вернуть звонок.</span>
+</button>
 
 <div id="lobby" class="modal-backdrop">
   <div class="card">
@@ -526,12 +638,12 @@
 <div id="shareModal" class="modal-backdrop hidden">
   <div class="card">
     <svg class="ico-lg" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4M12 13V8M9.5 10.5L12 8l2.5 2.5"/></svg>
-    <h2>Показ экрана</h2>
-    <p>Выберите, что транслировать участникам.</p>
+    <h2 id="shareHeading">Показ экрана</h2>
+    <p id="shareHint">Выберите источник в системном окне. Если камера включена, участники продолжат видеть вас.</p>
     <div style="display:flex;flex-direction:column;gap:8px;margin-bottom:12px;">
       <button class="btn-primary btn-full" onclick="startScreenShare('monitor')">Весь экран</button>
       <button class="btn-ghost btn-full" onclick="startScreenShare('window')">Окно приложения</button>
-      <button class="btn-ghost btn-full" onclick="startScreenShare('browser')">Вкладка браузера (со звуком)</button>
+      <button class="btn-ghost btn-full" id="tabShare" onclick="startScreenShare('browser')">Вкладка браузера</button>
     </div>
     <button class="btn-ghost" onclick="document.getElementById('shareModal').classList.add('hidden')">Отмена</button>
   </div>
@@ -543,12 +655,12 @@
   <div class="stage" id="stageRoot">
     <!-- Floating Top Bar (auto-hides in Cinema mode) -->
     <div class="topbar">
-      <div class="top-pill">
+      <div class="top-pill room-info">
         <span class="live-dot"></span>
         <span>COM42</span>
         <span id="roomPill" class="room-tag">/room</span>
       </div>
-      <div style="display:flex;align-items:center;gap:8px;">
+      <div class="call-actions">
         <button id="collapseCapsuleBtn" class="collapse-pill-btn" title="Свернуть в капсулу поверх чата" onclick="collapseToCapsule()">
           <svg class="ico-sm" viewBox="0 0 24 24"><polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/><line x1="14" y1="10" x2="21" y2="3"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
           <span>В капсулу</span>
@@ -562,10 +674,6 @@
 
     <!-- Always-visible critical banners (Self Screen Share, Knock-to-Join) + Hover Remote Screen Takeover -->
     <div class="stage-banners">
-      <div id="selfSharePill" class="stage-pill self-share hidden">
-        <span>Вы показываете экран</span>
-        <button class="act-btn danger" onclick="stopScreenShare()">Стоп</button>
-      </div>
       <div id="knockBanner" class="stage-pill knock hidden">
         <span id="knockText">Гость просит войти</span>
         <button class="act-btn allow" onclick="admitFirstWaiting(true)">Впустить</button>
@@ -577,12 +685,36 @@
         <button id="takeoverBtn" class="act-btn primary" onclick="takeoverActiveSharer()">Перехватить экран</button>
       </div>
       <div id="audioUnlockBanner" class="stage-pill hidden">
-        <span>Звук звонка приглушён браузером</span>
+        <span>Звук не воспроизводится</span>
         <button class="act-btn primary" onclick="unlockAllAudio()">Включить звук</button>
+      </div>
+      <div id="micError" class="stage-pill hidden" role="status">
+        <span>Микрофон недоступен. Проверьте устройство и разрешение.</span>
+        <button class="act-btn primary" onclick="retryMic()">Включить микрофон</button>
       </div>
     </div>
 
     <div class="stage-canvas" id="stageCanvas">
+      <section class="presentation" id="presentation" hidden aria-label="Демонстрация экрана">
+        <div class="share-card">
+          <button id="screenPreview" class="share-preview" title="Развернуть показ" onclick="expandPresentation(true)">
+            <video id="screenVideo" muted autoplay playsinline></video>
+            <span class="swap"><svg class="ico" viewBox="0 0 24 24"><path d="M14 4h6v6m0-6-7 7M10 20H4v-6m0 6 7-7"/></svg></span>
+          </button>
+          <div class="share-tools">
+            <div class="share-name" role="status"><span class="live-dot"></span><span id="sourceName"></span></div>
+            <button id="changeShare" onclick="openSharePicker()">Сменить</button>
+            <button id="stopShare" onclick="stopScreenShare()">Стоп</button>
+            <button id="hideCall" onclick="hideCallView()">Скрыть звонок</button>
+            <button id="swapView" onclick="expandPresentation(false)">К камерам</button>
+            <button id="nextScreen" onclick="nextPresentation()" hidden>Другой экран</button>
+          </div>
+        </div>
+        <button id="speakerPreview" class="share-preview" title="Вернуться к камерам" onclick="expandPresentation(false)">
+          <video id="speakerVideo" muted autoplay playsinline></video>
+          <span class="swap"><svg class="ico" viewBox="0 0 24 24"><path d="M14 4h6v6m0-6-7 7M10 20H4v-6m0 6 7-7"/></svg></span>
+        </button>
+      </section>
       <canvas id="annotateCanvas"></canvas>
 
       <div id="drawBar" class="draw-bar hidden">
@@ -733,13 +865,15 @@ if (!pathSlug) {
   history.replaceState(null, '', '/join/' + pathSlug);
 }
 const room = decodeURIComponent(pathSlug);
-document.getElementById('roomPill').textContent = room;
-document.getElementById('lobbyRoom').textContent = 'Комната: ' + room;
 
 // Room credentials. The apps pass the organizer's host key (and, signed in, a room token for the account) in the URL
 // fragment, which never reaches the server; they are kept in this tab's sessionStorage and removed from the address.
 // A plain invitation link carries neither: the relay then issues a guest room token.
 const fragment = new URLSearchParams(location.hash.replace(/^#/, ''));
+const roomTitle = fragment.get('title')?.trim() || room;
+document.getElementById('roomPill').textContent = roomTitle;
+document.getElementById('lobbyRoom').textContent = 'Комната: ' + roomTitle;
+const publicFragment = roomTitle === room ? '' : '#title=' + encodeURIComponent(roomTitle);
 const legacyHostToken = params.get('hostToken') || '';
 function remember(key, value) { try { if (value) sessionStorage.setItem(key + room, value); } catch (_) {} }
 function recall(key) { try { return sessionStorage.getItem(key + room) || ''; } catch (_) { return ''; } }
@@ -747,7 +881,7 @@ remember('com42_hk_', fragment.get('hk') || legacyHostToken);
 remember('com42_rt_', fragment.get('rt'));
 if (location.hash || legacyHostToken) {
   const keep = new URLSearchParams(location.search); keep.delete('hostToken');
-  history.replaceState(null, '', '/join/' + encodeURIComponent(room) + (keep.toString() ? '?' + keep.toString() : ''));
+  history.replaceState(null, '', '/join/' + encodeURIComponent(room) + (keep.toString() ? '?' + keep.toString() : '') + publicFragment);
 }
 const hostKey = recall('com42_hk_');
 let roomToken = recall('com42_rt_');
@@ -824,7 +958,11 @@ async function api(action, payload, method = 'POST', keepalive = false) {
 }
 if (params.get('name')) document.getElementById('nameInput').value = params.get('name');
 
-const myPeerId = (crypto.randomUUID ? crypto.randomUUID() : ('p-' + Math.random().toString(36).slice(2) + Date.now()));
+// A new call gets a fresh peer ID. The suffix advertises a second video track to
+// updated clients without sending it to older single-video pages.
+function newPeerId() { return (crypto.randomUUID?.() || 'p-' + Math.random().toString(36).slice(2) + Date.now()) + '-s2'; }
+let myPeerId = newPeerId();
+const departed = new Set();
 let iceConfig = {
   iceServers: [
     { urls: 'stun:stun.cloudflare.com:3478' },
@@ -851,11 +989,15 @@ let selfPipHidden = false;
 const peers = new Map();
 
 const stageRoot = document.getElementById('stageRoot');
+const topbar = stageRoot.querySelector('.topbar');
+new ResizeObserver(() => {
+  stageRoot.style.setProperty('--banner-top', (topbar.offsetTop + topbar.offsetHeight + 8) + 'px');
+}).observe(topbar);
 
 // === Cinema-First Auto-Hide HUD Logic ===
 function canAutoHideHud() {
   if (!joined || isWaiting) return false;
-  if (drawMode || hudHovering) return false;
+  if (drawMode || hudHovering || presentation.matches(':hover')) return false;
   if (!document.getElementById('chatPanel').classList.contains('hidden')) return false;
   for (const id of ['lobby', 'waitingModal', 'leaveModal', 'endedModal', 'shareModal']) {
     if (!document.getElementById(id).classList.contains('hidden')) return false;
@@ -909,9 +1051,13 @@ document.getElementById('stageCanvas').addEventListener('click', (e) => {
 
 // Keyboard shortcuts (desktop) + Spacebar Push-to-Talk (Рация)
 window.addEventListener('keydown', (e) => {
+  if (document.body.classList.contains('call-hidden')) {
+    if (e.key === 'Escape') { e.preventDefault(); restoreCallView(); }
+    return;
+  }
   if (!joined || isWaiting) return;
   if (['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName)) return;
-  if (e.code === 'Space' && !e.repeat && micMuted) {
+  if (e.code === 'Space' && !e.repeat && micMuted && localStream?.getAudioTracks().some(t => t.readyState === 'live')) {
     e.preventDefault();
     pttActive = true;
     applyLocalMediaState();
@@ -927,7 +1073,9 @@ window.addEventListener('keydown', (e) => {
   else if (k === '2') { sendWhisper('🔥'); }
   else if (k === '3') { sendWhisper('✋'); }
   else if (e.key === 'Escape') {
-    if (!document.getElementById('chatPanel').classList.contains('hidden')) closeSidePanel();
+    if (!document.getElementById('shareModal').classList.contains('hidden')) document.getElementById('shareModal').classList.add('hidden');
+    else if (presentation.classList.contains('expanded')) expandPresentation(false);
+    else if (!document.getElementById('chatPanel').classList.contains('hidden')) closeSidePanel();
   }
 });
 window.addEventListener('keyup', (e) => {
@@ -1109,7 +1257,7 @@ function renderParticipants() {
   const sharer = latestPeers.find(p => p.peerId !== myPeerId && p.sharingScreen);
   const sBanner = document.getElementById('shareBanner');
   const tBtn = document.getElementById('takeoverBtn');
-  if (sharer) {
+  if (sharer && !peers.get(sharer.peerId)?.dual) {
     document.getElementById('shareBannerText').textContent = sharer.name + ' показывает экран';
     tBtn.style.display = mod ? '' : 'none';
     sBanner.classList.remove('hidden');
@@ -1164,7 +1312,8 @@ function applyLocalMediaState() {
   mb.classList.toggle('ptt-live', pttActive);
   document.getElementById('camBtn').classList.toggle('off', camOff);
   document.getElementById('localTile').classList.toggle('is-muted', micMuted && !pttActive);
-  document.getElementById('localTile').classList.toggle('cam-off', camOff && !screenStream);
+  document.getElementById('localTile').classList.toggle('cam-off', camOff);
+  if (presentingId) refreshSpeaker();
   document.getElementById('mutedCorner').classList.toggle('active', micMuted && !pttActive);
   updateAcousticStageVisibility();
   postNativeCallState();
@@ -1172,6 +1321,8 @@ function applyLocalMediaState() {
 
 async function joinCall() {
   if (joined) return;
+  myPeerId = newPeerId();
+  departed.clear();
   myName = (document.getElementById('nameInput').value || 'Гость').trim();
   micMuted = preMicMuted; camOff = preCamOff;
   document.getElementById('localLabel').textContent = myName + ' (Вы)';
@@ -1187,8 +1338,10 @@ async function joinCall() {
     lv.srcObject = localStream; lv.play().catch(() => {});
     if (!localStream.getVideoTracks().length) camOff = true;
     if (!localStream.getAudioTracks().length) micMuted = true;
+    else watchMic(localStream.getAudioTracks()[0]);
     attachLocalAnalyser(localStream);
   } else { camOff = true; micMuted = true; }
+  document.getElementById('micError').classList.toggle('hidden', !!localStream?.getAudioTracks().length);
   applyLocalMediaState();
 
   joined = true;
@@ -1231,10 +1384,63 @@ async function cancelWaiting() {
 
 function updateGridMode() {
   const grid = document.getElementById('videoGrid');
-  grid.classList.toggle('has-remote', peers.size > 0);
-  grid.classList.toggle('multi', peers.size >= 2);
-  document.getElementById('pipRestoreBtn').classList.toggle('show', selfPipHidden && peers.size === 1);
-  wakeHud();
+  const previous = grid.className;
+  const visible = grid.querySelectorAll('.remote').length;
+  if (!grid.querySelector('.is-focused') || !visible) {
+    grid.classList.remove('focused');
+    grid.querySelector('.is-focused')?.classList.remove('is-focused');
+  }
+  grid.classList.toggle('has-remote', visible > 0);
+  grid.classList.toggle('multi', visible >= 2);
+  const count = visible + 1 + (presentingId ? 1 : 0);
+  const cols = Math.ceil(Math.sqrt(count));
+  grid.style.setProperty('--cols', cols);
+  grid.style.setProperty('--rows', Math.ceil(count / cols));
+  if (previous !== grid.className) {
+    const pip = document.getElementById('localTile');
+    for (const key of ['left','top','right','bottom']) pip.style.removeProperty(key);
+    wakeHud();
+  }
+  document.getElementById('pipRestoreBtn').classList.toggle('show', selfPipHidden && visible === 1);
+}
+
+function removePeer(id) {
+  const entry = peers.get(id);
+  if (!entry) return;
+  peers.delete(id);
+  closePeer(entry);
+  updateAudioBanner();
+}
+
+function peerDeparted(id, entry) {
+  if (peers.get(id) !== entry) return;
+  departed.add(id);
+  latestPeers = latestPeers.filter(p => p.peerId !== id);
+  removePeer(id);
+  refreshStage();
+}
+
+// The channel is bound to one authenticated signalling peer. A departure
+// notice can only remove its sender, even while an old poll is in flight.
+function bindCallChannel(id, entry, channel) {
+  if (channel.label !== 'com42-call' || entry.channel) { channel.close(); return; }
+  entry.channel = channel;
+  // Closing a tab can destroy its JS context before pagehide or keepalive runs.
+  // A closed channel is final. A temporary ICE disconnect keeps the tile reconnectable.
+  channel.onclose = () => {
+    if (entry.pc.iceConnectionState !== 'failed') peerDeparted(id, entry);
+  };
+  channel.onmessage = e => {
+    if (e.data === 'leave') peerDeparted(id, entry);
+  };
+}
+
+function announceDeparture() {
+  for (const entry of peers.values()) {
+    if (entry.channel?.readyState === 'open') {
+      try { entry.channel.send('leave'); } catch (_) {}
+    }
+  }
 }
 
 function createPeerEntry(remoteId, remoteName) {
@@ -1246,6 +1452,7 @@ function createPeerEntry(remoteId, remoteName) {
   tileEl.id = tileId;
 
   const videoEl = document.createElement('video');
+  videoEl.muted = true;
   videoEl.autoplay = true; videoEl.playsInline = true;
   videoEl.setAttribute('autoplay', '');
   videoEl.setAttribute('playsinline', '');
@@ -1290,39 +1497,56 @@ function createPeerEntry(remoteId, remoteName) {
   tileEl.appendChild(labelEl); tileEl.appendChild(expandBtn);
   document.getElementById('videoGrid').appendChild(tileEl);
 
-  const remoteStream = new MediaStream();
-  videoEl.srcObject = remoteStream;
-
-  const entry = { pc, name: remoteName, tileEl, videoEl, badgeEl, remoteStream, pendingIce: [], makingOffer: false, iceRestarted: false };
+  // A video track arriving after audio must never reset or silence the audio player.
+  const audioEl = document.createElement('audio');
+  tileEl.appendChild(audioEl);
+  const entry = {
+    pc, name: remoteName, tileEl, videoEl, audioEl, badgeEl, dual: remoteId.endsWith('-s2'),
+    pendingIce: [], makingOffer: false, iceRestarted: false,
+    // Existing Mac and iOS clients set this property when screening a blocked peer.
+    set com42Hidden(hidden) { audioEl.muted = hidden; refreshPresentation(); },
+    get com42Hidden() { return audioEl.muted; }
+  };
   peers.set(remoteId, entry);
   updateGridMode();
 
-  if (localStream) {
-    for (const track of localStream.getTracks()) pc.addTrack(track, localStream);
-  } else {
-    pc.addTransceiver('video', { direction: 'recvonly' });
-    pc.addTransceiver('audio', { direction: 'recvonly' });
+  // Reserve both directions even if capture failed or the call starts voice-only.
+  // A later retry can then use replaceTrack without another offer.
+  if (myPeerId < remoteId) attachSenders(entry);
+  if (entry.dual) {
+    if (myPeerId < remoteId) bindCallChannel(remoteId, entry, pc.createDataChannel('com42-call'));
+    else pc.ondatachannel = e => bindCallChannel(remoteId, entry, e.channel);
   }
 
   pc.ontrack = (ev) => {
-    const stream = (ev.streams && ev.streams[0]) ? ev.streams[0] : remoteStream;
-    if (!ev.streams || !ev.streams[0]) { if (ev.track) remoteStream.addTrack(ev.track); }
-    videoEl.srcObject = stream;
+    const stream = new MediaStream([ev.track]);
     badgeEl.classList.add('hidden');
-    if (ev.track && ev.track.kind === 'audio') attachRemoteAnalyser(entry, stream);
-    videoEl.muted = false;
-    videoEl.play().catch((err) => {
-      videoEl.muted = true;
+    if (ev.track.kind === 'audio') {
+      audioEl.srcObject = stream;
+      attachRemoteAnalyser(entry, stream);
+      playRemoteAudio(entry);
+    } else if (entry.dual && pc.getTransceivers().filter(t => t.receiver.track.kind === 'video')[1] === ev.transceiver) {
+      entry.displayStream = stream;
+      ev.track.onunmute = refreshPresentation;
+      refreshPresentation();
+    } else {
+      videoEl.srcObject = stream;
       videoEl.play().catch(() => {});
-      if (err && err.name === 'NotAllowedError') {
-        document.getElementById('audioUnlockBanner')?.classList.remove('hidden');
-      }
-    });
+    }
   };
   videoEl.onplaying = () => badgeEl.classList.add('hidden');
   pc.onicecandidate = (ev) => { if (ev.candidate) sendSignal(remoteId, 'ice', JSON.stringify(ev.candidate)); };
   pc.oniceconnectionstatechange = async () => {
     const st = pc.iceConnectionState;
+    if (peers.get(remoteId) !== entry) return;
+    entry.interrupted = st === 'disconnected' || st === 'failed';
+    tileEl.classList.toggle('interrupted', entry.interrupted);
+    refreshPresentation();
+    if (st === 'disconnected') {
+      badgeEl.textContent = 'Восстанавливаем связь…';
+      badgeEl.classList.remove('hidden');
+      return;
+    }
     if (st === 'connected' || st === 'completed') { badgeEl.classList.add('hidden'); entry.iceRestarted = false; }
     else if (st === 'failed' && !entry.iceRestarted && myPeerId < remoteId) {
       entry.iceRestarted = true;
@@ -1337,6 +1561,23 @@ function createPeerEntry(remoteId, remoteName) {
     }
   };
   return entry;
+}
+
+// On the answering side reuse the transceivers created by setRemoteDescription.
+// Pre-creating them with addTransceiver there would leave both tracks unnegotiated.
+function attachSenders(entry) {
+  for (const role of (entry.dual ? ['mic','camera','screen'] : ['mic','camera'])) {
+    const kind = role === 'mic' ? 'audio' : 'video';
+    const track = kind === 'audio' ? localStream?.getAudioTracks()[0]
+      : role === 'screen' || (!entry.dual && screenStream) ? screenStream?.getVideoTracks()[0] : localStream?.getVideoTracks()[0];
+    let transceiver = entry.pc.getTransceivers().filter(t => t.receiver.track.kind === kind)[role === 'screen' ? 1 : 0];
+    if (!transceiver) transceiver = entry.pc.addTransceiver(track || kind);
+    else {
+      transceiver.direction = 'sendrecv';
+      if (track && track !== transceiver.sender.track) transceiver.sender.replaceTrack(track).catch(() => showToast('Не удалось подключить устройство'));
+    }
+    entry[role + 'Sender'] = transceiver.sender;
+  }
 }
 
 async function sendSignal(to, type, payload) {
@@ -1367,6 +1608,7 @@ async function handleSignal(sig) {
     if (info.emoji) spawnWhisperEmoji(info.emoji);
     return;
   }
+  if (departed.has(sig.from)) return;
   const entry = createPeerEntry(sig.from, 'Участник');
   const pc = entry.pc;
   const polite = myPeerId > sig.from;
@@ -1376,6 +1618,7 @@ async function handleSignal(sig) {
     if (offerCollision && !polite) return;
     if (offerCollision && polite) await pc.setLocalDescription({ type: 'rollback' }).catch(() => {});
     await pc.setRemoteDescription(JSON.parse(sig.payload));
+    attachSenders(entry);
     for (const c of entry.pendingIce) await pc.addIceCandidate(c).catch(() => {});
     entry.pendingIce = [];
     const ans = await pc.createAnswer();
@@ -1393,23 +1636,51 @@ async function handleSignal(sig) {
   }
 }
 
+// An abruptly killed browser cannot send leave. Hide the frozen frame only
+// when BOTH relay heartbeats and inbound media stop. Keep the connection for
+// recovery until the relay confirms removal. Compare server times to each other.
+async function checkPresence(p, serverTime) {
+  const entry = peers.get(p.peerId);
+  if (!entry) return;
+  let away = false;
+  if (serverTime - p.lastSeen > 850) {
+    const stats = await entry.pc.getStats().catch(() => null);
+    if (!stats || peers.get(p.peerId) !== entry) return;
+    let packets = 0;
+    stats.forEach(s => { if (s.type === 'inbound-rtp') packets += s.packetsReceived || 0; });
+    away = serverTime - p.lastSeen > 1550 && packets === entry.previousPackets;
+    entry.previousPackets = packets;
+  } else entry.previousPackets = undefined;
+  if (away === !!entry.away) return;
+  entry.away = away;
+  entry.tileEl.classList.remove('is-focused');
+  if (away) entry.tileEl.remove();
+  else document.getElementById('videoGrid').appendChild(entry.tileEl);
+}
+
 async function syncPeers(remoteList, waitingList, serverHostId, wrEnabled) {
   const prevHost = hostPeerId;
   hostPeerId = serverHostId === undefined ? hostPeerId : serverHostId;
   if (typeof wrEnabled === 'boolean') waitingRoomEnabled = wrEnabled;
   if (prevHost && hostPeerId === null && joined) showToast('Хозяин вышел — горизонтальный режим (равные права)');
-  latestPeers = remoteList;
+  const session = myPeerId;
+  const serverTime = remoteList.find(p => p.peerId === session)?.lastSeen;
+  await Promise.all(remoteList.map(p => checkPresence(p, serverTime)));
+  if (session !== myPeerId || !joined) return;
+  latestPeers = remoteList.filter(p => !departed.has(p.peerId) && !peers.get(p.peerId)?.away);
   latestWaiting = waitingList || [];
-  const activeIds = new Set();
-  for (const p of remoteList) {
-    if (p.peerId === myPeerId) continue;
-    activeIds.add(p.peerId);
+  const activeIds = new Set(remoteList.map(p => p.peerId));
+  for (const id of peers.keys()) if (!activeIds.has(id)) removePeer(id);
+  for (const p of latestPeers) {
+    if (!joined || session !== myPeerId) return;
+    if (p.peerId === myPeerId || departed.has(p.peerId)) continue;
     const existed = peers.has(p.peerId);
     const entry = createPeerEntry(p.peerId, p.name);
     entry.tileEl.querySelector('.label-name').textContent = p.name + (hostPeerId === p.peerId ? ' • Хозяин' : '');
     entry.tileEl.classList.toggle('is-muted', !!p.micMuted);
-    entry.tileEl.classList.toggle('is-screen', !!p.sharingScreen);
-    entry.tileEl.classList.toggle('cam-off', !!p.camOff && !p.sharingScreen);
+    entry.name = p.name;
+    entry.tileEl.classList.toggle('is-screen', !!p.sharingScreen && !entry.dual);
+    entry.tileEl.classList.toggle('cam-off', !!p.camOff && (entry.dual || !p.sharingScreen));
     if (!existed && myPeerId < p.peerId) {
       try {
         entry.makingOffer = true;
@@ -1419,11 +1690,12 @@ async function syncPeers(remoteList, waitingList, serverHostId, wrEnabled) {
       } finally { entry.makingOffer = false; }
     }
   }
-  for (const [id, entry] of peers.entries()) {
-    if (!activeIds.has(id)) { entry.pc.close(); entry.tileEl.remove(); peers.delete(id); }
-  }
+  if (joined && session === myPeerId) refreshStage();
+}
+
+function refreshStage() {
   updateGridMode();
-  const total = Math.max(1, remoteList.length);
+  const total = Math.max(1, latestPeers.length);
   document.getElementById('peerCount').textContent = String(total);
   const pbc = document.getElementById('peopleBtnCount');
   if (pbc) pbc.textContent = String(total);
@@ -1434,24 +1706,83 @@ async function syncPeers(remoteList, waitingList, serverHostId, wrEnabled) {
     : (isAcousticMode() ? `В голосе: ${total}${modeSuffix}` : `В звонке: ${total}${modeSuffix}`);
   renderParticipants();
   updateAcousticStageVisibility();
-  syncAnnotationTarget();
+  refreshPresentation();
   postNativeCallState();
+}
+
+function closePeer(entry) {
+  if (entry.channel) entry.channel.onmessage = entry.channel.onclose = null;
+  entry.pc.ontrack = entry.pc.oniceconnectionstatechange = entry.pc.onicecandidate = null;
+  entry.pc.close();
+  entry.audioEl.srcObject = entry.videoEl.srcObject = null;
+  entry.tileEl.remove();
+}
+
+function updateAudioBanner() {
+  const blocked = [...peers.values()].some(p => p.playBlocked);
+  document.getElementById('audioUnlockBanner').classList.toggle('hidden', !blocked);
+}
+
+async function playRemoteAudio(entry) {
+  const { audioEl } = entry;
+  const stream = audioEl.srcObject;
+  if (!stream) return;
+  try {
+    await audioEl.play();
+    if (audioEl.srcObject === stream) entry.playBlocked = false;
+  } catch (_) {
+    if (audioEl.srcObject === stream) entry.playBlocked = true;
+  }
+  updateAudioBanner();
 }
 
 function unlockAllAudio() {
   if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
-  for (const entry of peers.values()) {
-    entry.videoEl.muted = false;
-    entry.videoEl.play().catch(() => {});
-  }
-  document.getElementById('audioUnlockBanner')?.classList.add('hidden');
+  for (const entry of peers.values()) if (entry.playBlocked) playRemoteAudio(entry);
 }
-window.addEventListener('pointerdown', () => {
-  const b = document.getElementById('audioUnlockBanner');
-  if (b && !b.classList.contains('hidden')) unlockAllAudio();
-}, { passive: true });
 
-function toggleMic() { micMuted = !micMuted; pttActive = false; applyLocalMediaState(); syncMyStatus({ micMuted }); }
+function watchMic(track) {
+  track.onended = () => {
+    if (!joined || !localStream?.getTracks().includes(track)) return;
+    micMuted = true;
+    pttActive = false;
+    applyLocalMediaState();
+    syncMyStatus({ micMuted });
+    document.getElementById('micError').classList.remove('hidden');
+  };
+}
+
+let requestingMic = false;
+async function retryMic() {
+  if (requestingMic || !joined) return;
+  requestingMic = true;
+  const id = localStream;
+  try {
+    const stream = await acquireCamera(facingMode, true);
+    const mic = stream?.getAudioTracks()[0];
+    if (!mic) { showToast('Нет доступа к микрофону'); return; }
+    mic.enabled = false;
+    if (!joined || localStream !== id) { mic.stop(); return; }
+    try {
+      await Promise.all([...peers.values()].map(p => p.micSender?.replaceTrack(mic)));
+    } catch (_) { mic.stop(); showToast('Попробуйте подключить микрофон ещё раз'); return; }
+    if (!joined || localStream !== id) { mic.stop(); return; }
+    if (!localStream) localStream = new MediaStream();
+    for (const old of localStream.getAudioTracks()) { old.stop(); localStream.removeTrack(old); }
+    localStream.addTrack(mic);
+    watchMic(mic);
+    attachLocalAnalyser(localStream);
+    document.getElementById('micError').classList.add('hidden');
+    micMuted = false;
+    applyLocalMediaState();
+    syncMyStatus({ micMuted });
+  } finally { requestingMic = false; }
+}
+
+function toggleMic() {
+  if (!localStream?.getAudioTracks().some(t => t.readyState === 'live')) return retryMic();
+  micMuted = !micMuted; pttActive = false; applyLocalMediaState(); syncMyStatus({ micMuted });
+}
 
 // Seamless 0ms Voice <-> Video toggle (acquires camera on demand & renegotiates without dropping audio!)
 async function toggleCam() {
@@ -1469,20 +1800,7 @@ async function toggleCam() {
         const lv = document.getElementById('localVideo');
         lv.srcObject = localStream; lv.classList.toggle('mirrored', facingMode === 'user');
         lv.play().catch(() => {});
-        for (const [remoteId, entry] of peers.entries()) {
-          const sender = entry.pc.getSenders().find(s => s.track && s.track.kind === 'video');
-          if (sender) {
-            await sender.replaceTrack(vTrack).catch(() => {});
-          } else {
-            entry.pc.addTrack(vTrack, localStream);
-            try {
-              entry.makingOffer = true;
-              const offer = await entry.pc.createOffer();
-              await entry.pc.setLocalDescription(offer);
-              await sendSignal(remoteId, 'offer', JSON.stringify(entry.pc.localDescription));
-            } catch (_) {} finally { entry.makingOffer = false; }
-          }
-        }
+        for (const entry of peers.values()) if (entry.dual || !screenStream) await entry.cameraSender?.replaceTrack(vTrack);
       } catch (_) {
         showToast('Нет доступа к камере');
         return;
@@ -1498,8 +1816,7 @@ async function toggleCam() {
         localStream.removeTrack(vt);
       }
       for (const entry of peers.values()) {
-        const sender = entry.pc.getSenders().find(s => s.track && s.track.kind === 'video');
-        if (sender) sender.replaceTrack(null).catch(() => {});
+        if (entry.dual || !screenStream) entry.cameraSender?.replaceTrack(null).catch(() => {});
       }
     }
   }
@@ -1520,8 +1837,7 @@ async function switchCamera() {
     const lv = document.getElementById('localVideo');
     lv.srcObject = localStream; lv.classList.toggle('mirrored', facingMode === 'user');
     for (const entry of peers.values()) {
-      const s = entry.pc.getSenders().find(x => x.track && x.track.kind === 'video');
-      if (s) s.replaceTrack(newTrack);
+      if (entry.dual || !screenStream) entry.cameraSender?.replaceTrack(newTrack);
     }
   } catch (_) {}
 }
@@ -1534,11 +1850,13 @@ function toggleTileExpand(tileId) {
   grid.querySelectorAll('.tile').forEach(t => t.classList.remove('is-focused'));
   if (already) grid.classList.remove('focused');
   else { tile.classList.add('is-focused'); grid.classList.add('focused'); }
+  for (const key of ['left','top','right','bottom']) document.getElementById('localTile').style.removeProperty(key);
   setTimeout(resizeCanvas, 60);
 }
 
 function toggleFullscreen() {
-  const el = stageRoot;
+  // Keep the picker, leave confirmation and side panel inside the fullscreen tree.
+  const el = document.documentElement;
   if (document.fullscreenElement || document.webkitFullscreenElement) {
     (document.exitFullscreen || document.webkitExitFullscreen).call(document); return;
   }
@@ -1552,56 +1870,237 @@ function toggleFullscreen() {
   }
 }
 
+const returnCall = document.getElementById('returnCall');
+const callTitle = document.title;
+let hintTimer, switchedAway = false;
+function showReturnHint() {
+  returnCall.classList.add('show-hint');
+  clearTimeout(hintTimer);
+  hintTimer = setTimeout(() => returnCall.classList.remove('show-hint'), 2300);
+}
+returnCall.addEventListener('pointermove', showReturnHint);
+
+async function hideCallView() {
+  if (!screenStream) return;
+  if (document.fullscreenElement || document.webkitFullscreenElement) {
+    try { await (document.exitFullscreen || document.webkitExitFullscreen).call(document); } catch (_) {}
+  }
+  if (!screenStream) return;
+  if (window.COM42_MENU_BAR && window.webkit?.messageHandlers?.com42) {
+    postNativeCallState();
+    window.webkit.messageHandlers.com42.postMessage({type:'hide_call'});
+    return;
+  }
+  // Browsers cannot minimize the OS window. Remove the entire recursive image
+  // without detaching WebRTC tracks, then restore when this tab is reselected.
+  switchedAway = false;
+  document.title = '● COM42 · Идёт показ · Esc — вернуть';
+  document.body.classList.add('call-hidden');
+  document.querySelector('.main').inert = true;
+  returnCall.hidden = false;
+  document.activeElement?.blur();
+  showReturnHint();
+}
+
+function restoreCallView() {
+  if (returnCall.hidden) return;
+  switchedAway = false;
+  returnCall.hidden = true;
+  document.body.classList.remove('call-hidden');
+  document.querySelector('.main').inert = false;
+  document.title = callTitle;
+  wakeHud();
+}
+document.addEventListener('visibilitychange', () => {
+  if (returnCall.hidden) return;
+  if (document.hidden) switchedAway = true;
+  else if (switchedAway) restoreCallView();
+});
+
+const presentation = document.getElementById('presentation');
+const screenVideo = document.getElementById('screenVideo');
+const speakerVideo = document.getElementById('speakerVideo');
+let presentingId = null, shareGeneration = 0, picking = false;
+let shareStatus = Promise.resolve();
+
+function bindPreview(video, stream) {
+  if (video.srcObject === stream) return;
+  video.srcObject = stream;
+  if (stream) video.play().catch(() => {});
+}
+
+function sourceLabel(track) {
+  const settings = track.getSettings();
+  const kind = { monitor: 'Экран', window: 'Окно', browser: 'Вкладка' }[settings.displaySurface] || 'Экран';
+  return track.label.trim() || (settings.width ? kind + ' · ' + settings.width + ' × ' + settings.height : kind);
+}
+
+function expandPresentation(expand) {
+  presentation.classList.toggle('expanded', expand && !presentation.hidden);
+  document.getElementById('screenPreview').tabIndex = expand ? -1 : 0;
+  document.getElementById('swapView').hidden = !expand;
+  refreshSpeaker();
+  syncAnnotationTarget();
+  wakeHud();
+}
+
+function refreshSpeaker() {
+  const local = presentingId === myPeerId;
+  const speaker = local
+    ? latestPeers.find(p => p.peerId !== myPeerId && !p.camOff && !peers.get(p.peerId)?.com42Hidden && !peers.get(p.peerId)?.interrupted)
+    : latestPeers.find(p => p.peerId === presentingId && !p.camOff);
+  const camera = speaker ? peers.get(speaker.peerId)?.videoEl.srcObject : local && !camOff ? localStream : null;
+  const show = !!camera && presentation.classList.contains('expanded');
+  document.getElementById('speakerPreview').hidden = !show;
+  speakerVideo.classList.toggle('mirrored', camera === localStream && facingMode === 'user');
+  bindPreview(speakerVideo, show ? camera : null);
+}
+
+function remotePresenters() {
+  return latestPeers.filter(p => {
+    const entry = peers.get(p.peerId);
+    return p.sharingScreen && entry?.displayStream && !entry.com42Hidden && !entry.interrupted;
+  });
+}
+
+function nextPresentation() {
+  const sources = remotePresenters();
+  if (sources.length < 2) return;
+  const next = (sources.findIndex(p => p.peerId === presentingId) + 1) % sources.length;
+  refreshPresentation(sources[next].peerId);
+}
+
+function refreshPresentation(preferred) {
+  const sources = remotePresenters();
+  const selected = typeof preferred === 'string' ? preferred : presentingId;
+  const remote = sources.find(p => p.peerId === selected) || sources[0];
+  document.getElementById('nextScreen').hidden = !!screenStream || sources.length < 2;
+  const id = screenStream ? myPeerId : remote?.peerId || null;
+  const changed = presentingId !== id;
+  presentingId = id;
+  presentation.hidden = !id;
+  presentation.classList.toggle('mine', !!screenStream);
+  if (changed) updateGridMode();
+  const stream = screenStream || peers.get(id)?.displayStream || null;
+  bindPreview(screenVideo, stream);
+  if (id) {
+    document.getElementById('hideCall').hidden = !screenStream;
+    document.getElementById('hideCall').title = window.COM42_MENU_BAR ? 'Вернуть звонок можно через COM42 в строке меню' : 'Вернуть звонок можно нажатием на страницу или клавишей Esc';
+    const title = screenStream ? sourceLabel(stream.getVideoTracks()[0]) : 'Экран · ' + remote.name;
+    const name = document.getElementById('sourceName');
+    if (name.textContent !== title) name.textContent = name.title = title;
+    document.getElementById('changeShare').hidden = !screenStream;
+    document.getElementById('stopShare').hidden = !screenStream;
+  }
+  if (changed) expandPresentation(!!id && !screenStream);
+  else refreshSpeaker();
+  syncAnnotationTarget();
+}
+
 function openSharePicker() {
-  if (screenStream) { stopScreenShare(); return; }
+  if (picking) return;
+  document.getElementById('shareHeading').textContent = screenStream ? 'Сменить источник' : 'Показ экрана';
+  document.getElementById('shareHint').textContent = screenStream
+    ? 'До выбора нового источника участники видят текущий экран. Отмена сохранит показ.'
+    : 'Системное окно предложит доступные источники. Если камера включена, участники продолжат видеть вас.';
+  document.getElementById('tabShare').hidden = !navigator.userAgent.includes('Chrome/');
   document.getElementById('shareModal').classList.remove('hidden');
 }
 
-function stopScreenShare() {
-  if (screenStream) {
-    screenStream.getTracks().forEach(t => { t.onended = null; t.stop(); });
-    screenStream = null;
-  }
-  document.getElementById('scrBtn').classList.remove('active');
-  document.getElementById('selfSharePill').classList.add('hidden');
-  document.getElementById('localTile').classList.remove('is-screen');
-  syncMyStatus({ sharingScreen: false });
-  const lv = document.getElementById('localVideo');
-  if (localStream) {
-    const cam = localStream.getVideoTracks()[0];
-    lv.srcObject = localStream; lv.classList.toggle('mirrored', facingMode === 'user');
-    for (const entry of peers.values()) {
-      const s = entry.pc.getSenders().find(x => x.track && x.track.kind === 'video');
-      if (s && cam) s.replaceTrack(cam);
+function releaseCapture(stream) {
+  for (const track of stream?.getTracks() || []) { track.onended = null; track.stop(); }
+}
+
+function reportShare(active) {
+  const peerId = myPeerId;
+  shareStatus = shareStatus.then(async () => {
+    if (!joined || peerId !== myPeerId) return;
+    const res = await api('status', { peerId, sharingScreen: active }).catch(() => null);
+    if (!res?.ok && active && peerId === myPeerId && screenStream) {
+      stopScreenShare();
+      showToast('Не удалось начать показ. Проверьте соединение.');
     }
-  } else lv.srcObject = null;
+  });
+}
+
+async function sendDisplay(track) {
+  await Promise.all(Array.from(peers, async ([id, entry]) => {
+    const sender = entry.dual ? entry.screenSender : entry.cameraSender;
+    if (!sender) return; // An incoming offer will bind the current track.
+    try {
+      await sender.replaceTrack(track || (entry.dual ? null : localStream?.getVideoTracks()[0] || null));
+    } catch (error) {
+      if (peers.get(id) === entry) throw error;
+    }
+  }));
+}
+
+function stopScreenShare() {
+  restoreCallView();
+  shareGeneration++;
+  document.getElementById('shareModal').classList.add('hidden');
+  if (!screenStream) return;
+  releaseCapture(screenStream);
+  screenStream = null;
+  sendDisplay(null).catch(() => showToast('Не удалось вернуть видео. Переключите камеру.'));
+  document.getElementById('scrBtn').classList.remove('active');
+  reportShare(false);
+  clearAnnotations();
+  refreshPresentation();
   applyLocalMediaState();
-  syncAnnotationTarget();
 }
 
 async function startScreenShare(surface) {
   document.getElementById('shareModal').classList.add('hidden');
-  if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {
-    alert('Показ экрана доступен в Safari/Chrome на компьютере.'); return;
+  if (picking || !joined) return;
+  if (!navigator.mediaDevices?.getDisplayMedia) {
+    showToast('Показ экрана недоступен в этом браузере.');
+    return;
   }
+  const revision = ++shareGeneration;
+  picking = true;
+  document.getElementById('changeShare').disabled = true;
+  let candidate = null;
   try {
-    const scr = await navigator.mediaDevices.getDisplayMedia({ video: { displaySurface: surface }, audio: surface === 'browser' });
-    screenStream = scr;
-    const track = scr.getVideoTracks()[0];
-    const lv = document.getElementById('localVideo');
-    lv.srcObject = scr; lv.classList.remove('mirrored');
-    document.getElementById('localTile').classList.remove('cam-off');
-    document.getElementById('localTile').classList.add('is-screen');
-    document.getElementById('scrBtn').classList.add('active');
-    document.getElementById('selfSharePill').classList.remove('hidden');
-    syncMyStatus({ sharingScreen: true });
-    for (const entry of peers.values()) {
-      const s = entry.pc.getSenders().find(x => x.track && x.track.kind === 'video');
-      if (s) s.replaceTrack(track);
+    candidate = await navigator.mediaDevices.getDisplayMedia({
+      video: { displaySurface: surface }, audio: false, selfBrowserSurface: 'exclude', surfaceSwitching: 'exclude'
+    });
+    const track = candidate.getVideoTracks()[0];
+    if (revision !== shareGeneration || !joined || !track || track.readyState !== 'live') return;
+    const previous = screenStream;
+    screenStream = candidate;
+    try {
+      await sendDisplay(track);
+      if (track.readyState !== 'live') throw new Error('Source ended');
+    } catch (error) {
+      if (revision === shareGeneration) {
+        screenStream = previous;
+        await sendDisplay(previous?.getVideoTracks()[0]).catch(stopScreenShare);
+      }
+      throw error;
+    } finally {
+      if (revision !== shareGeneration) releaseCapture(previous);
     }
-    syncAnnotationTarget();
-    track.onended = () => stopScreenShare();
-  } catch (_) {}
+    if (revision !== shareGeneration || !joined) return;
+    candidate = null;
+    releaseCapture(previous);
+    track.onended = () => { if (screenStream?.getVideoTracks()[0] === track) stopScreenShare(); };
+    if (previous) clearAnnotations();
+    document.getElementById('scrBtn').classList.add('active');
+    reportShare(true);
+    refreshPresentation();
+    applyLocalMediaState();
+    wakeHud();
+  } catch (error) {
+    if (revision !== shareGeneration) return;
+    if (error.name === 'NotAllowedError' || error.name === 'AbortError') {
+      showToast(screenStream ? 'Источник не изменён' : 'Показ не начат. Проверьте разрешение на запись экрана.');
+    } else showToast('Не удалось открыть источник. Попробуйте другое окно.');
+  } finally {
+    releaseCapture(candidate);
+    picking = false;
+    document.getElementById('changeShare').disabled = false;
+  }
 }
 
 const canvas = document.getElementById('annotateCanvas');
@@ -1610,11 +2109,11 @@ let drawMode = false, isDrawing = false, drawColor = '#ef4444', lastPt = null, r
 let latestStrokes = [];
 
 function getSharedScreenTile() {
-  if (screenStream) return document.getElementById('localTile');
+  if (presentingId) return document.getElementById('screenPreview');
   for (const p of latestPeers) {
     if (p.peerId !== myPeerId && p.sharingScreen) {
       const entry = peers.get(p.peerId);
-      if (entry && entry.tileEl) return entry.tileEl;
+      if (entry && !entry.dual && !entry.com42Hidden) return entry.tileEl;
     }
   }
   return null;
@@ -1662,6 +2161,7 @@ function toggleDraw() {
     showToast('Рисовать можно только поверх расшаренного экрана');
     return;
   }
+  if (!drawMode && presentingId) expandPresentation(true);
   drawMode = !drawMode;
   syncAnnotationTarget();
   canvas.classList.toggle('drawing', drawMode);
@@ -1698,7 +2198,7 @@ function clearAnnotations() {
 }
 
 function copyLink() {
-  const cleanUrl = location.origin + '/join/' + encodeURIComponent(room);
+  const cleanUrl = location.origin + '/join/' + encodeURIComponent(room) + publicFragment;
   navigator.clipboard.writeText(cleanUrl).catch(() => {});
   showToast('Ссылка скопирована: ' + cleanUrl);
 }
@@ -1741,7 +2241,8 @@ function confirmLeave() {
   const title = document.getElementById('leaveTitle');
   const desc = document.getElementById('leaveDesc');
   const btns = document.getElementById('leaveButtons');
-  if (peers.size === 0) {
+  const remaining = latestPeers.filter(p => p.peerId !== myPeerId).length;
+  if (remaining === 0) {
     title.textContent = 'Завершить звонок?';
     desc.textContent = 'Вы последний участник — комната автоматически закроется.';
     btns.innerHTML = `<button class="btn-ghost" onclick="closeLeaveModal()">Остаться</button>
@@ -1750,8 +2251,8 @@ function confirmLeave() {
     const isHost = hostPeerId === myPeerId;
     title.textContent = isHost ? 'Выйти из встречи?' : 'Выйти из звонка?';
     desc.textContent = isHost
-      ? `В комнате ещё ${peers.size} участн. Если вы выйдете сами, встреча перейдёт в горизонтальный режим (у всех равные права).`
-      : `В комнате ещё ${peers.size} участн.`;
+      ? `В комнате ещё ${remaining} участн. Если вы выйдете сами, встреча перейдёт в горизонтальный режим (у всех равные права).`
+      : `В комнате ещё ${remaining} участн.`;
     btns.innerHTML = `<button class="btn-ghost" onclick="closeLeaveModal()">Отмена</button>
       <button class="btn-ghost" onclick="executeLeave(false)">Выйти</button>
       <button class="btn-danger" onclick="executeLeave(true)">Завершить для всех</button>`;
@@ -1765,24 +2266,36 @@ function confirmLeave() {
 }
 function closeLeaveModal() { document.getElementById('leaveModal').classList.add('hidden'); wakeHud(); }
 async function executeLeave(endForAll) {
+  if (!joined) return;
   closeLeaveModal();
-  await api('leave', { peerId: myPeerId, endForAll }).catch(() => {});
-  finishCleanup(endForAll || peers.size === 0);
+  const lastParticipant = peers.size === 0;
+  announceDeparture();
+  const request = api('leave', { peerId: myPeerId, endForAll }, 'POST', true).catch(() => {});
+  finishCleanup(endForAll || lastParticipant);
+  await request;
 }
 function finishCleanup(showEnded, title, desc) {
+  restoreCallView();
   joined = false; isWaiting = false; clearTimeout(pollTimer); clearInterval(secTimer); clearTimeout(hudTimer); secTimer = null;
   if (acousticAnimId) { cancelAnimationFrame(acousticAnimId); acousticAnimId = null; }
   const acEl = document.getElementById('acousticStage'); if (acEl) acEl.classList.add('hidden');
   stageRoot.classList.remove('hud-idle');
-  for (const entry of peers.values()) { entry.pc.close(); entry.tileEl.remove(); }
+  for (const entry of peers.values()) closePeer(entry);
   peers.clear(); latestPeers = []; latestWaiting = [];
+  updateAudioBanner();
+  document.getElementById('micError').classList.add('hidden');
   updateGridMode();
   document.getElementById('waitingModal').classList.add('hidden');
   document.getElementById('knockBanner').classList.add('hidden');
+  document.getElementById('shareModal').classList.add('hidden');
   document.getElementById('shareBanner').classList.add('hidden');
-  document.getElementById('selfSharePill').classList.add('hidden');
-  if (screenStream) { screenStream.getTracks().forEach(t => { t.onended = null; t.stop(); }); screenStream = null; }
+  document.getElementById('scrBtn').classList.remove('active');
+  shareGeneration++;
+  releaseCapture(screenStream);
+  screenStream = null;
   if (localStream) { localStream.getTracks().forEach(t => t.stop()); localStream = null; }
+  hideSelfPip(false);
+  refreshPresentation();
   if (showEnded) {
     if (title) document.getElementById('endedTitle').textContent = title;
     if (desc) document.getElementById('endedDesc').textContent = desc;
@@ -1813,10 +2326,12 @@ function renderChat(notify) {
 
 async function pollLoop() {
   if (!joined) return;
+  const session = myPeerId;
   try {
     const r = await api('poll?peerId=' + encodeURIComponent(myPeerId), undefined, 'GET');
     if (r && r.ok) {
       const data = await r.json();
+      if (session !== myPeerId || !joined) return;
       if (data.status === 'rejected') { finishCleanup(true, 'Вход отклонён', 'Хозяин встречи отклонил ваш запрос на вход.'); return; }
       if (data.status === 'waiting') { isWaiting = true; showWaitingScreen(data.hostPresent); }
       else {
@@ -1824,8 +2339,12 @@ async function pollLoop() {
           isWaiting = false; document.getElementById('waitingModal').classList.add('hidden');
           startCallTimer(); showToast('Вход одобрен!'); wakeHud();
         }
-        for (const sig of (data.signals || [])) await handleSignal(sig).catch(() => {});
-        if (!joined) return;
+        for (const sig of (data.signals || [])) {
+          if (session !== myPeerId || !joined) return;
+          if (['ice','answer','offer'].includes(sig.type) && !data.peers?.some(p => p.peerId === sig.from)) continue;
+          await handleSignal(sig).catch(() => {});
+        }
+        if (!joined || session !== myPeerId) return;
         if (typeof data.isHost === 'boolean') amHost = data.isHost;
         await syncPeers(data.peers || [], data.waiting || [], data.hostPeerId, data.waitingRoom);
         const msgs = data.messages || [];
@@ -1847,16 +2366,19 @@ async function pollLoop() {
       }
     }
   } catch (_) {}
-  if (joined) pollTimer = setTimeout(pollLoop, isWaiting ? 600 : (peers.size === 0 ? 500 : 650));
+  if (joined && session === myPeerId) pollTimer = setTimeout(pollLoop, isWaiting ? 600 : (peers.size === 0 ? 500 : 650));
 }
 
-window.addEventListener('beforeunload', () => {
+function leaveOnClose() {
   if (joined && roomToken) {
+    announceDeparture();
     fetch(apiPath('leave'), { method: 'POST', keepalive: true,
       headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + roomToken },
       body: JSON.stringify({ peerId: myPeerId, endForAll: false }) }).catch(() => {});
   }
-});
+}
+window.addEventListener('pagehide', leaveOnClose);
+window.addEventListener('beforeunload', announceDeparture);
 
 // The relay's system notes carry a code and names; this page shows them in Russian.
 function systemText(m) {
@@ -2148,6 +2670,8 @@ function postNativeCallState() {
   try {
     window.webkit?.messageHandlers?.com42?.postMessage({
       type: 'call_state',
+      sharing: !!screenStream,
+      source: screenStream ? sourceLabel(screenStream.getVideoTracks()[0]) : '',
       muted: micMuted && !pttActive,
       camOff,
       acoustic: isAcousticMode(),
@@ -2157,6 +2681,7 @@ function postNativeCallState() {
 }
 
 window.com42ToggleMic = () => { toggleMic(); };
+window.com42StopShare = () => { stopScreenShare(); };
 window.com42ToggleCam = () => { toggleCam(); };
 window.com42Leave = () => { executeLeave(peers.size === 0); };
 

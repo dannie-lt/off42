@@ -1,6 +1,6 @@
 #!/bin/zsh
 # DEVELOPER_ID='Developer ID Application: Name (TEAMID)' NOTARY_PROFILE=suite42 VERSION=1.0 scripts/sign_and_notarize.sh
-# Defaults to all seven apps. An optional list of app names selects a subset.
+# Defaults to all eleven direct-distribution apps. An optional list selects a subset.
 # scripts/sign_and_notarize.sh --preview builds a local, explicitly labelled DMG without Apple credentials.
 # --sign-only signs local DMG and per-app archives while notarization credentials are being set up.
 # Files bearing -pending-notarization must complete Apple notarization before website release.
@@ -8,7 +8,7 @@
 # DMG=0 creates individual notarized and stapled app ZIPs. STAPLE_APPS=0 skips individual app tickets in DMG mode.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-ALL=(PDF42 DOC42 XLS42 IMG42 PPT42 SCN42 LBL42)
+ALL=(PDF42 DOC42 XLS42 IMG42 PPT42 SCN42 LBL42 EML42 COM42 CAL42 NOT42)
 PREVIEW=0
 SIGN_ONLY=0
 case ${1:-} in
@@ -22,7 +22,7 @@ for name in "${APPS[@]}"; do
   (( ${ALL[(Ie)$name]} )) || { print -u2 "Unknown app: $name"; exit 2; }
 done
 APPS=("${(@u)APPS}")
-PROFILE=${NOTARY_PROFILE:-suite42}
+PROFILE=${NOTARY_PROFILE:-off42-notary}
 MAKE_DMG=${DMG:-1}
 APP_TICKETS=${STAPLE_APPS:-1}
 DIST=${RELEASE_DIR:-build/dist}
@@ -79,7 +79,6 @@ if [[ "$MAKE_DMG" == 1 ]]; then
   fi
   cp "$CLI_TARGET/release/off42" "$STAGE/off42"
   lipo "$STAGE/off42" -verify_arch "$ARCH"
-  ln -s /Applications "$STAGE/Applications"
 fi
 typeset -A ZIP_NAMES
 if (( ! PREVIEW )) && [[ "$MAKE_DMG" != 1 || "$APP_TICKETS" == 1 || "$SIGN_ONLY" == 1 ]]; then
@@ -119,9 +118,17 @@ for name in "${APPS[@]}"; do
     if [[ -f "$entitlement" ]]; then sign "$bundle" "$entitlement"; else sign "$bundle"; fi
   fi
   codesign --verify --deep --strict "$bundle"
+done
+if [[ "$MAKE_DMG" == 1 ]] && (( ! PREVIEW )); then sign "$STAGE/off42"; fi
+# Submit the signed products together. Staple and verify each ticket before
+# creating the individual ZIPs and signing the final disk image.
+if (( NOTARIZE )) && [[ "$MAKE_DMG" != 1 || "$APP_TICKETS" == 1 ]]; then
+  ditto -c -k "$STAGE" "$WORK/off42-$VERSION-apps.zip"
+  notarize "$WORK/off42-$VERSION-apps.zip" apps
+fi
+for name in "${APPS[@]}"; do
+  bundle="$STAGE/$name.app"
   if (( NOTARIZE )) && [[ "$MAKE_DMG" != 1 || "$APP_TICKETS" == 1 ]]; then
-    ditto -c -k --keepParent "$bundle" "$WORK/$name.zip"
-    notarize "$WORK/$name.zip" "$name"
     xcrun stapler staple "$bundle"
     xcrun stapler validate "$bundle"
     spctl --assess --type execute --verbose "$bundle"
@@ -135,7 +142,7 @@ for name in "${APPS[@]}"; do
   fi
 done
 if [[ "$MAKE_DMG" == 1 ]]; then
-  if (( ! PREVIEW )); then sign "$STAGE/off42"; fi
+  ln -s /Applications "$STAGE/Applications"
   codesign --verify --strict "$STAGE/off42"
   image="$WORK/output/$IMAGE_NAME.dmg"
   hdiutil create -volname OFF42 -srcfolder "$STAGE" -fs HFS+ -format UDZO "$image"

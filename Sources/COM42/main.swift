@@ -15,6 +15,19 @@ enum ComSelfTest {
         let fixtureTitle = "SelfTest"  // self-test data, not interface text
         let room = ComRoom(id: "room-selftest", slug: "selftest-room", title: fixtureTitle, kind: .meeting, participants: [])
         check(ComStore.shared.inviteLink(for: room).hasSuffix("/join/selftest-room"), "Invite link formatted cleanly")
+        var meeting = room
+        let longMeetingName = "Длинное название встречи + повестка & план #1? " + String(repeating: "Отчёт ", count: 12) + "2026"
+        meeting.title = longMeetingName
+        meeting.slug = ComStore.meetingSlug(for: meeting.title)
+        meeting.hostToken = "test-secret"
+        let invitation = ComStore.shared.inviteLink(for: meeting)
+        let embed = ComStore.shared.embedCallURL(for: meeting)?.absoluteString ?? ""
+        check(meeting.slug.utf8.count <= 80 && meeting.slug.allSatisfy(\.isASCII)
+              && ComStore.parseInviteSlug(invitation) == meeting.slug
+              && ComStore.parseInviteTitle(invitation) == meeting.title && ComStore.parseInviteTitle(embed) == meeting.title
+              && !invitation.contains("test-secret") && embed.contains("&hk=test-secret"), "Meeting title survives the guest link and host URL without sharing the host key")
+        meeting.kind = .direct
+        check(!ComStore.shared.inviteLink(for: meeting).contains("#"), "Private contact names stay out of invitations")
         let ics = ICSSummary.parse("BEGIN:VEVENT\nSUMMARY:Project call\nDTSTART;TZID=Europe/Vilnius:20270114T150000\nDTEND:20270114T160000\nEND:VEVENT")
         check(ics?.title == "Project call" && ics?.start != nil && ics?.end != nil, "Calendar invitation card reads title and times")
         check(Off42Apps.app(for: "DOCX")?.name == "DOC42" && Off42Apps.app(for: "ics")?.name == "CAL42" && Off42Apps.app(for: "zip") == nil,
@@ -42,7 +55,8 @@ enum ComSelfTest {
         // account token only as a page global.
         let hosted = ComRoom(id: "room-hk", slug: "hk-room", title: fixtureTitle, kind: .meeting, participants: [], hostToken: "abc123")
         let callURL = ComStore.shared.embedCallURL(for: hosted)
-        check(callURL?.fragment == "hk=abc123" && callURL?.query?.contains("abc123") == false,
+        check(callURL?.fragment == "title=SelfTest&hk=abc123" && callURL?.query?.contains("abc123") == false
+              && ComStore.shared.inviteLink(for: hosted).hasSuffix("/join/hk-room#title=SelfTest"),
               "Call page gets the host key in the fragment, not the query")
         check(CallWebView.bearerScript("h.p.s") == "window.COM42_BEARER=\"h.p.s\";" && CallWebView.bearerScript("") == nil,
               "Call page receives the account token as a script global")
@@ -140,7 +154,7 @@ final class ComAppDelegate: NSObject, NSApplicationDelegate {
         }
         for url in urls {
             if let slug = ComStore.parseInviteSlug(url.absoluteString) {
-                mainController?.joinRoom(slug: slug, autoStartCall: true)
+                mainController?.joinRoom(slug: slug, title: ComStore.parseInviteTitle(url.absoluteString), autoStartCall: true)
             }
         }
     }

@@ -91,7 +91,7 @@ the stronger fixture baseline and failure diagnostics remain. Hardware and exter
 
 ## Build and install on macOS
 
-For all seven targets use `sh scripts/build-mac.sh`. It explicitly sets `OFF42_MAC_IMAGE_LIBRARY`, `OFF42_MAC_MARKUP_LIBRARY` and `OFF42_MAC_LABEL_LIBRARY`, remaps Rust source paths and records the three SHA-256 hashes in `mobile-release/mac-libraries.sha256` under the Cargo target directory (under `store-label42` for the store variant). Plain SwiftPM without those variables omits LBL42, the Rust WebP encoder and source editing of Markdown and HTML. Existing archives on disk do not change this selection.
+For all eleven targets use `sh scripts/build-mac.sh`. It explicitly sets `OFF42_MAC_IMAGE_LIBRARY`, `OFF42_MAC_MARKUP_LIBRARY` and `OFF42_MAC_LABEL_LIBRARY`, remaps Rust source paths and records the three SHA-256 hashes in `mobile-release/mac-libraries.sha256` under the Cargo target directory (under `store-label42` for the store variant). Plain SwiftPM without those variables omits LBL42, the Rust WebP encoder and source editing of Markdown and HTML. Existing archives on disk do not change this selection.
 
 The Mac App Store edition of DOC42 installs a local font pack through **Font Pack…** → **Install from Folder…**. Choose the folder containing `manifest.json`. The confirmation shows the installed family count. The Download button is disabled. The App Store PDF42 executable omits `--site-samples`, `--site-candidates` and `--mark-overlay`. SCN42 reports actual sizes after conversion. The Save panel still estimates the size in advance.
 
@@ -1090,13 +1090,13 @@ right. Every scan adds pages to the document; save them as one searchable PDF wh
 - `scripts/check_strings.py` — checks all 20 languages for missing strings, duplicate/empty catalog entries,
   unsafe format substitutions, changed shortcuts and broken template/formula/command examples.
 - Distribution to other Macs: `DEVELOPER_ID="Developer ID Application: …" VERSION=… ./scripts/sign_and_notarize.sh`
-  signs all seven apps with the hardened runtime and a secure timestamp (P11Bridge42 with library validation off, so it
+  signs all eleven apps with the hardened runtime and a secure timestamp (P11Bridge42 with library validation off, so it
   can load the card vendor's module; SCN42 with the camera entitlement), builds `build/dist/off42-<VERSION>-arm64.dmg`,
-  and includes the signed `off42` CLI. By default the script submits each app and the disk image to Apple and checks for
+  and includes the signed `off42` CLI. By default the script submits a ZIP of signed products and then the disk image to Apple and checks for
   an `Accepted` response before attaching each ticket. It mounts the finished image read-only, checks the individual
   applications with Gatekeeper and writes one ZIP per stapled app, the CLI archive and a SHA-256 manifest. `DMG=0`
   produces the individual app ZIPs alone.
-  The build needs a Developer ID Application identity and a Keychain profile for `notarytool`. Set `RELEASE_DIR` to
+  The build needs a Developer ID Application identity and a Keychain profile for `notarytool` (`off42-notary` by default, configurable with `NOTARY_PROFILE`). Set `RELEASE_DIR` to
   write a second build of the same version into a separate directory. Run `scripts/sign_and_notarize.sh --preview`
   for a local packaging check, which produces files labelled `unsigned-preview`.
   `scripts/sign_and_notarize.sh --sign-only` prepares Developer ID signed files with a secure timestamp and the suffix
