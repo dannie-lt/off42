@@ -309,6 +309,8 @@ On narrow screens keep fullscreen and clean view discoverable. A tap on the stag
 
 Focus belongs to the viewer. Request live video sized for the grid, full detail for the selected camera and a separate high-resolution stream for the presentation. Require all current participants to approve before starting a local recording. Stop on a change in membership. Show the save location or download action when finished.
 
+Weak connections use the stage status area. Keep the microphone usable while reducing video. Distinguish waiting for connectivity, sending delayed speech and hearing delayed speech. Show **Пропустить** while local speech is queued or catching up. Muting discards queued microphone audio. Reuse the existing voice track sender for an affected listener so that delayed and current speech cannot play over each other.
+
 ### COM42 screen sharing (2026-12-21)
 
 The presenter keeps the camera stage and a live source card with the local source name, switch, stop and hide controls. The viewer starts with the shared image fitted to the stage and the speaker camera in the corner. Swap these views without changing the transmitted tracks. Fullscreen includes the picker, leave modal and chat. Remove focus when its owner leaves. A hidden browser call keeps its media active and identifies itself in the tab title. Restore on return to the tab, click or Escape.

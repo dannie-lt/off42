@@ -822,6 +822,10 @@
         <span id="shareBannerText">Участник показывает экран</span>
         <button id="takeoverBtn" class="act-btn primary" onclick="takeoverActiveSharer()">Перехватить экран</button>
       </div>
+      <div id="linkBanner" class="stage-pill hidden" role="status">
+        <span id="linkStatus"></span>
+        <button id="skipSpeech" class="act-btn" onclick="skipDelayedSpeech()" hidden>Пропустить</button>
+      </div>
       <div id="audioUnlockBanner" class="stage-pill hidden">
         <span>Звук не воспроизводится</span>
         <button class="act-btn primary" onclick="unlockAllAudio()">Включить звук</button>
@@ -1003,6 +1007,101 @@
     </div>
   </aside>
 </div>
+
+<!-- One microphone history per call. Output zero is silent. Each other
+     output feeds only the sender for a temporarily unreachable listener. -->
+<script type="text/plain" id="speechProcessor">
+class SpeechRecovery extends AudioWorkletProcessor {
+  constructor() {
+    super();
+    this.ring=new Float32Array(sampleRate*8);
+    this.hop=Math.round(sampleRate*.020);
+    this.fade=Math.round(sampleRate*.006);
+    this.write=0;
+    this.readers=new Map();
+    this.port.onmessage=({data:m})=>{
+      if (m.type==='forget') {
+        this.readers.clear();
+        this.ring.fill(0);
+        this.closed=true;
+      } else if (m.type==='stop') this.readers.delete(m.slot);
+      else if (m.type==='hold') {
+        const prior=this.readers.get(m.slot);
+        // Rewind only within this listener's unconfirmed interval.
+        const rewind=Math.min(this.write, Math.round(sampleRate*m.seconds));
+        const cursor=prior ? Math.max(prior.start,prior.cursor-rewind) : this.write-rewind;
+        this.readers.set(m.slot,{token:m.token,start:prior?.start??cursor,cursor,playing:false,remaining:0,step:0});
+      } else if (m.type==='play') {
+        const r=this.readers.get(m.slot);
+        if (r) r.playing=true;
+      }
+    };
+  }
+  // Overlap-add: shorten pauses first. For speech, skip about 5 ms per
+  // 20 ms hop, matching the waveform at the splice to preserve voice pitch.
+  nextHop(r) {
+    const a=this.ring, n=a.length, i=r.cursor;
+    let peak=0;
+    for (let j=0;j<this.hop*2;j+=4) peak=Math.max(peak,Math.abs(a[(i+j)%n]));
+    if (peak<.002) return this.hop;
+    // Compensate for the last splice. A periodic vowel can otherwise
+    // keep selecting the shortest match and prolong recovery.
+    const nominal=this.hop>>2;
+    const target=nominal+(r.debt||0), radius=Math.round(sampleRate*.0035);
+    let best=target, error=Infinity;
+    for (let d=Math.max(1,target-radius);d<=Math.min(this.hop/2,target+radius);d+=2) {
+      let sum=(d-target)**2*1e-10;
+      for (let j=0;j<this.fade;j+=4) {
+        const delta=a[(i+j)%n]-a[(i+j+d)%n];
+        sum+=delta*delta;
+      }
+      if (sum<error) { best=d; error=sum; }
+    }
+    r.debt=target-best;
+    return best;
+  }
+  process(inputs,outputs) {
+    if (this.closed) return false;
+    const x=inputs[0][0], count=outputs[0][0].length;
+    const a=this.ring, n=a.length;
+    for (let j=0;j<count;j++) {
+      a[this.write%n]=x?.[j]||0;
+      // With a healthy link keep only a short detection window.
+      if (!this.readers.size && this.write>=2*sampleRate) a[(this.write-2*sampleRate)%n]=0;
+      this.write++;
+    }
+    for (const [slot,r] of this.readers) {
+      const y=outputs[slot][0];
+      if (this.write-r.cursor>=n) {
+        if (!r.overflow) this.port.postMessage({slot,token:r.token,type:'overflow'});
+        r.overflow=true;
+        r.cursor=this.write-n+count;
+        r.remaining=0;
+      }
+      if (!r.playing) continue;
+      for (let j=0;j<count;j++) {
+        if (!r.remaining) {
+          const lag=this.write-count+j-r.cursor;
+          if (lag<this.hop*2) {
+            // Stay live until the original track is back on the sender.
+            if (!r.live) this.port.postMessage({slot,token:r.token,type:'live'});
+            r.live=true;
+            r.cursor=this.write-count+j;
+            r.step=0;
+          } else r.step=this.nextHop(r);
+          r.remaining=this.hop;
+        }
+        const mix=Math.min(1,(this.hop-r.remaining)/this.fade);
+        y[j]=a[r.cursor%n]*(1-mix)+a[(r.cursor+r.step)%n]*mix;
+        r.cursor++;
+        if (!--r.remaining) r.cursor+=r.step;
+      }
+    }
+    return true;
+  }
+}
+registerProcessor('com42-speech',SpeechRecovery);
+</script>
 
 <script>
 const params = new URLSearchParams(location.search);
@@ -1234,7 +1333,216 @@ function requestViews() {
     if (entry.requestedView!==view && sendControl(entry,view)) entry.requestedView=view;
   }
 }
-async function tuneSender(sender, level) {
+// Local per-listener policy. WebRTC retains congestion control below these
+// ceilings. A single slow link must not reduce the quality of other calls.
+function adjustLink(entry,stats) {
+  let loss=0, jitter=0, rtt=0, capacity=Infinity, selected;
+  for (const report of stats.values()) {
+    if (report.type==='transport') selected=report.selectedCandidatePairId;
+    if (report.type!=='remote-inbound-rtp') continue;
+    // A paused camera cannot produce fresh feedback. Do not hold the
+    // call in voice-only mode on its last loss report.
+    if (entry.pressure===3 && report.kind==='video') continue;
+    loss=Math.max(loss,report.fractionLost||0);
+    if (report.kind==='audio') jitter=Math.max(jitter,report.jitter||0);
+    rtt=Math.max(rtt,report.roundTripTime||0);
+  }
+  const pair=stats.get(selected);
+  if (pair) {
+    rtt=pair.currentRoundTripTime??rtt;
+    if (pair.availableOutgoingBitrate>0) capacity=pair.availableOutgoingBitrate;
+  }
+  // Do not latch into audio-only on the bandwidth estimate: once video
+  // stops the estimator has little traffic with which to probe for recovery.
+  // Ignore the low initial estimate during startup. Periodically probe
+  // upward even when a reduced stream has limited the estimate itself.
+  const probe=entry.pressure && entry.samples%24>=19;
+  entry.samples=(entry.samples||0)+1;
+  if (entry.samples<6 || probe) capacity=Infinity;
+  const goal=entry.interrupted || entry.recovery || loss>=.20 || jitter>.15 || rtt>1.2 ? 3 :
+    loss>=.09 || jitter>.08 || rtt>.65 || capacity<160000 ? 2 :
+    loss>=.035 || jitter>.04 || rtt>.35 || capacity<500000 ? 1 : 0;
+  const level=entry.pressure||0;
+  if (goal>=level) entry.stableTicks=0;
+  else if (++entry.stableTicks<5) return;
+  if (goal===level) return;
+  entry.pressure=goal>level?goal:level-1;
+  entry.stableTicks=0;
+  applyViews(entry);
+  showLinkState();
+}
+function limitedVideo(level,pressure,display) {
+  if (!pressure || level==='off') return level;
+  if (pressure===3) return 'off';
+  const cap=display ? (pressure===2?'small':'grid') : (pressure===2?'tiny':'tile');
+  return videoLevels[level][2]>videoLevels[cap][2]?cap:level;
+}
+
+let speechGraph=null, speechModule=null, linkTimer=null, speechUnavailable=false;
+function showLinkState() {
+  let text='', severity=0;
+  for (const e of peers.values()) {
+    if (e.com42Hidden) continue;
+    const s=e.recovery ? (e.recovery.playing?5:6) : e.hearingReplay?4:e.pressure||0;
+    if (s<=severity) continue;
+    severity=s;
+    text=['','Слабая связь · Снизили качество видео','Слабая связь · Приоритет голоса',
+      'Нестабильная связь · Видео на паузе','Догоняем разговор…',
+      'Передаём задержанную речь…','Связь прервалась · Сохраняем до 8 секунд речи'][s];
+  }
+  const banner=byId('linkBanner');
+  if (byId('linkStatus').textContent!==text) byId('linkStatus').textContent=text;
+  banner.classList.toggle('hidden',!severity);
+  byId('skipSpeech').hidden=severity<5;
+}
+function recoveryAllowed(entry) {
+  return joined && !entry.com42Hidden && entry.channel?.readyState==='open' &&
+    entry.micSender?.track && speechGraph?.node && speechGraph.ac.state==='running' &&
+    speechGraph.track.enabled && !speechGraph.track.muted && speechGraph.track.readyState==='live';
+}
+async function prepareSpeech() {
+  const track=localStream?.getAudioTracks()[0];
+  if (speechUnavailable || !joined || !track?.enabled || track.readyState!=='live' || speechGraph ||
+      ![...peers.values()].some(e=>e.heardAt && !e.com42Hidden)) return;
+  const ac=ensureAudioCtx();
+  if (!ac?.audioWorklet || typeof AudioWorkletNode==='undefined') return;
+  const g=speechGraph={ac,track,slots:new Map()};
+  try {
+    if (!speechModule) {
+      const url=URL.createObjectURL(new Blob([byId('speechProcessor').textContent],{type:'text/javascript'}));
+      speechModule=ac.audioWorklet.addModule(url).finally(()=>URL.revokeObjectURL(url));
+    }
+    await speechModule;
+    if (g!==speechGraph) return;
+    g.source=ac.createMediaStreamSource(new MediaStream([track]));
+    g.node=new AudioWorkletNode(ac,'com42-speech',{numberOfOutputs:5,outputChannelCount:[1,1,1,1,1],
+      channelCount:1,channelCountMode:'explicit'});
+    g.node.onprocessorerror=()=>{
+      if (speechGraph===g) { speechUnavailable=true; clearSpeech(); }
+    };
+    g.node.port.onmessage=({data})=>{
+      const entry=g.slots.get(data.slot);
+      if (speechGraph!==g || !entry || entry.recovery?.token!==data.token) return;
+      if (data.type==='live') endRecovery(entry);
+      else if (data.type==='overflow') showToast('Долгий обрыв · Передадим последние 8 секунд');
+    };
+    g.source.connect(g.node);
+    g.sink=ac.createGain();
+    g.sink.gain.value=0;
+    g.node.connect(g.sink,0);
+    g.sink.connect(ac.destination);
+  } catch (error) {
+    if (speechGraph===g) { speechUnavailable=true; clearSpeech(); }
+    console.warn('COM42: speech buffering unavailable',error.name,error.message);
+  }
+}
+function clearSpeech() {
+  const g=speechGraph;
+  if (!g) return;
+  speechGraph=null;
+  for (const entry of [...g.slots.values()]) endRecovery(entry);
+  g.source?.disconnect();
+  g.node?.port.postMessage({type:'forget'});
+  g.node?.disconnect();
+  g.sink?.disconnect();
+}
+let recoveryToken=0;
+function endRecovery(entry,closing=false) {
+  const r=entry.recovery;
+  if (!r) return;
+  entry.recovery=null;
+  r.g.slots.delete(r.slot);
+  r.g.node.port.postMessage({type:'stop',slot:r.slot});
+  r.g.node.disconnect(r.dest);
+  r.track.enabled=false;
+  r.track.stop();
+  if (!closing) {
+    const live=localStream?.getAudioTracks()[0];
+    entry.micSender.replaceTrack(live||null).then(()=>applyViews(entry)).catch(()=>{
+      if (joined && entry.pc.signalingState!=='closed') byId('micError').classList.remove('hidden');
+    });
+    sendControl(entry,'speech:live');
+  }
+  showLinkState();
+}
+function skipDelayedSpeech() {
+  for (const entry of peers.values()) {
+    if (entry.recovery) { entry.heardAt=0; endRecovery(entry); }
+  }
+  clearSpeech();
+}
+function holdSpeech(entry) {
+  if (!recoveryAllowed(entry)) return;
+  const g=speechGraph;
+  let r=entry.recovery;
+  if (r && !r.playing) return;
+  if (!r) {
+    // Bound CPU and isolate each delayed track from every other recipient.
+    const slot=[1,2,3,4].find(n=>!g.slots.has(n));
+    if (!slot) return;
+    const dest=g.ac.createMediaStreamDestination();
+    dest.channelCount=1;
+    const track=dest.stream.getAudioTracks()[0];
+    r=entry.recovery={g,slot,dest,track};
+    g.slots.set(slot,entry);
+    g.node.connect(dest,slot);
+    entry.micSender.replaceTrack(track).catch(()=>{ if (r===entry.recovery) endRecovery(entry); });
+  }
+  r.token=++recoveryToken;
+  r.playing=false;
+  r.started=performance.now();
+  const seconds=Math.min(2,Math.max(0,g.ac.currentTime-entry.heardAt));
+  g.node.port.postMessage({type:'hold',slot:r.slot,token:r.token,seconds});
+  showLinkState();
+}
+function heardSpeech(entry) {
+  if (entry.com42Hidden) return;
+  entry.heardAt=audioCtx?.currentTime||0;
+  const r=entry.recovery;
+  if (!r || r.playing || entry.interrupted || !recoveryAllowed(entry)) return;
+  r.playing=true;
+  r.started=performance.now();
+  r.g.node.port.postMessage({type:'play',slot:r.slot});
+  sendControl(entry,'speech:replay');
+  showLinkState();
+}
+async function sampleLink(id,entry) {
+  if (entry.sampling || entry.com42Hidden || !entry.pc.remoteDescription) return;
+  entry.sampling=true;
+  try {
+    const stats=await entry.pc.getStats();
+    if (!joined || peers.get(id)!==entry || entry.com42Hidden) return;
+    // Report actual RTP packet progress, never microphone amplitude. Silence
+    // is not a broken connection. Older clients simply ignore this message.
+    for (const r of stats.values()) {
+      if (r.type!=='inbound-rtp' || r.kind!=='audio' || !r.packetsReceived) continue;
+      if (r.packetsReceived!==entry.inPackets && entry.channel?.bufferedAmount<1024 &&
+          sendControl(entry,'speech:heard')) entry.inPackets=r.packetsReceived;
+    }
+    // A sleeping peer can stop its JS reports even while WebRTC works.
+    // Never strand the sender on silence. Allow one relay timeout for
+    // reconnect and at most 8 s / (1.25 - 1) plus margin for catch-up.
+    const r=entry.recovery;
+    if (r && (!recoveryAllowed(entry) || performance.now()-r.started>(r.playing?36000:12000))) {
+      entry.heardAt=0;
+      endRecovery(entry);
+    }
+    if (entry.heardAt && audioCtx.currentTime-entry.heardAt>1.35) holdSpeech(entry);
+    adjustLink(entry,stats);
+  } catch (error) {
+    if (entry.pc.signalingState!=='closed') console.warn('COM42: link monitoring unavailable',error.name);
+  } finally { entry.sampling=false; }
+}
+function monitorLinks() {
+  if (linkTimer) return;
+  linkTimer=setInterval(()=>{
+    if (!joined) return;
+    prepareSpeech();
+    for (const [id,entry] of peers) sampleLink(id,entry);
+  },500);
+}
+
+async function tuneSender(sender, level, audioRate=32000) {
   if (!sender?.track || !sender.setParameters) return;
   const params = sender.getParameters();
   if (!params.encodings?.length) return;
@@ -1242,7 +1550,7 @@ async function tuneSender(sender, level) {
   if (level!=='audio') params.degradationPreference='maintain-resolution';
   for (const enc of params.encodings) {
     enc.active = level !== 'off';
-    if (level==='audio') { enc.maxBitrate=32000; continue; }
+    if (level==='audio') { enc.maxBitrate=audioRate; continue; }
     if (!enc.active) continue;
     const [width, fps, rate] = videoLevels[level];
     const dims = sender.track.getSettings();
@@ -1260,7 +1568,7 @@ async function tuneSender(sender, level) {
       try { await sender.setParameters(fallback); return; } catch {}
     }
     const basic=sender.getParameters();
-    for (const enc of basic.encodings||[]) enc.maxBitrate = level==='audio'?32000:videoLevels[level][2]||18000;
+    for (const enc of basic.encodings||[]) enc.maxBitrate = level==='audio'?audioRate:videoLevels[level][2]||18000;
     await sender.setParameters(basic);
   }
 }
@@ -1274,8 +1582,11 @@ function applyViews(entry) {
       while (entry.retune && entry.pc.signalingState==='stable') {
         entry.retune=false;
         const camera = !entry.dual && screenStream ? 'slides' : entry.cameraView || cameraLevel(peers.size+1,false,false);
-        const updates=await Promise.allSettled([tuneSender(entry.micSender,'audio'),tuneSender(entry.cameraSender,camera),
-          tuneSender(entry.screenSender,entry.screenView||'slides')]);
+        const pressure=entry.pressure||0;
+        const updates=await Promise.allSettled([
+          tuneSender(entry.micSender,'audio',[32000,24000,18000,12000][pressure]),
+          tuneSender(entry.cameraSender,limitedVideo(camera,pressure,!entry.dual && screenStream)),
+          tuneSender(entry.screenSender,limitedVideo(entry.screenView||'slides',pressure,true))]);
         if (updates.some(u=>u.status==='rejected')) console.warn('COM42: sender quality controls unavailable');
       }
     } finally { entry.tuning=false; }
@@ -1285,7 +1596,13 @@ function controlMessage(id,entry,text) {
   if (peers.get(id)!==entry || typeof text!=='string' || text.length>110) return;
   if (text==='leave') return peerDeparted(id,entry);
   const [kind,value,extra]=text.split(':');
-  if (kind==='avatar' && validAvatar(Number(value))) {
+  if (kind==='speech') {
+    if (value==='heard') heardSpeech(entry);
+    else if (value==='replay' || value==='live') {
+      entry.hearingReplay=value==='replay';
+      showLinkState();
+    }
+  } else if (kind==='avatar' && validAvatar(Number(value))) {
     entry.avatar=Number(value);
     entry.tileEl.querySelector('.avatar-circle').textContent=face(entry.avatar,entry.name);
   } else if (kind==='view' && Object.hasOwn(videoLevels,value) && value!=='slides' && ['off','tile','slides'].includes(extra)) {
@@ -1847,6 +2164,7 @@ async function acquireCamera(facing, audioOnlyMode = false) {
 
 function applyLocalMediaState() {
   const effectiveUnmuted = !micMuted || pttActive;
+  if (!effectiveUnmuted) clearSpeech();
   if (localStream) {
     const at = localStream.getAudioTracks()[0];
     if (at) at.enabled = effectiveUnmuted;
@@ -1958,6 +2276,7 @@ function removePeer(id) {
   recordingRosterChanged();
   peers.delete(id);
   closePeer(entry);
+  showLinkState();
   updateAudioBanner();
 }
 
@@ -2060,11 +2379,22 @@ function createPeerEntry(remoteId, remoteName) {
     pc, name: remoteName, tileEl, videoEl, audioEl, badgeEl, dual: remoteId.endsWith('-s2'),
     pendingIce: [], makingOffer: false, iceRestarted: false,
     // Existing Mac and iOS clients set this property when screening a blocked peer.
-    set com42Hidden(hidden) { if (hidden && !audioEl.muted) recordingRosterChanged(); audioEl.muted = hidden; refreshPresentation(); requestViews(); },
+    set com42Hidden(hidden) {
+      if (hidden && !audioEl.muted) {
+        recordingRosterChanged();
+        entry.heardAt=0;
+        endRecovery(entry);
+      }
+      audioEl.muted=hidden;
+      showLinkState();
+      refreshPresentation();
+      requestViews();
+    },
     get com42Hidden() { return audioEl.muted; }
   };
   recordingRosterChanged();
   peers.set(remoteId, entry);
+  monitorLinks();
   updateGridMode();
 
   // Reserve both directions even if capture failed or the call starts voice-only.
@@ -2133,7 +2463,7 @@ function attachSenders(entry) {
     if (!transceiver) transceiver = entry.pc.addTransceiver(track || kind);
     else {
       transceiver.direction = 'sendrecv';
-      if (track && track !== transceiver.sender.track) transceiver.sender.replaceTrack(track).catch(() => showToast('Не удалось подключить устройство'));
+      if (!(role==='mic' && entry.recovery) && track && track !== transceiver.sender.track) transceiver.sender.replaceTrack(track).catch(() => showToast('Не удалось подключить устройство'));
     }
     entry[role + 'Sender'] = transceiver.sender;
   }
@@ -2151,7 +2481,7 @@ async function handleSignal(sig) {
     return;
   }
   if (sig.type === 'force_mute') {
-    micMuted = true; applyLocalMediaState();
+    micMuted = true; pttActive = false; applyLocalMediaState();
     const info = JSON.parse(sig.payload || '{}');
     showToast((info.by || 'Организатор') + ' выключил ваш микрофон');
     return;
@@ -2274,6 +2604,12 @@ function refreshStage() {
 }
 
 function closePeer(entry) {
+  endRecovery(entry,true);
+  if (!peers.size || !joined) {
+    clearInterval(linkTimer);
+    linkTimer=null;
+    clearSpeech();
+  }
   if (entry.channel) entry.channel.onopen = entry.channel.onmessage = entry.channel.onclose = null;
   entry.pc.ontrack = entry.pc.oniceconnectionstatechange = entry.pc.onicecandidate = null;
   entry.pc.close();
@@ -2326,6 +2662,7 @@ async function retryMic() {
     if (!mic) { showToast('Нет доступа к микрофону'); return; }
     mic.enabled = false;
     if (!joined || localStream !== id) { mic.stop(); return; }
+    clearSpeech();
     try {
       await Promise.all([...peers.values()].map(p => p.micSender?.replaceTrack(mic)));
     } catch (_) { mic.stop(); showToast('Попробуйте подключить микрофон ещё раз'); return; }
@@ -2878,6 +3215,7 @@ function finishCleanup(showEnded, title, desc) {
   stageRoot.classList.remove('hud-idle');
   for (const entry of peers.values()) closePeer(entry);
   peers.clear(); latestPeers = []; latestWaiting = [];
+  showLinkState();
   updateAudioBanner();
   document.getElementById('micError').classList.add('hidden');
   updateGridMode();
