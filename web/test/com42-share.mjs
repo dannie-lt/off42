@@ -7,7 +7,7 @@ import { chromium } from 'playwright';
 const live = process.argv.includes('--live');
 const origin = live ? 'https://com.off42.cc' : 'http://127.0.0.1:8787';
 const room = origin + '/join/share-' + randomUUID();
-const browser = await chromium.launch({args:['--autoplay-policy=no-user-gesture-required']});
+const browser = await chromium.launch({args:['--use-fake-device-for-media-stream', '--deny-permission-prompts', '--autoplay-policy=no-user-gesture-required']});
 const errors = [];
 
 function fixtures(index) {

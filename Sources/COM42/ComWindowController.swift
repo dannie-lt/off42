@@ -6,6 +6,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 import UserNotifications
 import WebKit
+import AVFoundation
 
 private enum ComNotifications {
     static var hasBundle: Bool { Bundle.main.bundleIdentifier != nil }
@@ -442,9 +443,10 @@ final class ComAppState: ObservableObject {
     }
 
     func leaveCallFromCapsule() {
-        activeCallWebView?.evaluateJavaScript("window.com42Leave && window.com42Leave()")
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
-            self?.endActiveCall(sendCancel: true)
+        guard let view = activeCallWebView else { endActiveCall(); return }
+        view.callAsyncJavaScript("await window.com42Leave?.()", arguments: [:], in: nil, in: .page) { [weak self, weak view] _ in
+            guard let self, let view, self.activeCallWebView === view else { return }
+            self.endActiveCall()
         }
     }
 
@@ -550,7 +552,26 @@ struct CallWebView: NSViewRepresentable {
         var loadedURL: URL?
 
         func webView(_ webView: WKWebView, requestMediaCapturePermissionFor origin: WKSecurityOrigin, initiatedByFrame frame: WKFrameInfo, type: WKMediaCaptureType, decisionHandler: @escaping (WKPermissionDecision) -> Void) {
-            decisionHandler(.grant)
+            guard frame.isMainFrame, origin.protocol == "https", origin.host == "com.off42.cc",
+                  origin.port == 0 || origin.port == 443 else { decisionHandler(.deny); return }
+            let devices: [AVMediaType]
+            switch type {
+            case .camera: devices = [.video]
+            case .microphone: devices = [.audio]
+            case .cameraAndMicrophone: devices = [.audio, .video]
+            @unknown default: decisionHandler(.deny); return
+            }
+            Task { @MainActor in
+                for device in devices {
+                    switch AVCaptureDevice.authorizationStatus(for: device) {
+                    case .authorized: continue
+                    case .notDetermined:
+                        guard await AVCaptureDevice.requestAccess(for: device) else { decisionHandler(.deny); return }
+                    default: decisionHandler(.deny); return
+                    }
+                }
+                decisionHandler(.grant)
+            }
         }
         func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
             guard message.frameInfo.isMainFrame, message.webView === callMenu.webView,
@@ -597,15 +618,17 @@ struct CallWebView: NSViewRepresentable {
         let acc = OFF42AccountStore.shared.account
         guard acc.isSignedIn, OFF42AccountStore.secondsLeft(acc.sessionToken) > 20,
               let js = bearerScript(acc.sessionToken) else { return }
-        ucc.addUserScript(WKUserScript(source: js, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        ucc.addUserScript(WKUserScript(source: "if (location.origin === 'https://com.off42.cc') { " + js + " }", injectionTime: .atDocumentStart, forMainFrameOnly: true))
     }
 
     func makeNSView(context: Context) -> WKWebView {
         let cfg = WKWebViewConfiguration()
+        cfg.websiteDataStore = .default()
         cfg.mediaTypesRequiringUserActionForPlayback = []
         cfg.preferences.isElementFullscreenEnabled = true
         if #available(macOS 14.0, *) { cfg.preferences.inactiveSchedulingPolicy = .none }
         cfg.userContentController.add(context.coordinator, name: "com42")
+        cfg.userContentController.addScriptMessageHandler(ComRecording(), contentWorld: .page, name: "com42Recording")
         Self.installBearer(in: cfg.userContentController)
         let wv = WKWebView(frame: .zero, configuration: cfg)
         wv.uiDelegate = context.coordinator
@@ -634,6 +657,7 @@ struct CallWebView: NSViewRepresentable {
         nsView.stopLoading()
         nsView.loadHTMLString("", baseURL: nil)
         nsView.configuration.userContentController.removeScriptMessageHandler(forName: "com42")
+        nsView.configuration.userContentController.removeScriptMessageHandler(forName: "com42Recording", contentWorld: .page)
         nsView.uiDelegate = nil
         if ComAppState.shared.activeCallWebView === nsView {
             ComAppState.shared.activeCallWebView = nil

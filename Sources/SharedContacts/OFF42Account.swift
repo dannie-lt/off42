@@ -96,23 +96,28 @@ package final class OFF42AccountStore: ObservableObject {
     package func load() {
         guard let d = try? Data(contentsOf: fileURL),
               var acc = try? JSONDecoder().decode(OFF42Account.self, from: d) else { return }
-        if acc.sessionToken.isEmpty, let tokens = OFF42TokenKeychain.read() {
+        let needsMigration = !acc.sessionToken.isEmpty
+        if !needsMigration, !acc.userId.isEmpty, let tokens = OFF42TokenKeychain.read() {
             acc.sessionToken = tokens.access
             acc.refreshToken = tokens.refresh
-        } else if !acc.sessionToken.isEmpty {
-            // An older build kept the tokens in the file: move them to the keychain.
-            OFF42TokenKeychain.write(access: acc.sessionToken, refresh: acc.refreshToken)
         }
         account = acc
-        if !acc.sessionToken.isEmpty { save() }
+        // Reading a saved session must never recreate its Keychain item.
+        if needsMigration { save() }
     }
 
     package func save() {
         var stored = account
         stored.sessionToken = ""
         stored.refreshToken = ""
-        if account.sessionToken.isEmpty { OFF42TokenKeychain.delete() }
-        else { OFF42TokenKeychain.write(access: account.sessionToken, refresh: account.refreshToken) }
+        // An unavailable keychain is not a logout. Only signOutLocally deletes credentials.
+        if !account.sessionToken.isEmpty {
+            let status = OFF42TokenKeychain.write(access: account.sessionToken, refresh: account.refreshToken)
+            guard status == errSecSuccess else {
+                errorMessage = (SecCopyErrorMessageString(status, nil) as String?) ?? NSError(domain: NSOSStatusErrorDomain, code: Int(status)).localizedDescription
+                return
+            }
+        }
         if let d = try? JSONEncoder().encode(stored) {
             try? d.write(to: fileURL, options: .atomic)
         }
@@ -401,6 +406,7 @@ package final class OFF42AccountStore: ObservableObject {
             completion(nil)
             return
         }
+        let session = account.refreshToken
         refreshWaiters.append(completion)
         guard refreshWaiters.count == 1 else { return }
         var req = URLRequest(url: url)
@@ -417,7 +423,7 @@ package final class OFF42AccountStore: ObservableObject {
             DispatchQueue.main.async {
                 guard let self else { return }
                 var token: String?
-                if let data, ((resp as? HTTPURLResponse)?.statusCode ?? 500) < 300,
+                if self.account.refreshToken == session, let data, ((resp as? HTTPURLResponse)?.statusCode ?? 500) < 300,
                    let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                    let access = obj["access_token"] as? String {
                     self.account.sessionToken = access
@@ -834,34 +840,35 @@ package struct OFF42ToolbarIconButton: View {
 enum OFF42TokenKeychain {
     private static let service = "cc.off42.account"
 
-    static func write(access: String, refresh: String) {
-        delete()
-        guard let data = try? JSONEncoder().encode([access, refresh]) else { return }
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: "login.dannie.cc",
-            kSecValueData as String: data,
-            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
-        ]
-        SecItemAdd(query as CFDictionary, nil)
+    private static var query: [String: Any] {
+        [kSecClass as String: kSecClassGenericPassword,
+         kSecAttrService as String: service,
+         kSecAttrAccount as String: "login.dannie.cc"]
+    }
+
+    static func write(access: String, refresh: String) -> OSStatus {
+        guard let data = try? JSONEncoder().encode([access, refresh]) else { return errSecParam }
+        let value = [kSecValueData as String: data]
+        let status = SecItemUpdate(query as CFDictionary, value as CFDictionary)
+        guard status == errSecItemNotFound else { return status }
+        var item = query
+        item[kSecValueData as String] = data
+        item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        let added = SecItemAdd(item as CFDictionary, nil)
+        return added == errSecDuplicateItem ? SecItemUpdate(query as CFDictionary, value as CFDictionary) : added
     }
 
     static func read() -> (access: String, refresh: String)? {
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: "login.dannie.cc",
-            kSecReturnData as String: true,
-            kSecMatchLimit as String: kSecMatchLimitOne,
-        ]
+        var request = query
+        request[kSecReturnData as String] = true
+        request[kSecMatchLimit as String] = kSecMatchLimitOne
         var item: CFTypeRef?
-        guard SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess, let data = item as? Data,
+        guard SecItemCopyMatching(request as CFDictionary, &item) == errSecSuccess, let data = item as? Data,
               let pair = try? JSONDecoder().decode([String].self, from: data), pair.count == 2 else { return nil }
         return (pair[0], pair[1])
     }
 
     static func delete() {
-        SecItemDelete([kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service] as CFDictionary)
+        SecItemDelete(query as CFDictionary)
     }
 }

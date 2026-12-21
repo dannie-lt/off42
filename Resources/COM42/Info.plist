@@ -17,7 +17,7 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>1.1.0</string>
+	<string>1.1.1</string>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>
@@ -30,21 +30,21 @@
 		</dict>
 	</array>
 	<key>CFBundleVersion</key>
-	<string>3</string>
+	<string>4</string>
 	<key>LSApplicationCategoryType</key>
 	<string>public.app-category.social-networking</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>14.0</string>
+	<key>NSCalendarsWriteOnlyAccessUsageDescription</key>
+	<string>COM42 adds the calls you schedule to your calendar. It does not read your events.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>COM42 uses the camera for video calls.</string>
+	<key>NSContactsUsageDescription</key>
+	<string>COM42 uses your contacts to start calls and chats quickly. Your address book is not uploaded.</string>
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>NSHumanReadableCopyright</key>
 	<string>© 2026 UAB DANNIE LT</string>
-	<key>NSCalendarsWriteOnlyAccessUsageDescription</key>
-	<string>COM42 adds the calls you schedule to your calendar. It does not read your events.</string>
-	<key>NSContactsUsageDescription</key>
-	<string>COM42 uses your contacts to start calls and chats quickly. Your address book is not uploaded.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>COM42 uses the microphone for audio and video calls.</string>
 </dict>

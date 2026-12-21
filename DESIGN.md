@@ -305,6 +305,10 @@ editing commands. In the web scanner, manual and assistant moves update the same
 
 The room title wraps in the lobby and on the stage. A short code identifies the room when the invitation contains no title. Pre-join device buttons have their own sizing and stack when the labels would overlap. During a call, size the controls to the space left after opening the inspector. Keep microphone, camera, chat and hang-up reachable. Position banners and video controls below the measured title area. A failed audio start keeps a visible retry action until playback succeeds.
 
+On narrow screens keep fullscreen and clean view discoverable. A tap on the stage restores controls. Keep recording status and the stop action visible in clean view. The overflow sheet provides camera switching, sharing, recording, reactions and avatar selection. Explain when the browser can only receive a presentation. Keep the last saved character when a meeting-only avatar is used. Show initials or a character whenever the camera is off.
+
+Focus belongs to the viewer. Request live video sized for the grid, full detail for the selected camera and a separate high-resolution stream for the presentation. Require all current participants to approve before starting a local recording. Stop on a change in membership. Show the save location or download action when finished.
+
 ### COM42 screen sharing (2026-12-21)
 
 The presenter keeps the camera stage and a live source card with the local source name, switch, stop and hide controls. The viewer starts with the shared image fitted to the stage and the speaker camera in the corner. Swap these views without changing the transmitted tracks. Fullscreen includes the picker, leave modal and chat. Remove focus when its owner leaves. A hidden browser call keeps its media active and identifies itself in the tab title. Restore on return to the tab, click or Escape.

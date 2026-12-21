@@ -9,7 +9,7 @@ const origin = live ? 'https://com.off42.cc' : 'http://127.0.0.1:8787';
 const url = origin + '/join/call-' + randomUUID().slice(0, 16);
 const title = 'Обсуждение проекта и план работ на следующую неделю — команда А + Б & QA';
 const titleHash = '#title=' + encodeURIComponent(title);
-const browser = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] });
+const browser = await chromium.launch({ args: ['--use-fake-device-for-media-stream', '--deny-permission-prompts', '--autoplay-policy=no-user-gesture-required'] });
 const errors = [];
 
 async function client(mac) {
