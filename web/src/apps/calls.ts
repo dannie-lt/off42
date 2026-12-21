@@ -880,7 +880,15 @@ function buildCalls() {
     quote.hidden = !replyTo;
     quote.querySelector('span')!.textContent = replyTo ? `${replyTo.sender}: ${replyTo.body}` : '';
     composer.querySelectorAll<HTMLButtonElement | HTMLTextAreaElement>('button, textarea').forEach((c) => (c.disabled = !!room.banned));
-    conversation.replaceChildren(head, list, ...(room.banned ? [el('p', { className: 'comm-note com-banned', role: 'status', textContent: t('com.error.banned') })] : []), composer);
+    // Keep the active composer mounted during polls so typing and IME composition continue.
+    const content = [head, list];
+    if (room.banned) content.push(el('p', { className: 'comm-note com-banned', role: 'status', textContent: t('com.error.banned') }));
+    if (composer === keepComposer) {
+      for (const child of Array.from(conversation.children)) if (child !== composer) child.remove();
+      composer.before(...content);
+    } else {
+      conversation.replaceChildren(...content, composer);
+    }
     list.scrollTop = atEnd ? list.scrollHeight : (scroller?.scrollTop ?? 0);
   }
 

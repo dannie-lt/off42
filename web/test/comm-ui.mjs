@@ -482,7 +482,14 @@ export async function checkCalls(browser, { app, origin, ready, foreign, errors 
     assert.equal(calls('create')[0].bearer, 'access-1');
     // Send a message and a file through the relay, with the account's bearer token.
     await page.fill('#calls .com-input', 'hello team');
-    await page.press('#calls .com-input', 'Enter');
+    // A relay refresh while typing must not steal focus or drop the draft.
+    const priorList = await page.waitForSelector('#calls .com-messages');
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await page.waitForFunction((list) => !list.isConnected, priorList, { timeout: 10_000 });
+    await priorList.dispose();
+    assert.ok(await page.locator('#calls .com-input').evaluate((field) => document.activeElement === field));
+    assert.equal(await page.inputValue('#calls .com-input'), 'hello team');
+    await page.keyboard.press('Enter');
     await page.waitForSelector('#calls .com-message.mine:has-text("hello team") .com-status:text-is("Sent")');
     assert.equal(calls('send')[0].body.body, 'hello team');
     assert.equal(calls('send')[0].bearer, 'access-1');
