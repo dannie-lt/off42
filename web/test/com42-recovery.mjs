@@ -13,6 +13,7 @@ async function endpoint(host) {
   page.on('pageerror',e=>errors.push(e.message));
   page.on('console',m=>{if(m.type()==='warning') console.log(m.text().slice(0,100))});
   // These tones are noise to the voice filter; com42-voice.mjs covers it.
+  await page.addInitScript(()=>{ if (location.search.includes('autojoin=1')) window.Com42Android={post(){}}; }); // the app's bridge
   await page.addInitScript(()=>localStorage.setItem('com42.voice','off'));
   await page.addInitScript(host=>{
     const media=async ({audio,video})=>{

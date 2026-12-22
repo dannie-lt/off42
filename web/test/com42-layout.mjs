@@ -35,6 +35,7 @@ async function person(index,viewport) {
   page.setDefaultTimeout(12000);
   page.on('pageerror',e=>errors.push(e.message));
   // These tones are noise to the voice filter; com42-voice.mjs covers it.
+  await page.addInitScript(()=>{ if (location.search.includes('autojoin=1')) window.Com42Android={post(){}}; }); // the app's bridge
   await page.addInitScript(()=>localStorage.setItem('com42.voice','off'));
   await page.addInitScript(devices,index);
   await page.goto(room + (index ? '?name=Guest'+index : '?autojoin=1&name=Host#hk='+randomUUID()));
@@ -188,6 +189,9 @@ try {
   assert.deepEqual(link,{seen:[false,false,true,false],screen:[1920,1920,1920]});
 
   // The network of one guest disappears for longer than the relay waits.
+  // setOffline stops only requests: WebRTC on this computer goes on. Tell the pages that no media arrives either.
+  // com42-resilience.mjs covers the other case, where media survives and the connection must stay.
+  for (const context of contexts) await context.pages()[0].evaluate(()=>{ mediaFlows = () => false; });
   const old = await id(guest);
   await contexts[1].setOffline(true);
   await guest.waitForFunction(()=>relayLost && byId('linkStatus').textContent.startsWith('Нет связи'));

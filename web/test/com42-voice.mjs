@@ -21,6 +21,7 @@ async function person(url, sample) {
   const page = await (await browser.newContext({viewport:{width:900,height:640}})).newPage();
   page.setDefaultTimeout(15000);
   page.on('pageerror',e=>errors.push(e.message));
+  await page.addInitScript(()=>{ if (location.search.includes('autojoin=1')) window.Com42Android={post(){}}; }); // the app's bridge
   await page.addInitScript(sample=>{
     const ac = new AudioContext({sampleRate:48000});
     window.mics = [];

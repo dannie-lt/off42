@@ -34,6 +34,7 @@ async function person(index) {
   page.setDefaultTimeout(20000);
   page.on('pageerror',e=>errors.push(e.message));
   page.on('request',r=>{ if (!r.url().startsWith(site) && /^http/.test(r.url())) outside.push(r.url()); });
+  await page.addInitScript(()=>{ if (location.search.includes('autojoin=1')) window.Com42Android={post(){}}; }); // the app's bridge
   await page.addInitScript(()=>localStorage.setItem('com42.voice','off'));
   await page.addInitScript(devices);
   await page.goto(room + (index ? '?name=Guest' : '?autojoin=1&audioOnly=1&name=Host#hk='+randomUUID()));

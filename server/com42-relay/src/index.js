@@ -146,9 +146,14 @@ const ROOM_ROUTES = {
   "POST unban": (s, slug, a, b) => s.unban(slug, a, b),
   "GET members": (s, slug, a) => s.listMembers(slug, a),
   "GET summary": async (s, slug, a) => (await s.summary(slug, a)) || { ok: false, status: 404, error: "not_found" },
-  "GET poll": (s, slug, a, b, url) => s.poll(slug, a, url.searchParams.get("peerId") || "", url.searchParams.get("chatOnly") === "1"),
-  "GET state": (s, slug, a, b, url) => s.poll(slug, a, url.searchParams.get("peerId") || "", url.searchParams.get("chatOnly") === "1"),
+  "GET poll": (s, slug, a, b, url) => s.poll(slug, a, url.searchParams.get("peerId") || "", url.searchParams.get("chatOnly") === "1", signalAck(url)),
+  "GET state": (s, slug, a, b, url) => s.poll(slug, a, url.searchParams.get("peerId") || "", url.searchParams.get("chatOnly") === "1", signalAck(url)),
 };
+
+function signalAck(url) {
+  const n = Number(url.searchParams.get("ack") ?? NaN);
+  return Number.isFinite(n) ? n : null;
+}
 
 export async function handle(request, env) {
   const url = new URL(request.url);

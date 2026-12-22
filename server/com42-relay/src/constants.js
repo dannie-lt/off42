@@ -36,7 +36,7 @@ export const SYSTEM_NOTE_TTL = 2 * HOUR;
 export const DIRECTORY_IDLE_TTL = 180 * DAY;
 export const DIRECTORY_SWEEP_INTERVAL = DAY;
 
-// --- Calls and presence (memory only) ---
+// --- Calls and presence ---
 /** An unanswered call invitation (ring) disappears after this. */
 export const CALL_RING_TTL = 45 * SECOND;
 /** Answers to a call (accept/decline/cancel) wait this long for the other side to poll. */
@@ -45,6 +45,13 @@ export const ONLINE_WINDOW = 45 * SECOND;
 export const IN_CALL_TTL = 60 * SECOND;
 export const PEER_STALE = 12 * SECOND;
 export const WAITING_STALE = 15 * SECOND;
+/** A silent peer stays listed as lost this long: its media may still flow although it cannot reach the relay. */
+export const LOST_PEER_WINDOW = 60 * SECOND;
+/** An unregistered room whose guest creator has been away this long gets the next person as its host. */
+export const ABSENT_CREATOR_TTL = 2 * MINUTE;
+/** The live call is stored on every change and at least this often; a record older than the window is not resumed. */
+export const CALL_SAVE_INTERVAL = 30 * SECOND;
+export const CALL_RESTORE_WINDOW = 90 * SECOND;
 /** An admitted participant whose connection was lost may return without a new approval. */
 export const REJOIN_WINDOW = 10 * MINUTE;
 

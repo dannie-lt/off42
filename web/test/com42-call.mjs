@@ -17,6 +17,7 @@ async function client(mac) {
   page.setDefaultTimeout(10000);
   page.on('pageerror', e => errors.push(e.message));
   // These tones are noise to the voice filter; com42-voice.mjs covers it.
+  await page.addInitScript(()=>{ if (location.search.includes('autojoin=1')) window.Com42Android={post(){}}; }); // the app's bridge
   await page.addInitScript(()=>localStorage.setItem('com42.voice','off'));
   await page.addInitScript(mac => {
     window.events = [];

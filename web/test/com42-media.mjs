@@ -45,6 +45,7 @@ async function peer(i) {
   page.setDefaultTimeout(9000);
   page.on('pageerror',e=>errors.push(e.message));
   // These tones are noise to the voice filter; com42-voice.mjs covers it.
+  await page.addInitScript(()=>{ if (location.search.includes('autojoin=1')) window.Com42Android={post(){}}; }); // the app's bridge
   await page.addInitScript(()=>localStorage.setItem('com42.voice','off'));
   await page.addInitScript(fixtures,i);
   await page.goto(url+(i?'?name=Peer'+i:'?autojoin=1&name=Host#hk='+randomUUID()));

@@ -311,6 +311,14 @@ Focus belongs to the viewer. Request live video sized for the grid, full detail 
 
 Weak connections use the stage status area. Keep the microphone usable while reducing video. Distinguish waiting for connectivity, sending delayed speech and hearing delayed speech. Show **Пропустить** while local speech is queued or catching up. Muting discards queued microphone audio. Reuse the existing voice track sender for an affected listener so that delayed and current speech cannot play over each other.
 
+### COM42 entering and interrupted calls (2026-12-22, local, not deployed)
+
+- In a browser the entry screen is always shown, with its button focused; `autojoin=1` skips it only inside an OFF42 app.
+- No microphone or camera stays on beyond what the controls show: push-to-talk ends with the window's focus, a late camera
+  is stopped if the choice has changed.
+- Trouble with the server alone changes nothing in the picture: tiles, sound and the host stay. "Связь восстановлена" is
+  shown only after a connection was really rebuilt.
+
 ### COM42 call views (2026-12-22, local, not deployed)
 
 Approved sketch: `design/com42/call-layouts.html`. `layoutStage()` in `web/com42-guest/index.html` places every tile and the presentation, so a change of view moves the same video. Do not place tiles with CSS grid rules.

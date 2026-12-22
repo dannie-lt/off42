@@ -15,6 +15,10 @@ import {
   MAX_SYSTEM_NOTES,
   MESSAGE_TTL,
   PEER_STALE,
+  LOST_PEER_WINDOW,
+  ABSENT_CREATOR_TTL,
+  CALL_RESTORE_WINDOW,
+  CALL_SAVE_INTERVAL,
   RECEIPT_TTL,
   ROOM_IDLE_TTL,
   ROOM_TOKEN_LIMIT,
@@ -65,22 +69,27 @@ export class CallRoom extends DurableObject {
     this.clock = () => Date.now();
     this.loaded = false;
     this.meta = null;            // { slug, creator, hostKeyHash, hostName, waitingRoom, createdAt, lastActivity, savedActivity }
-    this.members = new Map();    // principal -> { p, name, kind, joinedAt, lastSeen }
+    this.members = new Map();    // principal -> { p, name, kind, joinedAt, lastSeen, ok?: let into the call or the chat, no?: declined }
     this.bans = new Map();       // principal -> { name, at }
     this.messages = new Map();   // id -> message (stored as "msg:<id>")
     this.receipts = new Map();   // id -> { sender, to, acks, status, updatedAt } (stored in "receipts")
     this.files = new Map();      // fileId -> meta (stored as "filemeta:<id>")
     this.notes = [];             // system notes, memory only
     this.seq = 0;
-    // Live call (memory only)
+    // Live call. Peers and rights are also kept in "call", so a restart of this object does not end the call.
     this.peers = new Map();      // peerId -> { peerId, principal, name, lastSeen, sharingScreen, micMuted, camOff }
     this.waiting = new Map();    // peerId -> { peerId, principal, name, lastSeen, requestedAt, micMuted, camOff }
     this.rejected = new Set();
-    this.signals = new Map();
+    this.signals = new Map();      // peerId -> [{ n, id?, from, to, type, payload }], kept until the poll confirms n
+    this.signalNo = 0;
+    this.signalIds = new Set();    // ids of recent signals, against repeated requests
     this.strokes = [];
     this.noDraw = new Set();       // principals who may neither draw nor erase in this call
     this.drawLocked = false;       // only moderators draw
     this.dropped = new Map();      // principal -> when an admitted peer was lost without leaving
+    this.lost = new Map();         // peerId -> { principal, at }: silent peers whose media may still flow
+    this.callDirty = false;
+    this.callSaved = 0;
     this.endedForAll = false;
     this.hostPeerId = null;
     this.hostHasJoined = false;
@@ -121,7 +130,35 @@ export class CallRoom extends DurableObject {
     }
     const priv = privateRoomMembers(this.meta.slug);
     if (priv) for (const p of priv) if (!this.members.has(p)) this.members.set(p, { p, name: "", kind: "user", joinedAt: now, lastSeen: 0 });
+    this.restoreCall(all.get("call"));
     this.loaded = true;
+  }
+
+  /** The call as it was before this object restarted. Its peers get a fresh chance to poll; an old record only keeps rights. */
+  restoreCall(c) {
+    if (!c) return;
+    const now = this.clock();
+    this.hostHasJoined = !!c.hostHasJoined;
+    this.endedForAll = !!c.endedForAll;
+    this.closed = !!c.closed;
+    this.drawLocked = !!c.drawLocked;
+    for (const p of c.noDraw || []) this.noDraw.add(p);
+    for (const [p, at] of c.dropped || []) if (now - at < REJOIN_WINDOW) this.dropped.set(p, at);
+    if (now - c.at < CALL_RESTORE_WINDOW) {
+      for (const p of c.peers || []) this.peers.set(p.peerId, { ...p, lastSeen: now });
+      this.hostPeerId = this.peers.has(c.hostPeerId) ? c.hostPeerId : null;
+      this.wasActive = this.peers.size > 0;
+    } else if (now - c.at < REJOIN_WINDOW) {
+      for (const p of c.peers || []) this.dropped.set(p.principal, c.at);
+    }
+  }
+
+  async saveCall() {
+    this.callDirty = false;
+    this.callSaved = this.clock();
+    await this.ctx.storage.put("call", { at: this.callSaved, hostHasJoined: this.hostHasJoined, hostPeerId: this.hostPeerId,
+      endedForAll: this.endedForAll, closed: this.closed, drawLocked: this.drawLocked, noDraw: [...this.noDraw],
+      dropped: [...this.dropped], peers: [...this.peers.values()] });
   }
 
   async saveMeta() { await this.ctx.storage.put("meta", this.meta); }
@@ -196,8 +233,14 @@ export class CallRoom extends DurableObject {
     this.peers.clear();
     this.waiting.clear();
     this.signals.clear();
-    this.strokes = [];
+    this.signalIds.clear();
+    this.dropped.clear();
+    this.lost.clear();
+    this.resetDrawing();
     this.hostPeerId = null;
+    this.hostHasJoined = false;
+    this.wasActive = false;
+    this.callDirty = false;
   }
 
   // ---------- identity and membership ----------
@@ -228,23 +271,83 @@ export class CallRoom extends DurableObject {
     } else {
       this.members.set(auth.principal, { p: auth.principal, name: auth.name || "", kind: auth.kind, joinedAt: now, lastSeen: now });
       await this.saveMembers();
-      // Messages sent while nobody else was in the room wait for the first person who comes.
-      let opened = false;
-      for (const m of this.messages.values()) {
-        if (m.open && m.senderId !== auth.principal) {
-          m.open = false;
-          m.to = [auth.principal];
-          m.pending = [auth.principal];
-          const r = this.receipts.get(m.id);
-          if (r) r.to = [auth.principal];
-          await this.ctx.storage.put(`msg:${m.id}`, m);
-          opened = true;
-        }
-      }
-      if (opened) await this.saveReceipts();
     }
+    if (!this.chatShut(auth.principal)) await this.takeHeldMessages(auth.principal);
     await this.touch();
     return null;
+  }
+
+  /** Messages sent while nobody else was in the room wait for the first person who may read them. */
+  async takeHeldMessages(principal) {
+    let opened = false;
+    for (const m of this.messages.values()) {
+      if (!m.open || m.senderId === principal) continue;
+      m.open = false;
+      m.to = [principal];
+      m.pending = [principal];
+      const r = this.receipts.get(m.id);
+      if (r) r.to = [principal];
+      await this.ctx.storage.put(`msg:${m.id}`, m);
+      opened = true;
+    }
+    if (opened) await this.saveReceipts();
+  }
+
+  /**
+   * A room's chat is open to whoever holds the link until the host turns someone away. A declined person is then shut
+   * out, and because a guest can return under a new identity, so is every new guest nobody has let into the call.
+   */
+  chatShut(principal) {
+    if (this.isHost(principal) || privateRoomMembers(this.meta.slug)) return false;
+    const m = this.members.get(principal);
+    if (!m || m.ok) return false;
+    return !!m.no || (!!this.meta.guarded && m.kind === "guest");
+  }
+
+  async enterChat(auth) {
+    const err = await this.enter(auth);
+    if (err) return err;
+    return this.chatShut(auth.principal) ? fail(403, "not_admitted") : null;
+  }
+
+  /** From now on new guests need the host's approval for the chat too. People already in the room keep it. */
+  async guardChat(except) {
+    if (this.meta.guarded || privateRoomMembers(this.meta.slug)) return;
+    const waiting = new Set([...this.waiting.values()].map(w => w.principal));
+    for (const m of this.members.values()) if (m.p !== except && !waiting.has(m.p) && !m.no) m.ok = true;
+    this.meta.guarded = true;
+    await this.saveMeta();
+    await this.saveMembers();
+  }
+
+  /** Declined: no more messages, and those only this person was to get wait for someone else. */
+  async shutOut(principal) {
+    const m = this.members.get(principal);
+    if (!m || m.ok || this.isHost(principal)) return;
+    m.no = true;
+    let changed = false;
+    for (const msg of this.messages.values()) {
+      if (msg.senderId === principal || !msg.to.includes(principal)) continue;
+      msg.to = msg.to.filter(p => p !== principal);
+      msg.pending = msg.pending.filter(p => p !== principal);
+      const r = this.receipts.get(msg.id);
+      if (r) { r.to = r.to.filter(p => p !== principal); delete r.acks[principal]; changed = true; }
+      if (msg.to.length === 0) msg.open = true;
+      if (msg.to.length && msg.pending.length === 0) await this.deleteMessage(msg.id);
+      else await this.ctx.storage.put(`msg:${msg.id}`, msg);
+    }
+    if (changed) await this.saveReceipts();
+    await this.guardChat(principal);
+    await this.saveMembers();
+  }
+
+  async letIn(principal) {
+    const m = this.members.get(principal);
+    if (!m || (m.ok && !m.no)) return;
+    m.ok = true;
+    delete m.no;
+    await this.saveMembers();
+    await this.takeHeldMessages(principal);
   }
 
   /** Removes a member from the room and from every pending delivery; messages nobody else waits for are deleted. */
@@ -259,6 +362,9 @@ export class CallRoom extends DurableObject {
     for (const [id, p] of [...this.peers]) {
       if (p.principal === principal) this.kickPeer(id, "removed", "");
     }
+    this.dropped.delete(principal);
+    for (const [id, l] of [...this.lost]) if (l.principal === principal) this.lost.delete(id);
+    this.callDirty = true;
     for (const [id, w] of [...this.waiting]) if (w.principal === principal) { this.waiting.delete(id); this.rejected.add(id); }
     if (persist) await this.saveMembers();
   }
@@ -395,7 +501,7 @@ export class CallRoom extends DurableObject {
 
   async send(slug, auth, body = {}) {
     await this.ensureLoaded(slug);
-    const err = await this.enter(auth);
+    const err = await this.enterChat(auth);
     if (err) return err;
     const text = String(body.body || "").trim().slice(0, MAX_MESSAGE_CHARS);
     const fileId = body.fileId ? cleanId(body.fileId) : "";
@@ -414,7 +520,7 @@ export class CallRoom extends DurableObject {
       if (!file || file.uploader !== auth.principal || file.messageId) return fail(400, "unknown_file");
     }
     const now = this.clock();
-    const to = [...this.members.keys()].filter(p => p !== auth.principal && !this.bans.has(p));
+    const to = [...this.members.keys()].filter(p => p !== auth.principal && !this.bans.has(p) && !this.chatShut(p));
     const msg = {
       id, seq: ++this.seq, sender: auth.name || cleanName(body.sender) || "", senderId: auth.principal,
       body: text, timestampISO: hhmm(now), createdAt: now, expiresAt: now + MESSAGE_TTL,
@@ -453,7 +559,7 @@ export class CallRoom extends DurableObject {
 
   async ack(slug, auth, body = {}) {
     await this.ensureLoaded(slug);
-    const err = await this.enter(auth);
+    const err = await this.enterChat(auth);
     if (err) return err;
     const rank = RANK[body.status] || RANK.delivered;
     const ids = Array.isArray(body.messageIds) ? body.messageIds.slice(0, 500).map(x => cleanId(x)) : [];
@@ -483,7 +589,7 @@ export class CallRoom extends DurableObject {
 
   async react(slug, auth, body = {}) {
     await this.ensureLoaded(slug);
-    const err = await this.enter(auth);
+    const err = await this.enterChat(auth);
     if (err) return err;
     const m = this.messages.get(cleanId(body.messageId));
     if (!m || !this.visibleTo(m, auth.principal)) return fail(404, "not_found");
@@ -501,7 +607,7 @@ export class CallRoom extends DurableObject {
   /** Only the author, or the room's host, may delete a message. */
   async deleteMsg(slug, auth, body = {}) {
     await this.ensureLoaded(slug);
-    const err = await this.enter(auth);
+    const err = await this.enterChat(auth);
     if (err) return err;
     const id = cleanId(body.messageId);
     const m = this.messages.get(id);
@@ -517,7 +623,7 @@ export class CallRoom extends DurableObject {
 
   async storeFile(slug, auth, body = {}) {
     await this.ensureLoaded(slug);
-    const err = await this.enter(auth);
+    const err = await this.enterChat(auth);
     if (err) return err;
     const fileId = cleanId(body.fileId) || crypto.randomUUID();
     const b64 = String(body.dataBase64 || "").replace(/\s+/g, "");
@@ -546,7 +652,7 @@ export class CallRoom extends DurableObject {
 
   async fetchFile(slug, auth, rawId) {
     await this.ensureLoaded(slug);
-    const err = await this.enter(auth);
+    const err = await this.enterChat(auth);
     if (err) return err;
     const fileId = cleanId(rawId);
     const meta = this.files.get(fileId);
@@ -612,6 +718,7 @@ export class CallRoom extends DurableObject {
       const name = this.members.get(target)?.name || "";
       this.bans.set(target, { name, at: this.clock() });
       await this.saveBans();
+      if (target.startsWith("g:")) await this.guardChat(target);
       await this.dropMember(target);
       if (target.startsWith("g:") && !this.meta.waitingRoom) { this.meta.waitingRoom = true; await this.saveMeta(); }
       this.pushSystem("banned", [name], name ? `${name} was banned from the room` : "A participant was banned from the room");
@@ -629,7 +736,7 @@ export class CallRoom extends DurableObject {
 
   async listMembers(slug, auth) {
     await this.ensureLoaded(slug);
-    const err = await this.enter(auth);
+    const err = await this.enterChat(auth);
     if (err) return err;
     const host = this.isHost(auth.principal);
     const members = [...this.members.values()].map(m => ({ id: publicId(m.p), kind: m.kind, name: m.name,
@@ -651,10 +758,18 @@ export class CallRoom extends DurableObject {
     return this.isHost(principal) || this.hostPeerId === null || this.hostPeerId === actorPeerId;
   }
 
+  /** Numbers grow with the clock, so they keep growing after a restart of this object. */
+  addSignal(sig) {
+    const n = this.signalNo = Math.max(this.signalNo + 1, this.clock());
+    const q = this.signals.get(sig.to) || [];
+    q.push({ n, ...sig });
+    this.signals.set(sig.to, q.slice(-200));
+  }
+
   kickPeer(peerId, type, by) {
-    const q = this.signals.get(peerId) || [];
-    q.push({ from: "", to: peerId, type: type === "removed" ? "kicked" : type, payload: JSON.stringify({ by }) });
-    this.signals.set(peerId, q);
+    this.addSignal({ from: "", to: peerId, type: type === "removed" ? "kicked" : type, payload: JSON.stringify({ by }) });
+    this.lost.delete(peerId);
+    this.callDirty = true;
     const kicked = this.peers.get(peerId);
     if (kicked) this.dropped.delete(kicked.principal);
     this.peers.delete(peerId);
@@ -669,10 +784,13 @@ export class CallRoom extends DurableObject {
       if (now - p.lastSeen > PEER_STALE) {
         if (id === this.hostPeerId) hostTimedOut = true;
         this.dropped.set(p.principal, now);
+        this.lost.set(id, { principal: p.principal, at: now });
+        this.callDirty = true;
         this.peers.delete(id);
         this.signals.delete(id);
       }
     }
+    for (const [id, l] of this.lost) if (now - l.at > LOST_PEER_WINDOW) this.lost.delete(id);
     for (const [id, w] of this.waiting) if (now - w.lastSeen > WAITING_STALE) this.waiting.delete(id);
     if (hostTimedOut) {
       this.hostPeerId = null;
@@ -691,6 +809,7 @@ export class CallRoom extends DurableObject {
     this.strokes = [];
     this.noDraw.clear();
     this.drawLocked = false;
+    this.callDirty = true;
   }
 
   /** The drawing is common: strokes have no owner. Moderators can stop anyone from drawing and erasing. */
@@ -710,6 +829,22 @@ export class CallRoom extends DurableObject {
     return { peerId: w.peerId, name: w.name, lastSeen: w.lastSeen, requestedAt: w.requestedAt };
   }
 
+  /**
+   * A guest who opened an unregistered room is recognised only by that browser tab. When the tab is gone and the call is
+   * empty, the next person becomes the host: otherwise nobody could ever let anyone in.
+   */
+  async replaceAbsentCreator(principal) {
+    const c = this.meta.creator;
+    if (!c || !c.startsWith("g:") || c === principal || this.meta.hostKeyHash || this.peers.size) return false;
+    const seen = Math.max(this.members.get(c)?.lastSeen || 0, this.dropped.get(c) || 0);
+    if (this.clock() - seen < ABSENT_CREATOR_TTL) return false;
+    if (this.members.get(principal)?.no) return false;
+    this.meta.creator = principal;
+    this.meta.hostName = "";
+    await this.saveMeta();
+    return true;
+  }
+
   async join(slug, auth, body = {}) {
     await this.ensureLoaded(slug);
     const err = await this.enter(auth);
@@ -725,6 +860,7 @@ export class CallRoom extends DurableObject {
       this.meta.creator = auth.principal;
       await this.saveMeta();
     }
+    await this.replaceAbsentCreator(auth.principal);
     const isHost = this.isHost(auth.principal);
     const hostNotYetArrived = Boolean(this.meta.creator && !this.hostHasJoined && !isHost);
     const now = this.clock();
@@ -738,9 +874,12 @@ export class CallRoom extends DurableObject {
       return { ok: true, status: "waiting", hostPresent: this.hostPeerId !== null, hostName: this.meta.hostName,
         waitingRoom: this.meta.waitingRoom };
     }
+    await this.letIn(auth.principal);
     this.closed = false;
     this.endedForAll = false;
     this.dropped.delete(auth.principal);
+    this.lost.delete(peerId);
+    const resumed = this.peers.has(peerId);
     this.wasActive = true;
     this.waiting.delete(peerId);
     this.rejected.delete(peerId);
@@ -751,7 +890,8 @@ export class CallRoom extends DurableObject {
     }
     this.peers.set(peerId, { peerId, principal: auth.principal, name, lastSeen: now, sharingScreen: false,
       micMuted: !!body.micMuted, camOff: !!body.camOff });
-    this.pushSystem(isHost ? "host_joined" : "joined", [name], isHost ? `${name} joined as the host` : `${name} joined the call`);
+    await this.saveCall();
+    if (!resumed) this.pushSystem(isHost ? "host_joined" : "joined", [name], isHost ? `${name} joined as the host` : `${name} joined the call`);
     return { ok: true, status: "admitted", peers: [...this.peers.values()].map(p => this.peerView(p)),
       waiting: this.canModerateCall(peerId, auth.principal) ? [...this.waiting.values()].map(w => this.waitingView(w)) : [],
       hostPeerId: this.hostPeerId, isHost, waitingRoom: this.meta.waitingRoom };
@@ -764,25 +904,28 @@ export class CallRoom extends DurableObject {
     this.pruneStale();
     if (!this.canModerateCall(body.actorId, auth.principal)) return fail(403, "host_only");
     const actor = this.peers.get(body.actorId);
-    const admitOne = (id, w) => {
+    const admitOne = async (id, w) => {
+      await this.letIn(w.principal);
+      this.callDirty = true;
       this.waiting.delete(id);
       this.peers.set(id, { peerId: id, principal: w.principal, name: w.name, lastSeen: this.clock(), sharingScreen: false,
         micMuted: !!w.micMuted, camOff: !!w.camOff });
     };
     if (body.admitAll) {
       let count = 0;
-      for (const [id, w] of [...this.waiting]) { admitOne(id, w); count++; }
+      for (const [id, w] of [...this.waiting]) { await admitOne(id, w); count++; }
       if (count) this.pushSystem("admitted_all", [actor.name, String(count)], `${actor.name} let everyone in (${count}).`);
       return { ok: true, admitted: count };
     }
     const w = this.waiting.get(body.targetId);
     if (!w) return fail(404, "not_waiting");
     if (body.allow !== false) {
-      admitOne(body.targetId, w);
+      await admitOne(body.targetId, w);
       this.pushSystem("admitted", [actor.name, w.name], `${actor.name} let ${w.name} in.`);
     } else {
       this.waiting.delete(body.targetId);
       this.rejected.add(body.targetId);
+      await this.shutOut(w.principal);
       this.pushSystem("declined", [actor.name, w.name], `${actor.name} declined ${w.name}.`);
     }
     return { ok: true };
@@ -813,6 +956,7 @@ export class CallRoom extends DurableObject {
     if (body.newSource === true && p.sharingScreen) this.strokes = [];   // marks belong to the previous picture
     if (typeof body.micMuted === "boolean") p.micMuted = body.micMuted;
     if (typeof body.camOff === "boolean") p.camOff = body.camOff;
+    this.callDirty = true;
     return { ok: true };
   }
 
@@ -824,14 +968,20 @@ export class CallRoom extends DurableObject {
     if (!this.canModerateCall(body.actorId, auth.principal)) return fail(403, "host_only");
     if (body.action === "draw_lock" || body.action === "draw_unlock") {
       this.drawLocked = body.action === "draw_lock";
+      this.callDirty = true;
       return { ok: true, drawLocked: this.drawLocked };
     }
     const actor = this.peers.get(body.actorId);
     const target = this.peers.get(body.targetId);
+    const gone = !target && body.action === "kick" && this.lost.get(body.targetId);
+    if (gone && !this.isHost(gone.principal)) {   // silent for a moment, but could return without approval
+      this.dropped.delete(gone.principal);
+      this.kickPeer(body.targetId, "kicked", actor.name);
+      return { ok: true };
+    }
     if (!target || body.actorId === body.targetId) return fail(404, "not_found");
     // In a call without its host, nobody may act on the room's creator.
     if (this.isHost(target.principal) && !this.isHost(auth.principal)) return fail(403, "host_only");
-    const q = this.signals.get(body.targetId) || [];
     const payload = JSON.stringify({ by: actor.name });
     if (body.action === "kick") {
       this.kickPeer(body.targetId, "kicked", actor.name);
@@ -841,18 +991,19 @@ export class CallRoom extends DurableObject {
     if (body.action === "draw_off" || body.action === "draw_on") {
       if (body.action === "draw_off") this.noDraw.add(target.principal);
       else this.noDraw.delete(target.principal);
+      this.callDirty = true;
       return { ok: true };
     }
     if (body.action === "force_mute") {
       target.micMuted = true;
-      q.push({ from: body.actorId, to: body.targetId, type: "force_mute", payload });
-      this.signals.set(body.targetId, q);
+      this.callDirty = true;
+      this.addSignal({ from: body.actorId, to: body.targetId, type: "force_mute", payload });
       return { ok: true };
     }
     if (body.action === "stop_share") {
       target.sharingScreen = false;
-      q.push({ from: body.actorId, to: body.targetId, type: "stop_share", payload });
-      this.signals.set(body.targetId, q);
+      this.callDirty = true;
+      this.addSignal({ from: body.actorId, to: body.targetId, type: "stop_share", payload });
       return { ok: true };
     }
     return fail(400, "unknown_action");
@@ -870,9 +1021,7 @@ export class CallRoom extends DurableObject {
     if (allowEndForAll) {
       for (const id of this.peers.keys()) {
         if (id === peerId) continue;
-        const q = this.signals.get(id) || [];
-        q.push({ from: peerId, to: id, type: "room_closed", payload: "{}" });
-        this.signals.set(id, q);
+        this.addSignal({ from: peerId, to: id, type: "room_closed", payload: "{}" });
       }
       for (const id of this.waiting.keys()) this.rejected.add(id);
       this.peers.clear();
@@ -882,6 +1031,7 @@ export class CallRoom extends DurableObject {
       this.closed = true;
       this.endedForAll = true;
       this.dropped.clear();
+      this.lost.clear();
       this.resetDrawing();
       this.pushSystem("ended_for_all", [leaver], `${leaver} ended the call for everyone.`);
     } else {
@@ -898,6 +1048,7 @@ export class CallRoom extends DurableObject {
         this.pushSystem("left", [leaver], `${leaver} left the call`);
       }
     }
+    await this.saveCall();
     return { ok: true, hostPeerId: this.hostPeerId };
   }
 
@@ -908,10 +1059,15 @@ export class CallRoom extends DurableObject {
     const from = this.peers.get(body.from);
     if (!from || from.principal !== auth.principal) return fail(403, "not_your_peer");
     if (!body.to || !this.peers.has(body.to) || !body.type) return fail(400, "bad_signal");
-    if (!["offer", "answer", "ice", "reaction"].includes(body.type)) return fail(400, "bad_signal");
-    const q = this.signals.get(body.to) || [];
-    q.push({ from: body.from, to: body.to, type: body.type, payload: String(body.payload || "").slice(0, 64000) });
-    this.signals.set(body.to, q.slice(-200));
+    if (!["offer", "answer", "ice", "reaction", "renew"].includes(body.type)) return fail(400, "bad_signal");
+    const id = cleanId(body.id);
+    if (id) {   // the sender repeats a request whose answer was lost
+      const key = `${body.from}:${id}`;
+      if (this.signalIds.has(key)) return { ok: true };
+      this.signalIds.add(key);
+      if (this.signalIds.size > 1000) this.signalIds.delete(this.signalIds.values().next().value);
+    }
+    this.addSignal({ from: body.from, to: body.to, type: body.type, payload: String(body.payload || "").slice(0, 64000) });
     return { ok: true };
   }
 
@@ -947,7 +1103,8 @@ export class CallRoom extends DurableObject {
       lastMessage: last ? { sender: last.sender, body: last.body || last.attachmentName || "", timestampISO: last.timestampISO } : null };
   }
 
-  async poll(slug, auth, peerId, chatOnly) {
+  /** `ack`: the number of the last signal the page has handled. Without it (older pages) signals go out once. */
+  async poll(slug, auth, peerId, chatOnly, ack = null) {
     await this.ensureLoaded(slug);
     const err = await this.enter(auth);
     if (err) return err;
@@ -958,27 +1115,36 @@ export class CallRoom extends DurableObject {
       if (own) own.lastSeen = now;
     }
     this.pruneStale();
+    if (this.callDirty || (this.peers.size && now - this.callSaved > CALL_SAVE_INTERVAL)) await this.saveCall();
+    const shut = this.chatShut(auth.principal);
     if (chatOnly || !peerId) {
-      return { ok: true, status: "chat", activeCallPeers: this.peers.size, messages: this.chatFor(auth.principal),
+      return { ok: true, status: "chat", activeCallPeers: this.peers.size, messages: shut ? [] : this.chatFor(auth.principal),
         receipts: this.receiptsFor(auth.principal), closed: this.closed, isHost: this.isHost(auth.principal) };
     }
     if (this.rejected.has(peerId)) {
       this.rejected.delete(peerId);
       return { ok: true, status: "rejected", peers: [], signals: [], messages: [], strokes: [], closed: this.closed };
     }
+    if (this.waiting.has(peerId) && await this.replaceAbsentCreator(auth.principal)) {
+      const w = this.waiting.get(peerId);
+      await this.join(slug, auth, { peerId, sender: w.name, micMuted: w.micMuted, camOff: w.camOff });
+    }
     if (this.waiting.has(peerId)) {
       return { ok: true, status: "waiting", hostPresent: this.hostPeerId !== null, hostName: this.meta.hostName,
         waitingRoom: this.meta.waitingRoom, peers: [], signals: [], messages: [], strokes: [], closed: this.closed };
     }
-    const sigs = this.signals.get(peerId) || [];
-    this.signals.delete(peerId);
+    let sigs = this.signals.get(peerId) || [];
+    if (ack !== null && this.peers.has(peerId)) {
+      sigs = sigs.filter(x => x.n > ack);
+      if (sigs.length) this.signals.set(peerId, sigs); else this.signals.delete(peerId);
+    } else this.signals.delete(peerId);
     if (!this.peers.has(peerId)) {
       return { ok: true, status: "removed", peers: [], waiting: [], hostPeerId: this.hostPeerId,
         waitingRoom: this.meta.waitingRoom, signals: sigs, messages: [], strokes: [], closed: this.closed,
         ended: this.endedForAll };
     }
     return {
-      ok: true, status: "admitted", peers: [...this.peers.values()].map(p => this.peerView(p)),
+      ok: true, status: "admitted", peers: [...this.peers.values()].map(p => this.peerView(p)), lost: [...this.lost.keys()],
       waiting: this.canModerateCall(peerId, auth.principal) ? [...this.waiting.values()].map(w => this.waitingView(w)) : [],
       hostPeerId: this.hostPeerId, isHost: this.isHost(auth.principal), waitingRoom: this.meta.waitingRoom,
       signals: sigs, messages: this.chatFor(auth.principal), strokes: this.strokes, drawLocked: this.drawLocked, closed: this.closed,

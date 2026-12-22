@@ -40,11 +40,15 @@ Account deletion, contact changes and everything else about the account happen o
 | Delivery receipts (sent/delivered/read per message id) | CallRoom storage | 30 days after their last change |
 | Room: organizer (`sub` or guest id), SHA-256 of the host key, waiting-room setting, members (`sub`/guest id and name), bans | CallRoom storage | the whole room is deleted after **30 days** without any request from any member; a guest member drops out 12 hours after its last request |
 | System notes ("X joined the call") | memory only | 2 hours, at most 50 |
-| Live call state (peers, waiting room, signals, annotation strokes) | memory only | while the call lasts (a peer that stops polling for 12 s is dropped) |
+| Live call: peers (peer id, `sub`/guest id, name, microphone/camera/screen flags), drawing rights, people who lost the connection | CallRoom storage, so that a restart of the relay does not end the call | rewritten on every change and every 30 s; not resumed when older than 90 s; the last record stays until the next call or the deletion of the room |
+| Waiting room, WebRTC signals, annotation strokes | memory only | while the call lasts (a peer that stops polling for 12 s is dropped) |
 
 Intended recipients of a message are the room's members when it was sent, except the sender and banned people. A
 direct-message room `dm-<subA>-<subB>` admits only those two accounts and Saved Messages `saved-<sub>` only its owner;
-everything else is open to anyone holding the link. A message sent while nobody else is in a room waits for the first
+everything else is open to anyone holding the link, until the host turns someone away. A person declined at the door has
+no chat, members list or files; after the first refusal or guest ban the same holds for every new guest whom nobody has
+let into the call, because a guest can return under a new identity. Signed-in accounts that were not declined, people
+who were already in the room and the host are not affected. A message sent while nobody else is in a room waits for the first
 person who comes. Retention runs from Durable Object alarms; the values are constants in `src/constants.js`.
 
 The relay never stores email addresses, phone numbers, phone/email hashes, address books, passwords or sessions. Data

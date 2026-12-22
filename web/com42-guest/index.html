@@ -852,7 +852,7 @@
         <span>Микрофон</span>
       </button>
     </div>
-    <button class="btn-primary btn-full" onclick="joinCall()">Войти в звонок</button>
+    <button id="joinBtn" class="btn-primary btn-full" onclick="joinCall()">Войти в звонок</button>
   </div>
 </div>
 
@@ -1629,7 +1629,8 @@ async function ensureRoomToken(force = false) {
   }
   if (!r) return false;
   const data = await r.json().catch(() => ({}));
-  if (!r.ok) { roomAccessDenied(data.error); return false; }
+  // Only a refusal ends a call that is running; a busy or restarting relay is asked again later.
+  if (!r.ok) { if (r.status === 403 || (!joined && r.status < 500)) roomAccessDenied(data.error); return false; }
   roomToken = data.token; roomTokenExpiresAt = data.expiresAt; myPrincipal = data.principal || ''; amHost = !!data.isHost;
   remember('com42_rt_', roomToken);
   return true;
@@ -1644,6 +1645,7 @@ function roomAccessDenied(code) {
   const t = texts[code] || ['Нет доступа', 'Не удалось подключиться к комнате.'];
   if (joined) finishCleanup(true, t[0], t[1]);
   else {
+    joinRun++; joining = false;
     document.getElementById('endedTitle').textContent = t[0];
     document.getElementById('endedDesc').textContent = t[1];
     document.getElementById('lobby').classList.add('hidden');
@@ -1655,7 +1657,7 @@ function roomAccessDenied(code) {
 async function api(action, payload, method = 'POST', keepalive = false) {
   if (!(await ensureRoomToken())) return null;
   // A request started on a network that has gone must not hold up the next one.
-  const limit = method === 'GET' && AbortSignal.timeout ? AbortSignal.timeout(8000) : undefined;
+  const limit = (method === 'GET' || action === 'signal') && AbortSignal.timeout ? AbortSignal.timeout(8000) : undefined;
   const opts = { method, keepalive, signal: limit, headers: { Authorization: 'Bearer ' + roomToken } };
   if (payload !== undefined) { opts.headers['Content-Type'] = 'application/json'; opts.body = JSON.stringify(payload); }
   let r = await fetch(apiPath(action), opts).catch(() => null);
@@ -1676,7 +1678,7 @@ if (params.get('name')) document.getElementById('nameInput').value = params.get(
 // updated clients without sending it to older single-video pages.
 function newPeerId() { return (crypto.randomUUID?.() || 'p-' + Math.random().toString(36).slice(2) + Date.now()) + '-s2'; }
 let myPeerId = newPeerId();
-const departed = new Set();
+const departed = new Map();   // peerId -> { final, at: relay time, sdp: their closed connection }
 let iceConfig = {
   iceServers: [
     { urls: 'stun:stun.cloudflare.com:3478' },
@@ -1685,6 +1687,7 @@ let iceConfig = {
   ]
 };
 let myName = 'Гость';
+const insideApp = !!(window.webkit?.messageHandlers?.com42 || window.Com42Android);
 const startAudioOnly = params.get('audioOnly') === '1';
 const callingName = params.get('callingName') || '';
 let preMicMuted = false, preCamOff = startAudioOnly, micMuted = false, camOff = startAudioOnly;
@@ -1968,7 +1971,7 @@ async function failScene(s,why) {
   console.warn('COM42: background unavailable',why);
   showToast('Не получилось сменить фон. Камера выключена');
   if (!byId('sceneDialog').classList.contains('hidden')) closeSheet('sceneDialog');
-  if (camOff) closeScene(true); else await toggleCam();
+  if (camOff) closeScene(true); else await cameraOff();
 }
 // The same camera with another background, or without one.
 function redressCamera() {
@@ -1987,7 +1990,11 @@ function useCamera(track) {
   const lv = byId('localVideo');
   lv.srcObject = localStream; lv.classList.toggle('mirrored',facingMode === 'user'); lv.play().catch(()=>{});
   if (!byId('sceneDialog').classList.contains('hidden')) showScenePreview();
-  for (const entry of peers.values()) if (entry.dual || !screenStream) entry.cameraSender?.replaceTrack(track).then(()=>applyViews(entry)).catch(()=>showToast('Не удалось сменить камеру'));
+  for (const entry of peers.values()) if (entry.dual || !screenStream) entry.cameraSender?.replaceTrack(track).then(()=>applyViews(entry)).catch(()=>{
+    // Never leave this person with the previous picture: it may be the room behind a chosen background.
+    entry.cameraSender.replaceTrack(null).catch(()=>{});
+    showToast('Не удалось сменить камеру');
+  });
 }
 function showScenePreview() {
   const v = byId('scenePreview'), track = !camOff && scene?.track;
@@ -2053,12 +2060,12 @@ async function setCamMode(mode) {
   if (mode === 'camera' || mode === 'scene') {
     const first = mode === 'scene' && !lastBackdrop;
     setBackdrop(mode === 'scene' ? lastBackdrop || 'blur' : '');
-    if (camOff) await toggleCam();
+    if (camOff) await cameraOn();
     if (first && !camOff) openScenes();
     return;
   }
   setOffMode(mode);
-  if (!camOff) await toggleCam();
+  if (!camOff || cameraOpening) await cameraOff();
   if (mode === 'live' && !avatar) openAvatar();
   showMyPersona();
 }
@@ -2351,6 +2358,10 @@ async function sampleLink(id,entry) {
     if (!joined || peers.get(id)!==entry || entry.com42Hidden) return;
     // Report actual RTP packet progress, never microphone amplitude. Silence
     // is not a broken connection. Older clients simply ignore this message.
+    let packets=0;
+    for (const r of stats.values()) if (r.type==='inbound-rtp') packets+=r.packetsReceived||0;
+    if (packets>(entry.packets||0)) entry.mediaAt=performance.now();
+    entry.packets=packets;
     for (const r of stats.values()) {
       if (r.type!=='inbound-rtp' || r.kind!=='audio' || !r.packetsReceived) continue;
       if (r.packetsReceived!==entry.inPackets && entry.channel?.bufferedAmount<1024 &&
@@ -2432,7 +2443,7 @@ function applyViews(entry) {
 }
 function controlMessage(id,entry,text) {
   if (peers.get(id)!==entry || typeof text!=='string' || text.length>110) return;
-  if (text==='leave') return peerDeparted(id,entry);
+  if (text==='leave') return peerDeparted(id,entry,true);
   const [kind,value,extra]=text.split(':');
   if (kind==='speech') {
     if (value==='heard') heardSpeech(entry);
@@ -2799,10 +2810,17 @@ window.addEventListener('keydown', (e) => {
 });
 window.addEventListener('keyup', (e) => {
   if (e.code === 'Space' && pttActive) {
-    pttActive = false;
-    applyLocalMediaState();
+    endPushToTalk();
   }
 });
+// The key may be released in another window, where this page cannot hear it.
+function endPushToTalk() {
+  if (!pttActive) return;
+  pttActive = false;
+  applyLocalMediaState();
+}
+window.addEventListener('blur', endPushToTalk);
+document.addEventListener('visibilitychange', () => { if (document.hidden) endPushToTalk(); });
 
 // Draggable self PiP (works with mouse & touch!)
 (() => {
@@ -3063,8 +3081,11 @@ function applyLocalMediaState() {
   postNativeCallState();
 }
 
+let joinRun = 0, joining = false;
 async function joinCall() {
-  if (joined) return;
+  if (joined || joining) return;
+  const run = ++joinRun;
+  joining = true;
   myPeerId = newPeerId();
   departed.clear();
   myName = (document.getElementById('nameInput').value || 'Гость').trim();
@@ -3074,9 +3095,19 @@ async function joinCall() {
   document.getElementById('lobby').classList.add('hidden');
   document.getElementById('statusText').textContent = callingName ? ('Зовём ' + callingName + '…') : 'Подключение…';
 
-  if (!(await ensureRoomToken(true))) return;
+  for (let tries = 1; !(await ensureRoomToken(true)); tries++) {
+    if (run !== joinRun) return;
+    if (tries >= 3 && !insideApp) { joining = false; byId('lobby').classList.remove('hidden'); showToast('Нет связи. Проверьте интернет и войдите ещё раз'); return; }
+    byId('statusText').textContent = 'Нет связи. Пробуем ещё раз…';
+    await new Promise(done => setTimeout(done, 2000));
+    if (run !== joinRun) return;
+  }
+  if (run !== joinRun) return;
   await loadIceConfig();
-  localStream = await acquireCamera(facingMode, camOff);
+  if (run !== joinRun) return;
+  const stream = await acquireCamera(facingMode, camOff);
+  if (run !== joinRun) { stream?.getTracks().forEach(t => t.stop()); return; }
+  localStream = stream;
   if (localStream) {
     const lv = document.getElementById('localVideo');
     lv.srcObject = localStream; lv.play().catch(() => {});
@@ -3088,10 +3119,12 @@ async function joinCall() {
   document.getElementById('micError').classList.toggle('hidden', !!localStream?.getAudioTracks().length);
   applyLocalMediaState();
 
-  joined = true;
+  joined = true; joining = false;
   rememberMode();
   startVoice();
+  const session = myPeerId;
   const r = await api('join', { peerId: myPeerId, sender: myName, micMuted, camOff }).catch(() => null);
+  if (run !== joinRun || !joined) { if (r?.ok) api('leave', { peerId: session, endForAll: false }).catch(() => {}); return; }
 
   if (r && r.ok) {
     const data = await r.json();
@@ -3145,9 +3178,11 @@ function removePeer(id) {
   updateAudioBanner();
 }
 
-function peerDeparted(id, entry) {
+// Someone who said "leave" is gone. A connection that only closed usually means a closed tab, but the same person may
+// also be connecting anew: an offer from a new connection, or a later sign of life at the relay, brings them back.
+function peerDeparted(id, entry, final = false) {
   if (peers.get(id) !== entry) return;
-  departed.add(id);
+  departed.set(id, { final, at: relayTime, sdp: sdpSession(entry.pc.remoteDescription?.sdp) });
   latestPeers = latestPeers.filter(p => p.peerId !== id);
   removePeer(id);
   refreshStage();
@@ -3159,7 +3194,7 @@ function bindCallChannel(id, entry, channel) {
   if (channel.label !== 'com42-call' || entry.channel) { channel.close(); return; }
   entry.channel = channel;
   // Closing a tab can destroy its JS context before pagehide or keepalive runs.
-  // A closed channel is final. A temporary ICE disconnect keeps the tile reconnectable.
+  // A closed channel removes the tile at once. A temporary ICE disconnect keeps the tile reconnectable.
   channel.onclose = () => {
     if (entry.pc.iceConnectionState !== 'failed') peerDeparted(id, entry);
   };
@@ -3242,7 +3277,7 @@ function createPeerEntry(remoteId, remoteName) {
   tileEl.appendChild(audioEl);
   const entry = {
     pc, name: remoteName, tileEl, videoEl, audioEl, badgeEl, dual: remoteId.endsWith('-s2'),
-    pendingIce: [], makingOffer: false, iceRestarted: false,
+    pendingIce: [], makingOffer: false, born: performance.now(), offeredAt: performance.now(), mediaAt: 0,
     // Existing Mac and iOS clients set this property when screening a blocked peer.
     set com42Hidden(hidden) {
       if (hidden && !audioEl.muted) {
@@ -3320,14 +3355,7 @@ async function restartIce(id, entry) {
   entry.iceTries = (entry.iceTries || 0) + 1;
   restartIceSoon(id, entry);
   if (navigator.onLine === false || relayLost || entry.makingOffer) return;
-  try {
-    entry.makingOffer = true;
-    if (entry.pc.signalingState === 'have-local-offer') await entry.pc.setLocalDescription({ type: 'rollback' });
-    if (entry.pc.signalingState !== 'stable') return;
-    await entry.pc.setLocalDescription(await entry.pc.createOffer({ iceRestart: true }));
-    await sendSignal(id, 'offer', JSON.stringify(entry.pc.localDescription));
-  } catch (error) { console.warn('COM42: ICE restart failed', error.name); }
-  finally { entry.makingOffer = false; }
+  await makeOffer(id, entry, true);
 }
 window.addEventListener('online', () => {
   if (!joined) return;
@@ -3350,9 +3378,13 @@ async function rejoinCall() {
   if (!joined || rejoining) return;
   rejoining = true;
   recordingRosterChanged();
-  for (const [id, entry] of [...peers]) { peers.delete(id); closePeer(entry); }
+  // Only the relay was out of reach: the same call goes on, and working connections stay.
+  const resume = [...peers.values()].some(mediaFlows);
+  const drop = keep => { for (const [id, entry] of [...peers]) if (!keep(entry)) { peers.delete(id); closePeer(entry); } };
+  drop(entry => resume && mediaFlows(entry));
+  if (!resume) myPeerId = newPeerId();
   departed.clear(); latestPeers = [];
-  const session = myPeerId = newPeerId();
+  const session = myPeerId;
   let data = null;
   try {
     const r = await api('join', { peerId: session, sender: myName, micMuted, camOff }).catch(() => null);
@@ -3362,9 +3394,9 @@ async function rejoinCall() {
   if (data) {
     rejoinTries = 0;
     if (typeof data.isHost === 'boolean') amHost = data.isHost;
-    if (data.status === 'waiting') { isWaiting = true; showWaitingScreen(data.hostPresent); }
+    if (data.status === 'waiting') { drop(() => false); isWaiting = true; showWaitingScreen(data.hostPresent); }
     else {
-      showToast('Связь восстановлена');
+      if (!resume) showToast('Связь восстановлена');
       if (screenStream) reportShare(true);
     }
     pollLoop();
@@ -3391,9 +3423,45 @@ function attachSenders(entry) {
   }
 }
 
-async function sendSignal(to, type, payload) {
-  await api('signal', { from: myPeerId, to, type, payload }).catch(() => {});
+// A lost offer or answer would leave two people without a connection, so a request without an answer is repeated.
+// The relay recognises the repeat by its id. Nobody waits for this: the poll must go on meanwhile.
+async function sendSignal(to, type, payload = '{}') {
+  const from = myPeerId, entry = peers.get(to), id = Math.random().toString(36).slice(2) + Date.now().toString(36);
+  for (const pause of [400, 1200, 3000, 0]) {
+    const r = await api('signal', { id, from, to, type, payload }).catch(() => null);
+    if (r && r.status < 500 && r.status !== 429) return;
+    if (!pause) return;
+    await new Promise(done => setTimeout(done, pause));
+    if (!joined || from !== myPeerId || (entry && peers.get(to) !== entry)) return;
+  }
 }
+async function makeOffer(id, entry, restart) {
+  if (entry.makingOffer) return;
+  entry.makingOffer = true;
+  entry.offeredAt = performance.now();
+  try {
+    if (entry.pc.signalingState === 'have-local-offer') await entry.pc.setLocalDescription({ type: 'rollback' });
+    if (entry.pc.signalingState !== 'stable') return;
+    await entry.pc.setLocalDescription(await entry.pc.createOffer({ iceRestart: restart }));
+    sendSignal(id, 'offer', JSON.stringify(entry.pc.localDescription));
+  } catch (error) { console.warn('COM42: offer failed', error.name); }
+  finally { entry.makingOffer = false; }
+}
+// A pair that has not connected in time tries again: one side repeats its offer, the other asks for a new one.
+const CONNECT_PATIENCE = 8000;
+function watchConnection(id, entry) {
+  const pc = entry.pc, now = performance.now(), leads = myPeerId < id;
+  if (relayLost || navigator.onLine === false || entry.makingOffer || !latestPeers.some(p => p.peerId === id)) return;
+  const waiting = pc.signalingState === 'have-local-offer';
+  const never = ['new','checking'].includes(pc.iceConnectionState);
+  if (!waiting && !never) { entry.offeredAt = now; return; }
+  if (now - entry.offeredAt < (leads || waiting ? CONNECT_PATIENCE : CONNECT_PATIENCE * 1.5)) return;
+  entry.offeredAt = now;
+  if (leads || waiting) makeOffer(id, entry, true);
+  else sendSignal(id, 'renew');
+}
+// The number in the "o=" line belongs to one RTCPeerConnection.
+const sdpSession = text => /^o=\S+ (\d+)/m.exec(text || '')?.[1];
 
 async function handleSignal(sig) {
   if (sig.type === 'room_closed') { finishCleanup(true, 'Звонок завершён', 'Организатор завершил конференцию для всех.'); return; }
@@ -3419,26 +3487,48 @@ async function handleSignal(sig) {
     if (info.emoji) spawnWhisperEmoji(info.emoji);
     return;
   }
-  if (departed.has(sig.from)) return;
+  const gone = departed.get(sig.from);
+  if (gone) {
+    const anew = sig.type === 'renew' || (sig.type === 'offer' && sdpSession(JSON.parse(sig.payload).sdp) !== gone.sdp);
+    if (gone.final || !anew) return;
+    departed.delete(sig.from);
+  }
+  if (sig.type === 'renew') {
+    // The other side began anew and waits for an offer; the next poll creates one.
+    if (myPeerId < sig.from && performance.now() - (peers.get(sig.from)?.born ?? -Infinity) > 5000) removePeer(sig.from);
+    return;
+  }
+  const offer = sig.type === 'offer' ? JSON.parse(sig.payload) : null;
+  const known = peers.get(sig.from)?.pc.remoteDescription;
+  // An offer from another connection of the same person: the old one is gone there, so it is closed here too.
+  if (offer && known && sdpSession(known.sdp) !== sdpSession(offer.sdp)) removePeer(sig.from);
   const entry = createPeerEntry(sig.from, 'Участник');
   const pc = entry.pc;
   const polite = myPeerId > sig.from;
+  if (sig.type !== 'ice') entry.offeredAt = performance.now();
 
-  if (sig.type === 'offer') {
+  if (offer) {
     const offerCollision = entry.makingOffer || pc.signalingState !== 'stable';
     if (offerCollision && !polite) return;
     if (offerCollision && polite) await pc.setLocalDescription({ type: 'rollback' }).catch(() => {});
-    await pc.setRemoteDescription(JSON.parse(sig.payload));
+    await pc.setRemoteDescription(offer);
     attachSenders(entry);
     for (const c of entry.pendingIce) await pc.addIceCandidate(c).catch(() => {});
     entry.pendingIce = [];
     const ans = await pc.createAnswer();
     await pc.setLocalDescription(ans);
     applyViews(entry);
-    await sendSignal(sig.from, 'answer', JSON.stringify(pc.localDescription));
+    sendSignal(sig.from, 'answer', JSON.stringify(pc.localDescription));
   } else if (sig.type === 'answer') {
     if (pc.signalingState !== 'have-local-offer') return;
-    await pc.setRemoteDescription(JSON.parse(sig.payload));
+    const answer = JSON.parse(sig.payload);
+    if (known && sdpSession(known.sdp) !== sdpSession(answer.sdp)) {
+      // A new connection answered an offer of the old one. They cannot work together: begin anew here as well.
+      removePeer(sig.from);
+      if (polite) sendSignal(sig.from, 'renew');
+      return;
+    }
+    await pc.setRemoteDescription(answer);
     applyViews(entry);
     for (const c of entry.pendingIce) await pc.addIceCandidate(c).catch(() => {});
     entry.pendingIce = [];
@@ -3470,19 +3560,26 @@ async function checkPresence(p, serverTime) {
   else document.getElementById('videoGrid').appendChild(entry.tileEl);
 }
 
-async function syncPeers(remoteList, waitingList, serverHostId, wrEnabled) {
+// Media that still arrives proves a connection the relay has lost sight of.
+function mediaFlows(entry) { return performance.now() - entry.mediaAt < 4000; }
+async function syncPeers(remoteList, waitingList, serverHostId, wrEnabled, lost = []) {
   const prevHost = hostPeerId;
   hostPeerId = serverHostId === undefined ? hostPeerId : serverHostId;
   if (typeof wrEnabled === 'boolean') waitingRoomEnabled = wrEnabled;
   if (prevHost && hostPeerId === null && joined) showToast('Хозяин вышел — горизонтальный режим (равные права)');
   const session = myPeerId;
   const serverTime = remoteList.find(p => p.peerId === session)?.lastSeen;
+  if (serverTime) relayTime = serverTime;
   await Promise.all(remoteList.map(p => checkPresence(p, serverTime)));
   if (session !== myPeerId || !joined) return;
+  for (const p of remoteList) {
+    const gone = departed.get(p.peerId);
+    if (gone && !gone.final && p.lastSeen > gone.at + 2500) departed.delete(p.peerId);
+  }
   latestPeers = remoteList.filter(p => !departed.has(p.peerId) && !peers.get(p.peerId)?.away);
   latestWaiting = waitingList || [];
   const activeIds = new Set(remoteList.map(p => p.peerId));
-  for (const id of peers.keys()) if (!activeIds.has(id)) removePeer(id);
+  for (const [id, entry] of [...peers]) if (!activeIds.has(id) && !(lost.includes(id) && mediaFlows(entry))) removePeer(id);
   for (const p of latestPeers) {
     if (!joined || session !== myPeerId) return;
     if (p.peerId === myPeerId || departed.has(p.peerId)) continue;
@@ -3494,14 +3591,7 @@ async function syncPeers(remoteList, waitingList, serverHostId, wrEnabled) {
     entry.name = p.name;
     entry.tileEl.classList.toggle('is-screen', !!p.sharingScreen && !entry.dual);
     entry.tileEl.classList.toggle('cam-off', !!p.camOff && (entry.dual || !p.sharingScreen));
-    if (!existed && myPeerId < p.peerId) {
-      try {
-        entry.makingOffer = true;
-        const offer = await entry.pc.createOffer();
-        await entry.pc.setLocalDescription(offer);
-        await sendSignal(p.peerId, 'offer', JSON.stringify(entry.pc.localDescription));
-      } finally { entry.makingOffer = false; }
-    }
+    if (!existed && myPeerId < p.peerId) await makeOffer(p.peerId, entry, false);
   }
   if (joined && session === myPeerId) refreshStage();
 }
@@ -3709,41 +3799,34 @@ function toggleMic() {
   micMuted = !micMuted; pttActive = false; applyLocalMediaState(); syncMyStatus({ micMuted });
 }
 
-// Seamless 0ms Voice <-> Video toggle (acquires camera on demand & renegotiates without dropping audio!)
-async function toggleCam() {
-  if (camOff) {
-    const existing = localStream?.getVideoTracks().find(t => t.readyState === 'live');
-    if (!existing) {
-      try {
-        const camStream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate:{ideal:24,max:30} },
-          audio: false
-        });
-        const vTrack = dressCamera(camStream.getVideoTracks()[0]);
-        if (!localStream) localStream = new MediaStream();
-        localStream.addTrack(vTrack);
-        const lv = document.getElementById('localVideo');
-        lv.srcObject = localStream; lv.classList.toggle('mirrored', facingMode === 'user');
-        lv.play().catch(() => {});
-        for (const entry of peers.values()) if (entry.dual || !screenStream) await entry.cameraSender?.replaceTrack(vTrack);
-      } catch (_) {
-        showToast('Нет доступа к камере');
-        return;
-      }
-    }
+// Every change of the camera gets a number. A camera that opens after a later choice, or after the call, is stopped at once.
+let cameraRun = 0, cameraOpening = null;
+function toggleCam() { return camOff && !cameraOpening ? cameraOn() : cameraOff(); }
+function cameraOn() {
+  if (!joined || !camOff) return Promise.resolve();
+  return cameraOpening ||= openLiveCamera(++cameraRun);
+}
+async function openLiveCamera(run) {
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate:{ideal:24,max:30} }, audio: false
+    });
+    if (run !== cameraRun || !joined) { stream.getTracks().forEach(t => t.stop()); return; }
+    if (!localStream) localStream = new MediaStream();
     camOff = false;
-  } else {
-    camOff = true;
-    // Stop camera hardware so macOS green LED turns off cleanly in voice mode!
-    if (localStream) {
-      for (const vt of localStream.getVideoTracks()) {
-        vt.stop();
-        localStream.removeTrack(vt);
-      }
-      for (const entry of peers.values()) {
-        if (entry.dual || !screenStream) entry.cameraSender?.replaceTrack(null).catch(() => {});
-      }
-    }
+    useCamera(dressCamera(stream.getVideoTracks()[0]));
+    applyLocalMediaState();
+    syncMyStatus({ camOff });
+  } catch (_) { if (run === cameraRun) showToast('Нет доступа к камере'); }
+  finally { if (run === cameraRun) cameraOpening = null; }
+}
+async function cameraOff() {
+  cameraRun++; cameraOpening = null;
+  camOff = true;
+  // Stop the device itself, so that its light goes out.
+  for (const vt of localStream?.getVideoTracks() || []) { vt.stop(); localStream.removeTrack(vt); }
+  for (const entry of peers.values()) {
+    if (entry.dual || !screenStream) entry.cameraSender?.replaceTrack(null).catch(() => {});
   }
   applyLocalMediaState();
   syncMyStatus({ camOff });
@@ -3753,20 +3836,15 @@ async function switchCamera() {
   if (!localStream) return;
   const nextFacing = facingMode === 'user' ? 'environment' : 'user';
   if (camOff) {facingMode=nextFacing;return;}
+  const run = ++cameraRun;
   try {
-    const newStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode:nextFacing, width:{ideal:1280},height:{ideal:720},frameRate:{ideal:24,max:30} }, audio: false });
+    const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode:nextFacing, width:{ideal:1280},height:{ideal:720},frameRate:{ideal:24,max:30} }, audio: false });
+    if (run !== cameraRun || !joined || camOff) { stream.getTracks().forEach(t => t.stop()); return; }
     facingMode=nextFacing;
-    const oldTrack = localStream.getVideoTracks()[0];
-    const newTrack = dressCamera(newStream.getVideoTracks()[0]);
-    if (oldTrack) { localStream.removeTrack(oldTrack); oldTrack.stop(); }
-    localStream.addTrack(newTrack);
-    newTrack.enabled = !camOff;
-    const lv = document.getElementById('localVideo');
-    lv.srcObject = localStream; lv.classList.toggle('mirrored', facingMode === 'user');
-    for (const entry of peers.values()) {
-      if (entry.dual || !screenStream) entry.cameraSender?.replaceTrack(newTrack).then(()=>applyViews(entry)).catch(()=>showToast('Не удалось сменить камеру'));
-    }
-  } catch (_) {showToast('Камера недоступна');}
+    const old = localStream.getVideoTracks();
+    useCamera(dressCamera(stream.getVideoTracks()[0]));
+    old.forEach(t => t.stop());
+  } catch (_) { if (run === cameraRun) showToast('Камера недоступна'); }
 }
 
 // === Layouts ===
@@ -4519,6 +4597,8 @@ function confirmLeave() {
 }
 function closeLeaveModal() { document.getElementById('leaveModal').classList.add('hidden'); wakeHud(); }
 async function executeLeave(endForAll) {
+  // Leaving while the devices or the relay are still answering cancels the call.
+  if (joining) { closeLeaveModal(); return finishCleanup(false); }
   if (!joined) return;
   closeLeaveModal();
   const lastParticipant = peers.size === 0;
@@ -4538,6 +4618,7 @@ function finishCleanup(showEnded, title, desc) {
   leaveFull(); closeViewMenu(); closeCamMenu(); pictures.clear();
   Object.assign(view,{mode:'auto',big:null,camera:null,follow:false,duoSwap:false});
   relayLost = false; relayFails = rejoinTries = 0;
+  joinRun++; joining = false; cameraRun++; cameraOpening = null;
   joined = false; isWaiting = false; try { localStorage.removeItem('com42.call'); } catch {} clearTimeout(pollTimer); clearInterval(secTimer); clearTimeout(hudTimer); secTimer = null;
   if (acousticAnimId) { cancelAnimationFrame(acousticAnimId); acousticAnimId = null; }
   const acEl = document.getElementById('acousticStage'); if (acEl) acEl.classList.add('hidden');
@@ -4590,12 +4671,12 @@ function renderChat(notify) {
   }
 }
 
-let pollRun = 0;
+let pollRun = 0, lastSignal = 0, staleStatus = 0, relayTime = 0;
 async function pollLoop() {
   if (!joined || rejoining) return;
   const session = myPeerId, run = ++pollRun, asked = ++pollCount;
   try {
-    const r = await api('poll?peerId=' + encodeURIComponent(myPeerId), undefined, 'GET');
+    const r = await api('poll?peerId=' + encodeURIComponent(myPeerId) + '&ack=' + lastSignal, undefined, 'GET');
     if (session !== myPeerId || !joined || run !== pollRun) return;
     noteRelay(!!r && r.status < 500);
     if (r && r.ok) {
@@ -4610,7 +4691,9 @@ async function pollLoop() {
         }
         for (const sig of (data.signals || [])) {
           if (session !== myPeerId || !joined) return;
-          if (['ice','answer','offer'].includes(sig.type) && !data.peers?.some(p => p.peerId === sig.from)) continue;
+          // The relay repeats a signal until the next poll confirms its number.
+          if (sig.n) { if (sig.n <= lastSignal) continue; lastSignal = sig.n; }
+          if (['ice','answer','offer','renew'].includes(sig.type) && !data.peers?.some(p => p.peerId === sig.from)) continue;
           await handleSignal(sig).catch(() => {});
         }
         if (!joined || session !== myPeerId) return;
@@ -4620,7 +4703,13 @@ async function pollLoop() {
           return;
         }
         if (typeof data.isHost === 'boolean') amHost = data.isHost;
-        await syncPeers(data.peers || [], data.waiting || [], data.hostPeerId, data.waitingRoom);
+        await syncPeers(data.peers || [], data.waiting || [], data.hostPeerId, data.waitingRoom, data.lost || []);
+        if (!joined || session !== myPeerId) return;
+        for (const [id, entry] of peers) watchConnection(id, entry);
+        // Others see what the relay knows about this microphone and camera; repeat it if a request was lost.
+        const mine = data.peers?.find(p => p.peerId === session);
+        staleStatus = mine && (mine.micMuted !== micMuted || mine.camOff !== camOff) ? staleStatus + 1 : 0;
+        if (staleStatus >= 3) { staleStatus = 0; syncMyStatus({ micMuted, camOff }); }
         const msgs = data.messages || [];
         // Tell the relay which messages reached this tab: it deletes each one once all its recipients have it.
         const fresh = msgs.filter(m => !m.isSystem && m.senderId !== myPrincipal && !ackedIds.has(m.id)).map(m => m.id);
@@ -4954,10 +5043,12 @@ window.com42StopShare = () => { stopScreenShare(); };
 window.com42ToggleCam = () => { toggleCam(); };
 window.com42Leave = () => executeLeave(peers.size === 0);
 
-if (params.get('autojoin') === '1') {
+// Only the OFF42 apps skip the lobby: their web view carries a bridge that a link cannot add. In a browser anyone could
+// send such a link, and it must not switch on the camera and the microphone by itself.
+if (params.get('autojoin') === '1' && insideApp) {
   stageRoot.classList.add('native-mac');
   joinCall();
-}
+} else byId('joinBtn').focus({ preventScroll: true });
 </script>
 </body>
 </html>

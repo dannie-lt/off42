@@ -1560,7 +1560,8 @@ window.addEventListener('beforeunload', () => {
 });
 function escapeHtml(s) { return String(s).replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c])); }
 
-if (params.get('autojoin') === '1') {
+// Only the app's own web view joins by itself; a link in a browser must not switch on the camera.
+if (params.get('autojoin') === '1' && (window.webkit?.messageHandlers?.com42 || window.Com42Android)) {
   stageRoot.classList.add('native-mac');
   joinCall();
 }

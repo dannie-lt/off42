@@ -115,6 +115,10 @@ when called without a credential (a guest organizer). Private rooms: never owned
 
 ### Chat
 
+A declined person, and in a room where someone was declined or a guest was banned also a new guest not yet let into the
+call, gets 403 `not_admitted` from every action below and from `GET members`, and an empty `messages` from `poll`.
+Being admitted to the call opens the chat.
+
 | Action | Who | Body | Answer / errors |
 | --- | --- | --- | --- |
 | `POST send` | any member | `{"id"?: string (client id, `[A-Za-z0-9_-]` ≤ 64), "body"?: string (≤ 4000), "sender"?: name used only if the credential has none, "replyToId"?, "replyPreview"? (≤ 120), "attachmentName"?, "fileId"?: id of the caller's own uploaded, unattached file}` | `{"ok", "message": Message}`. Sender and sender id come from the credential. Re-sending the same id by the same sender returns the stored message; another sender's id → 409 `id_taken`. 400 `empty_message`, `bad_id`, `unknown_file`. |
@@ -153,10 +157,10 @@ every action naming a peer as "own" (`peerId`, `from`, `actorId`) must be one of
 
 | Action | Body | Answer / rules |
 | --- | --- | --- |
-| `POST join` | `{"peerId", "sender"?: name, "micMuted"?, "camOff"?}` | `{"ok", "status": "admitted", "peers": [Peer], "waiting": [Waiting] (moderators), "hostPeerId", "isHost", "waitingRoom"}` or `{"ok", "status": "waiting", "hostPresent", "hostName", "waitingRoom"}`. Non-hosts wait while the waiting room is on or the host has not yet arrived. 409 `peer_taken`, 400 `bad_peer`. |
-| `GET poll?peerId=<id>` (alias `GET state`) | — | `status` `admitted`: `{"peers", "waiting", "hostPeerId", "isHost", "waitingRoom", "signals": [Signal], "messages", "strokes", "drawLocked", "closed"}`; `waiting`; `rejected`; `removed` (with pending `signals`; `ended` when the call was ended for everyone). An admitted person dropped without leaving may `join` again within 10 minutes without approval. Keeps the peer alive (dropped after 12 s without polls; waiting after 15 s). 403 `not_your_peer`. |
+| `POST join` | `{"peerId", "sender"?: name, "micMuted"?, "camOff"?}` | `{"ok", "status": "admitted", "peers": [Peer], "waiting": [Waiting] (moderators), "hostPeerId", "isHost", "waitingRoom"}` or `{"ok", "status": "waiting", "hostPresent", "hostName", "waitingRoom"}`. Non-hosts wait while the waiting room is on or the host has not yet arrived. Joining again with the same `peerId` resumes the place in the call. A room whose guest creator registered no host key and has been away for 2 minutes gets the next person as host when the call is empty. 409 `peer_taken`, 400 `bad_peer`. |
+| `GET poll?peerId=<id>&ack=<n>` (alias `GET state`) | — | `ack` (optional): `n` of the last signal handled, 0 at first; signals are then repeated until confirmed. Without it they are sent once. `status` `admitted`: `{"peers", "lost": [peerId] (silent for 12-72 s, their media may still flow), "waiting", "hostPeerId", "isHost", "waitingRoom", "signals": [Signal], "messages", "strokes", "drawLocked", "closed"}`; `waiting`; `rejected`; `removed` (with pending `signals`; `ended` when the call was ended for everyone). An admitted person dropped without leaving may `join` again within 10 minutes without approval. Keeps the peer alive (dropped after 12 s without polls; waiting after 15 s). 403 `not_your_peer`. |
 | `POST status` | `{"peerId", "sharingScreen"?, "micMuted"?, "camOff"?}` | `{"ok"}`; 403 `not_your_peer` |
-| `POST signal` | `{"from": ownPeerId, "to": peerId, "type": "offer" \| "answer" \| "ice" \| "reaction", "payload": string (≤ 64000)}` | `{"ok"}`; 403 `not_your_peer`, 400 `bad_signal` |
+| `POST signal` | `{"id"?: string (a repeat with the same id is ignored), "from": ownPeerId, "to": peerId, "type": "offer" \| "answer" \| "ice" \| "reaction" \| "renew" (asks for a new offer), "payload": string (≤ 64000)}` | `{"ok"}`; 403 `not_your_peer`, 400 `bad_signal` |
 | `POST leave` | `{"peerId", "endForAll"?: bool}` | `{"ok", "hostPeerId"}`; `endForAll` only by the host (or anyone when the host is not in the call) |
 | `POST admit` | `{"actorId": ownPeerId, "targetId", "allow"?: bool (default true)}` or `{"actorId", "admitAll": true}` | `{"ok"}` / `{"ok", "admitted": n}`; 403 `host_only`, 404 `not_waiting` |
 | `POST waiting-room` | `{"actorId", "enabled": bool}` | `{"ok", "waitingRoom"}`; 403 `host_only` |
@@ -168,7 +172,7 @@ admitted peer (equal rights).
 
 **Peer** `{"peerId", "name", "lastSeen", "sharingScreen", "micMuted", "camOff", "isHost", "canDraw"}`;
 **Waiting** `{"peerId", "name", "lastSeen", "requestedAt"}`;
-**Signal** `{"from", "to", "type", "payload"}` — types also include `kicked` (removed/banned/kicked; payload `{"by"}`),
+**Signal** `{"n" (grows), "from", "to", "type", "payload"}` — types also include `kicked` (removed/banned/kicked; payload `{"by"}`),
 `force_mute`, `stop_share`, `room_closed`.
 
 ## Changes for clients of the previous API
