@@ -133,7 +133,7 @@ try {
   assert(tiny.frames>1 && tiny.width===160 && tiny.kbps<small.kbps);
   console.log('100-person preset on a real connection',tiny);
   await third.evaluate(id=>{peers.get(id).requestedView=null;requestViews()},hostId);
-  assert.equal(await host.evaluate(id=>peers.get(id).micSender.getParameters().encodings[0].maxBitrate,phoneId),64000);
+  assert.equal(await host.evaluate(id=>peers.get(id).micSender.getParameters().encodings[0].maxBitrate,phoneId),48000);
   await phone.evaluate(()=>wakeHud());
   await phone.tap('#cleanBtn');
   await phone.waitForTimeout(340);

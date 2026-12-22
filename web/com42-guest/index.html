@@ -406,7 +406,7 @@
 
   /* Annotation Canvas & Strip */
   #annotateCanvas { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 7; pointer-events: none; }
-  #annotateCanvas.drawing { pointer-events: auto; cursor: crosshair; }
+  #annotateCanvas.drawing { pointer-events: auto; cursor: crosshair; touch-action: none; }
 
   /* Seamless Acoustic Stage (Voice-Only Mode — Silk Wave 1:1 & Spatial 3D Table 3+) */
   .acoustic-stage {
@@ -791,6 +791,7 @@
       <button onclick="toggleFullscreen()">На весь экран</button>
       <button onclick="cleanView()">Без кнопок</button>
       <button id="voiceToggle" onclick="toggleVoice()">Чистый голос: включён</button>
+      <button id="roomToggle" onclick="setRoomSilent(!roomSilent)">Звук через соседний компьютер</button>
       <button id="myPip" onclick="hideSelfPip(!selfPipHidden)">Скрыть себя</button>
     </div>
     <div class="reaction-row" onclick="if(event.target.tagName==='BUTTON'){sendWhisper(event.target.textContent);closeSheet('moreDialog')}"><button>👍</button><button>🔥</button><button>✋</button></div>
@@ -945,6 +946,11 @@
         <span>Микрофон недоступен. Проверьте устройство и разрешение.</span>
         <button class="act-btn primary" onclick="retryMic()">Включить микрофон</button>
       </div>
+      <div id="roomBanner" class="stage-pill hidden" role="status">
+        <span id="roomText">Рядом другой компьютер в этом звонке. Чтобы не было свиста, оставьте звук на одном</span>
+        <button id="roomYes" class="act-btn primary" onclick="setRoomSilent(true)">Выключить звук здесь</button>
+        <button id="roomNo" class="act-btn" onclick="hideRoomBanner(true)">Не нужно</button>
+      </div>
     </div>
 
     <div class="stage-canvas" id="stageCanvas">
@@ -993,6 +999,7 @@
             <span style="font-size:12px;color:var(--muted);">Камера выключена</span>
             <div class="live-box"></div>
           </div>
+          <div id="sceneLoad" class="conn-badge hidden" role="status"></div>
           <div class="label">
             <span class="muted-pill"><svg class="ico-sm" viewBox="0 0 24 24"><path d="M9 5a3 3 0 0 1 6 0v5M5 11a7 7 0 0 0 11 5.7M12 18v3M3 3l18 18"/></svg></span><span class="cam-pill" title="Камера выключена"><svg class="ico-sm" viewBox="0 0 24 24"><path d="M10 6h5a2 2 0 0 1 2 2v3l4-3v9M17 17H5a2 2 0 0 1-2-2V8a2 2 0 0 1 1-1.700M3 3l18 18"/></svg></span>
             <span id="localLabel">Вы</span>
@@ -1327,10 +1334,11 @@ class SpeechRecovery extends AudioWorkletProcessor {
     this.write=0;
     this.readers=new Map();
     this.port.onmessage=({data:m})=>{
-      if (m.type==='forget') {
+      if (m.type==='forget' || m.type==='close') {
         this.readers.clear();
-        this.ring.fill(0);
-        this.closed=true;
+        this.closed=m.type==='close';
+        // Muting keeps the eight-second buffer, only empties it: a new one each time would pile up in memory.
+        if (this.closed) this.ring=null; else this.ring.fill(0);
       } else if (m.type==='stop') this.readers.delete(m.slot);
       else if (m.type==='hold') {
         const prior=this.readers.get(m.slot);
@@ -1880,7 +1888,21 @@ const sceneGroups = {
   'Город':{ 'evening-city':'Вечерний город', 'newyork':'Ночной Нью-Йорк' }
 };
 const scenes = Object.assign({},...Object.values(sceneGroups));
-const sceneURL = (id,small) => '/scene/photos/1/'+id+(small ? '-s' : '')+'.jpg';
+const sceneURL = (id,small) => '/scene/photos/1/'+id+(small ? '-s' : '')+'.avif';
+// A slow connection downloads the background module for half a minute: begin when someone looks at the choice.
+let sceneWarm = false;
+function warmScene() {
+  if (sceneWarm || navigator.connection?.saveData) return;
+  sceneWarm = true;
+  for (const f of ['vision_wasm_module_internal.wasm','vision_wasm_module_internal.js','vision.mjs','selfie.tflite','scene.js']) {
+    fetch('/scene/1/'+f,{ priority:'low' }).then(r=>r.blob()).catch(()=>{ sceneWarm = false; });
+  }
+}
+function showSceneLoad(part) {
+  const box = byId('sceneLoad');
+  box.classList.toggle('hidden',part === null);
+  if (part !== null) box.textContent = part < 1 ? 'Загружаем фон · '+Math.round(part*100)+' %' : 'Готовим фон…';
+}
 let backdrop = '', lastBackdrop = '', ownPicture = '', scene = null;
 try {
   ownPicture = localStorage.getItem('com42.scene.picture') || '';
@@ -1905,7 +1927,8 @@ async function sendBackdrop(s) {
   if (id === 'blur' || id === 'mist') { s.worker.postMessage({ backdrop: { kind:'blur', level: id === 'mist' ? 2 : 1 } }); return; }
   const img = new Image();
   img.src = id === 'own' ? ownPicture : sceneURL(id);
-  await img.decode();
+  // Browsers without AVIF get the JPEG copy.
+  await img.decode().catch(()=>{ if (!img.src.endsWith('.avif')) throw Error('picture'); img.src = img.src.replace(/avif$/,'jpg'); return img.decode(); });
   if (scene !== s || backdrop !== id) return;
   const c = document.createElement('canvas'), x = c.getContext('2d'); c.width = 1280; c.height = 720;
   const k = Math.max(1280/img.width,720/img.height);
@@ -1932,7 +1955,8 @@ function dressCamera(raw) {
   s.worker.onmessage = async ({ data }) => {
     if (scene !== s) { data.result?.close(); return; }
     if (data.error) return failScene(s,data.error);
-    if (data.ready) { s.ready = true; clearTimeout(s.timer); await sendBackdrop(s).catch(e=>failScene(s,e.message)); s.go = true; return; }
+    if (data.loaded) { waitMore(); showSceneLoad(data.loaded); return; }
+    if (data.ready) { s.ready = true; clearTimeout(s.timer); showSceneLoad(null); await sendBackdrop(s).catch(e=>failScene(s,e.message)); s.go = true; return; }
     if (data.result) {
       s.busy = 0;
       if (s.canvas.width !== data.result.width || s.canvas.height !== data.result.height) { s.canvas.width = data.result.width; s.canvas.height = data.result.height; }
@@ -1956,13 +1980,15 @@ function dressCamera(raw) {
       if (scene === s) s.worker.postMessage({ frame },[frame]); else frame.close();
     } catch { s.busy = 0; }
   };
-  s.timer = setTimeout(()=>failScene(s,'load'),40000);
+  // Slow is fine while the download moves.
+  const waitMore = () => { clearTimeout(s.timer); s.timer = setTimeout(()=>failScene(s,'load'),30000); };
+  waitMore();
   s.worker.postMessage({ start:true });
   return track;
 }
 function closeScene(stopCamera) {
   const s = scene; if (!s) return;
-  scene = null;
+  scene = null; showSceneLoad(null);
   clearTimeout(s.timer); s.worker?.terminate(); s.video.srcObject = null; s.video.remove();
   if (stopCamera) s.raw.stop();
 }
@@ -2004,10 +2030,11 @@ function showScenePreview() {
   if (track) v.play().catch(()=>{});
 }
 function openScenes() {
+  warmScene();
   const add = (grid,id,name,picture,sign) => {
     const btn = document.createElement('button'), pic = document.createElement('span'), b = document.createElement('b');
     pic.className = 'pic'; b.textContent = name; btn.dataset.scene = id; btn.append(pic,b);
-    if (picture) pic.style.backgroundImage = 'url("'+picture+'")'; else if (sign) pic.textContent = sign;
+    if (picture) pic.style.backgroundImage = picture.endsWith('.avif') ? 'image-set("'+picture+'" type("image/avif"), "'+picture.replace(/avif$/,'jpg')+'" type("image/jpeg"))' : 'url("'+picture+'")'; else if (sign) pic.textContent = sign;
     btn.setAttribute('aria-pressed',String(id === backdrop));
     btn.onclick = () => { if (id === 'file') byId('sceneFile').click(); else chooseScene(id); };
     grid.append(btn); return pic;
@@ -2084,6 +2111,7 @@ function showPreMode() {
 function toggleCamMenu() {
   const menu = byId('camMenu'), btn = byId('camBtn');
   if (!menu.hidden) return closeCamMenu();
+  if (lastBackdrop) warmScene();
   closeViewMenu();
   const items = [['camera','Камера','M3 8.500A2.500 2.500 0 0 1 5.500 6h8A2.500 2.500 0 0 1 16 8.500v7a2.500 2.500 0 0 1-2.500 2.500h-8A2.500 2.500 0 0 1 3 15.500zM16 10l5-3v10l-5-3z'],
     ['scene','Камера с другим фоном','M3 5h18v14H3zM8 19c0-3 1.500-5 4-5s4 2 4 5M12 8a2.500 2.500 0 1 0 0 5 2.500 2.500 0 0 0 0-5'],
@@ -2135,13 +2163,22 @@ const videoLevels = {
   small: [256,8,65000],
   tile:  [384,12,155000],
   grid:  [512,15,300000],
+  lite:  [640,15,400000],
   full:  [1280,24,1700000],
   slides:[1920,18,2800000],
   // Shared text stays full size on a weak link: fewer frames instead of a smaller picture.
   slidesSlow:[1920,6,900000],
   slidesStill:[1920,2,350000]
 };
-const voiceRates=[64000,32000,20000,12000];
+// Each voice packet also carries a copy of the previous one (RED), so the traffic is twice these numbers.
+const voiceRates=[48000,32000,20000,12000];
+// The first codec both sides know is used. Browsers without one of these keep their own order.
+function preferCodecs(transceiver, kind, names) {
+  try {
+    const all = RTCRtpReceiver.getCapabilities(kind).codecs, first = names.flatMap(n => all.filter(c => c.mimeType.toLowerCase() === n));
+    if (first.length) transceiver.setCodecPreferences([...first, ...all.filter(c => !first.includes(c))]);
+  } catch {}
+}
 function sendControl(entry, text) {
   if (entry.channel?.readyState!=='open') return false;
   try { entry.channel.send(text); return true; } catch { return false; }
@@ -2170,17 +2207,24 @@ function requestViews() {
 // Local per-listener policy. WebRTC retains congestion control below these
 // ceilings. A single slow link must not reduce the quality of other calls.
 function adjustLink(entry,stats) {
-  let loss=0, jitter=0, rtt=0, capacity=Infinity, selected;
+  let jitter=0, rtt=0, capacity=Infinity, selected, frames=0;
   for (const report of stats.values()) {
     if (report.type==='transport') selected=report.selectedCandidatePairId;
+    if (report.type==='outbound-rtp' && report.kind==='video') frames+=report.framesSent||0;
     if (report.type!=='remote-inbound-rtp') continue;
     // A paused camera cannot produce fresh feedback. Do not hold the
     // call in voice-only mode on its last loss report.
     if (entry.pressure===3 && report.kind==='video') continue;
-    loss=Math.max(loss,report.fractionLost||0);
+    // One report covers few packets: a single lost one looks like heavy loss. Follow the average.
+    const seen=(entry.lossSeen||={}), last=seen[report.kind];
+    if (!last) seen[report.kind]={at:report.timestamp,loss:Math.min(.05,report.fractionLost||0)};
+    else if (report.timestamp>last.at) { last.at=report.timestamp; last.loss+=((report.fractionLost||0)-last.loss)*.2; }
     if (report.kind==='audio') jitter=Math.max(jitter,report.jitter||0);
     rtt=Math.max(rtt,report.roundTripTime||0);
   }
+  // Voice packets are even and take the same way. Video reports are far noisier: use them only without voice.
+  const heard=entry.lossSeen||{};
+  const loss=(heard.audio||(entry.pressure===3?null:heard.video))?.loss||0;
   const pair=stats.get(selected);
   // The bandwidth estimate follows what is being sent, so a quiet call always looks
   // narrow. Trust it only while the traffic really presses against it.
@@ -2197,10 +2241,16 @@ function adjustLink(entry,stats) {
   // upward even when a reduced stream has limited the estimate itself.
   const probe=entry.pressure && entry.samples%24>=19;
   entry.samples=(entry.samples||0)+1;
-  if (entry.samples<6 || probe || sending<capacity*(entry.pressure?.5:.75)) capacity=Infinity;
-  const goal=entry.interrupted || entry.recovery || loss>=.20 || jitter>.15 || rtt>1.2 ? 3 :
-    loss>=.09 || jitter>.08 || rtt>.65 || capacity<160000 ? 2 :
-    loss>=.035 || jitter>.04 || rtt>.35 || capacity<500000 ? 1 : 0;
+  // Voice alone is too little traffic to measure a link with.
+  if (frames!==entry.sentFrames) entry.videoAt=performance.now();
+  entry.sentFrames=frames;
+  const video=performance.now()-(entry.videoAt??-1e9)<3000;
+  if (!video || entry.samples<6 || probe || sending<capacity*(entry.pressure?.5:.75)) capacity=Infinity;
+  // Distance only delays the talk. A delay that grows above the usual one means a full queue.
+  if (rtt>0) entry.baseRtt=Math.min(rtt,(entry.baseRtt??rtt)+.002);
+  const queue=entry.queue=rtt>0?rtt-entry.baseRtt:0;
+  const narrow=queue>1 ? 3 : queue>.5 || jitter>.2 || capacity<160000 ? 2 : queue>.25 || jitter>.1 || capacity<450000 ? 1 : 0;
+  const goal=entry.interrupted || entry.recovery ? 3 : Math.max(narrow, loss>=.35 ? 3 : loss>=.22 ? 2 : loss>=.12 ? 1 : 0);
   const level=entry.pressure||0;
   if (goal>=level) entry.stableTicks=0;
   else if (++entry.stableTicks<5) return;
@@ -2210,10 +2260,55 @@ function adjustLink(entry,stats) {
   applyViews(entry);
   showLinkState();
 }
+// A shared screen must stay readable. When the encoder has to blur it, send fewer frames and give each more bits;
+// when the picture is clean again, let the movement back. Quantizer scales differ between codecs.
+const screenRates=[18,12,8,5,3], blurry={'video/av1':105,'video/vp9':105,'video/vp8':38,'video/h264':30};
+function paceScreen(entry,stats) {
+  let out;
+  for (const r of stats.values()) if (r.type==='outbound-rtp' && r.kind==='video' && r.mid===entry.screenMid && r.framesEncoded) out=r;
+  if (!out) return;
+  // The first whole picture may be too large for a narrow link: it never arrives complete and is asked for again and
+  // again. Better a smaller screen for a while than none.
+  const now=out.timestamp, calls=out.pliCount+(out.firCount||0), size=entry.screenShrink||1;
+  const c=entry.screenCalls||={n:calls,at:now,wait:15000};
+  if (calls-c.n>=2 && now>c.at && now-c.at<8000 && entry.queue>.2 && size<3) {
+    // Let the full queue drain first, or the smaller picture gets stuck behind the lost ones.
+    entry.screenShrink=size>1?3.4:2.25; entry.screenPause=true; applyViews(entry);
+    setTimeout(()=>{ entry.screenPause=false; applyViews(entry); },2000);
+    Object.assign(c,{n:calls,at:now+2000,wait:c.wait*2}); entry.screenSeen=null;
+    return;
+  }
+  if (calls>c.n && now-c.at>=8000) { c.n=calls; c.at=now; }
+  // Grow back in steps while the link is calm; every failure makes the next try later.
+  if (size>1 && now-c.at>(size>2?6000:c.wait) && entry.queue<.1) {
+    entry.screenShrink=size>3?2.25:size>2?1.5:1; Object.assign(c,{n:calls,at:now}); entry.screenSeen=null; applyViews(entry); return;
+  }
+  // Identical frames are only packet headers, but eighteen times a second. Any change costs more and ends the rest.
+  const cost=entry.screenCost, sent=out.bytesSent+(out.headerBytesSent||0), count=out.framesSent-(cost?.frames??0);
+  if (!cost || count>0) {
+    const each=cost ? (sent-cost.bytes)/count : 1e6;
+    entry.screenCost={frames:out.framesSent,bytes:sent,still:each<240?Math.min(6,(cost?.still||0)+1):Math.max(0,(cost?.still||0)-3)};
+    // One costly frame is a window that opened or a routine refresh; two in a row are movement.
+    const still=entry.screenCost.still>=(entry.screenStill?1:4);
+    if (still!==!!entry.screenStill) { entry.screenStill=still; applyViews(entry); }
+  }
+  if (out.qpSum===undefined) return;
+  const last=entry.screenSeen, frames=out.framesEncoded-(last?.frames??0);
+  if (last && frames>0 && frames<3 && out.timestamp-last.at<2500) return;   // too few to judge
+  entry.screenSeen={frames:out.framesEncoded,qp:out.qpSum,at:out.timestamp};
+  if (!last || frames<=0) return;
+  const limit=blurry[stats.get(out.codecId)?.mimeType.toLowerCase()]||105, qp=(out.qpSum-last.qp)/frames, step=entry.screenPace||0;
+  entry.screenClean=qp<limit*.7 ? (entry.screenClean||0)+1 : 0;
+  entry.screenBlur=qp>limit ? (entry.screenBlur||0)+1 : 0;
+  const next=entry.screenBlur>=3 ? Math.min(screenRates.length-1,step+1) : entry.screenClean>=3 ? Math.max(0,step-1) : step;
+  if (next===step) return;
+  entry.screenPace=next; entry.screenClean=entry.screenBlur=0;
+  applyViews(entry);
+}
 function limitedVideo(level,pressure,display) {
   if (!pressure || level==='off') return level;
   if (pressure===3) return 'off';
-  const cap=display ? (pressure===2?'slidesStill':'slidesSlow') : (pressure===2?'tiny':'tile');
+  const cap=display ? (pressure===2?'slidesStill':'slidesSlow') : (pressure===2?'tiny':'lite');
   return videoLevels[level][2]>videoLevels[cap][2]?cap:level;
 }
 
@@ -2280,13 +2375,19 @@ async function prepareSpeech() {
     console.warn('COM42: speech buffering unavailable',error.name,error.message);
   }
 }
+function forgetSpeech() {
+  const g=speechGraph;
+  if (!g?.node) return clearSpeech();
+  for (const entry of [...g.slots.values()]) endRecovery(entry);
+  g.node.port.postMessage({type:'forget'});
+}
 function clearSpeech() {
   const g=speechGraph;
   if (!g) return;
   speechGraph=null;
   for (const entry of [...g.slots.values()]) endRecovery(entry);
   g.source?.disconnect();
-  g.node?.port.postMessage({type:'forget'});
+  g.node?.port.postMessage({type:'close'});
   g.node?.disconnect();
   g.sink?.disconnect();
 }
@@ -2377,6 +2478,8 @@ async function sampleLink(id,entry) {
     }
     if (entry.heardAt && audioCtx.currentTime-entry.heardAt>1.35) holdSpeech(entry);
     adjustLink(entry,stats);
+    if (screenStream) paceScreen(entry,stats); else if (entry.screenPace || entry.screenShrink || entry.screenCalls) { entry.screenPace=0; entry.screenShrink=1; entry.screenCalls=entry.screenSeen=null; }
+    if (!screenStream) { entry.screenCost=null; entry.screenStill=false; }
   } catch (error) {
     if (entry.pc.signalingState!=='closed') console.warn('COM42: link monitoring unavailable',error.name);
   } finally { entry.sampling=false; }
@@ -2386,12 +2489,13 @@ function monitorLinks() {
   linkTimer=setInterval(()=>{
     if (!joined) return;
     prepareSpeech();
+    listenToRoom();
     for (const [id,entry] of peers) sampleLink(id,entry);
     showLinkState();
   },500);
 }
 
-async function tuneSender(sender, level, audioRate=voiceRates[0]) {
+async function tuneSender(sender, level, audioRate=voiceRates[0], topFps=99, shrink=1) {
   if (!sender?.track || !sender.setParameters) return;
   const params = sender.getParameters();
   if (!params.encodings?.length) return;
@@ -2404,9 +2508,9 @@ async function tuneSender(sender, level, audioRate=voiceRates[0]) {
     const [width, fps, rate] = videoLevels[level];
     const dims = sender.track.getSettings();
     const edge = Math.max(dims.width||0,dims.height||0);
-    enc.scaleResolutionDownBy = Math.max(1,edge/width);
+    enc.scaleResolutionDownBy = Math.max(1,edge/width)*shrink;
     enc.maxBitrate = rate;
-    enc.maxFramerate = fps;
+    enc.maxFramerate = Math.min(fps,topFps);
   }
   try { await sender.setParameters(params); }
   catch {
@@ -2433,9 +2537,9 @@ function applyViews(entry) {
         const camera = !entry.dual && screenStream ? 'slides' : entry.cameraView || cameraLevel(peers.size+1,false,false);
         const pressure=entry.pressure||0;
         const updates=await Promise.allSettled([
-          tuneSender(entry.micSender,'audio',voiceRates[pressure]),
+          tuneSender(entry.micSender,'audio',voiceRates[Math.max(pressure,peers.size>6?1:0)]),
           tuneSender(entry.cameraSender,limitedVideo(camera,pressure,!entry.dual && screenStream)),
-          tuneSender(entry.screenSender,limitedVideo(entry.screenView||'slides',pressure,true))]);
+          tuneSender(entry.screenSender,entry.screenPause?'off':limitedVideo(entry.screenView||'slides',pressure,true),0,Math.min(entry.screenStill?3:99,screenRates[entry.screenPace||0]),entry.screenShrink)]);
         if (updates.some(u=>u.status==='rejected')) console.warn('COM42: sender quality controls unavailable');
       }
     } finally { entry.tuning=false; }
@@ -2472,7 +2576,7 @@ document.addEventListener('visibilitychange',requestViews);
 // Local recording only. Each active peer must grant the same request on its
 // own channel. A roster change ends it before any new tracks can enter the mix.
 const recordingBridge=window.webkit?.messageHandlers?.com42Recording;
-let capture=null, recordRequest=null, remoteRecord=null, recordURL=null;
+let capture=null, recordRequest=null, remoteRecord=null, recordURL=null, lastMovie=null;
 const recBadge=byId('recordBadge');
 function recordDialog(title,description,yes,action,no='Отмена',cancel=()=>{}) {
   byId('recordTitle').textContent=title;
@@ -2613,12 +2717,34 @@ function paintRecording(c) {
     src.connect(c.mix); c.nodes.set(track,src);
   }
 }
+// Browsers keep a long recording in their private storage on the disk. It is removed when the next one is ready or
+// when this site is opened six hours later. Without such storage the video stays in memory, so it has to be short.
+const MOVIE_IN_MEMORY=256*1024*1024;
+async function movieFolder() { return navigator.storage?.getDirectory && (await navigator.storage.getDirectory()).getDirectoryHandle('com42-recordings',{create:true}); }
+async function dropMovies(olderThan) {
+  try {
+    const dir=await movieFolder();
+    if (dir) for await (const name of dir.keys()) if (Date.now()-Number(name.split('-')[0])>olderThan) await dir.removeEntry(name).catch(()=>{});
+  } catch {}
+}
+async function openMovie(c) {
+  c.limit=MOVIE_IN_MEMORY;
+  try {
+    const dir=await movieFolder(), {quota=0,usage=0}=await navigator.storage.estimate();
+    const room=Math.min(4e9,(quota-usage)*.8);
+    if (!dir || room<=MOVIE_IN_MEMORY) return;
+    c.file=await dir.getFileHandle(Date.now()+'-'+c.id+'.'+c.ext,{create:true});
+    c.disk=await c.file.createWritable();
+    c.limit=room;
+  } catch { c.disk=null; }
+}
 async function writeMovie(c,chunk) {
   if (!chunk.size) return;
   c.bytes+=chunk.size;
   if (!recordingBridge) {
-    c.parts.push(chunk);
-    if (c.bytes>=256*1024*1024) stopRecording();
+    if (c.disk) await c.disk.write(chunk); else c.parts.push(chunk);
+    if (!c.warned && c.bytes>=c.limit*.9) { c.warned=true; showToast('Место для записи заканчивается · Скоро сохраним то, что записано'); }
+    if (c.bytes>=c.limit) stopRecording();
     return;
   }
   for (let i=0;i<chunk.size;i+=262144) {
@@ -2656,6 +2782,7 @@ async function startRecording(req) {
       c.opening=recordingBridge.postMessage({action:'start',format:c.ext});
       c.name=await c.opening;
     }
+    else await openMovie(c);
     if (c.stopping) return;
     for (const e of c.members) if (!sendControl(e,'record:on:'+c.id)) throw Error('disconnected');
     c.recorder.start(1000);
@@ -2691,11 +2818,14 @@ async function finishRecording(c) {
     if (recordingBridge) showToast('Запись сохранена в «Фильмы → COM42» · '+c.name);
     else {
       const ext=c.ext;
-      const blob=new Blob(c.parts,{type:'video/'+ext});
+      if (c.disk) await c.disk.close();
+      const blob=c.disk ? new Blob([await c.file.getFile()],{type:'video/'+ext}) : new Blob(c.parts,{type:'video/'+ext});
       if (recordURL) URL.revokeObjectURL(recordURL);
+      if (lastMovie) lastMovie.remove?.().catch(()=>{});
+      lastMovie=c.file;
       recordURL=URL.createObjectURL(blob);
       recordDialog('Запись готова','Скачайте видео перед закрытием страницы. '+(c.bytes/1048576).toFixed(1)+' МБ'+
-        (c.bytes>=256*1024*1024?' · Достигнут лимит одной записи.':''),'',null,'Закрыть');
+        (c.bytes>=c.limit?' · Достигнут лимит одной записи.':''),'',null,'Закрыть');
       const link=byId('saveRecording');
       link.href=recordURL; link.download='COM42-'+new Date().toISOString().replace(/[:.]/g,'-')+'.'+ext; link.hidden=false;
       const last=byId('lastRecording');
@@ -2703,11 +2833,13 @@ async function finishRecording(c) {
     }
   } catch { recordInfo('Не удалось сохранить видео. Проверьте свободное место и поддержку записи в браузере.'); }
   finally {
+    if (c.failed) c.file?.remove?.().catch(()=>{});
     capture=null;
     recordUI(); requestViews(); c.resolve();
   }
 }
 window.com42FinishRecording=stopRecording;
+if (!recordingBridge) dropMovies(6*3600e3);
 
 
 // === Cinema-First Auto-Hide HUD Logic ===
@@ -2793,7 +2925,8 @@ window.addEventListener('keydown', (e) => {
     applyLocalMediaState();
     return;
   }
-  const k = e.key.toLowerCase();
+  // On a Russian (or any other) layout the same keys work by their place.
+  const k = /^[ -~]$/.test(e.key) || e.key.length > 1 ? e.key.toLowerCase() : e.code.replace(/^(Key|Digit)/, '').toLowerCase();
   if (k === 'm') { toggleMic(); wakeHud(); }
   else if (k === 'v') { toggleCam(); wakeHud(); }
   else if (k === 'f') { toggleFullscreen(); wakeHud(); }
@@ -3055,8 +3188,8 @@ async function openCamera(facing, audioOnlyMode = false) {
 }
 
 function applyLocalMediaState() {
-  const effectiveUnmuted = !micMuted || pttActive;
-  if (!effectiveUnmuted) clearSpeech();
+  const effectiveUnmuted = (!micMuted || pttActive) && !roomSilent;
+  if (!effectiveUnmuted) forgetSpeech();
   if (localStream) {
     const at = localStream.getAudioTracks()[0];
     if (at) at.enabled = effectiveUnmuted;
@@ -3065,17 +3198,17 @@ function applyLocalMediaState() {
     if (vt) vt.enabled = !camOff;
   }
   const mb = document.getElementById('micBtn');
-  mb.classList.toggle('off', micMuted && !pttActive);
+  mb.classList.toggle('off', roomSilent || micMuted && !pttActive);
   mb.classList.toggle('ptt-live', pttActive);
   const mbCam = document.getElementById('camBtn');
   mbCam.classList.toggle('off', camOff);
-  document.getElementById('localTile').classList.toggle('is-muted', micMuted && !pttActive);
+  document.getElementById('localTile').classList.toggle('is-muted', roomSilent || micMuted && !pttActive);
   document.getElementById('localTile').classList.toggle('cam-off', camOff);
   mbCam.classList.toggle('live', camOff && offMode === 'live' && !!avatar);
   rememberMode();
   animateFaces();
   if (presentingId) refreshSpeaker();
-  document.getElementById('mutedCorner').classList.toggle('active', micMuted && !pttActive);
+  document.getElementById('mutedCorner').classList.toggle('active', roomSilent || micMuted && !pttActive);
   updateAcousticStageVisibility();
   for (const entry of peers.values()) applyViews(entry);
   postNativeCallState();
@@ -3310,6 +3443,7 @@ function createPeerEntry(remoteId, remoteName) {
     badgeEl.classList.add('hidden');
     if (ev.track.kind === 'audio') {
       audioEl.srcObject = stream;
+      if (roomSilent) ev.track.enabled = false;
       attachRemoteAnalyser(entry, stream);
       playRemoteAudio(entry);
     } else if (entry.dual && pc.getTransceivers().filter(t => t.receiver.track.kind === 'video')[1] === ev.transceiver) {
@@ -3419,7 +3553,11 @@ function attachSenders(entry) {
       transceiver.direction = 'sendrecv';
       if (!(role==='mic' && entry.recovery) && track && track !== transceiver.sender.track) transceiver.sender.replaceTrack(track).catch(() => showToast('Не удалось подключить устройство'));
     }
+    if (role === 'mic') preferCodecs(transceiver, 'audio', ['audio/red']);
+    // Drawn text costs these half the work of VP8 and stays sharper while it scrolls.
+    if (role === 'screen') preferCodecs(transceiver, 'video', ['video/av1','video/vp9']);
     entry[role + 'Sender'] = transceiver.sender;
+    if (role === 'screen') Object.defineProperty(entry, 'screenMid', { get: () => transceiver.mid, configurable: true });
   }
 }
 
@@ -3749,6 +3887,89 @@ function toggleVoice() {
   showToast(on ? 'Чистый голос включён' : 'Чистый голос выключен, микрофон без обработки');
 }
 
+// === Two computers in one room ===
+// Each plays what the other one hears, and the sound goes round and round. Echo cancellation cannot help: it knows
+// only the sound of its own computer. The cure is one microphone and one loudspeaker for the room.
+let roomSilent = false, roomDeclined = false, roomTap = null, roomTimer = null, howlUntil = 0;
+function setRemoteSound() {
+  const on = !roomSilent && performance.now() >= howlUntil;
+  for (const e of peers.values()) { const t = e.audioEl.srcObject?.getAudioTracks()[0]; if (t) t.enabled = on; }
+}
+function setRoomSilent(on) {
+  if (!joined) return;
+  roomSilent = on;
+  pttActive = false;
+  if (!on) micMuted = false;
+  hideRoomBanner(on);
+  setRemoteSound(); applyLocalMediaState();
+  syncMyStatus({ micMuted: micMuted || on });
+  byId('roomToggle').textContent = on ? 'Вернуть звук на этот компьютер' : 'Звук через соседний компьютер';
+  showToast(on ? 'Звук и микрофон здесь выключены. Говорите через соседний компьютер' : 'Звук и микрофон снова на этом компьютере');
+}
+function hideRoomBanner(forever) { if (forever) roomDeclined = true; byId('roomBanner').classList.add('hidden'); }
+function offerRoom() { if (!roomDeclined && !roomSilent) byId('roomBanner').classList.remove('hidden'); }
+function closeRoomTap() { clearInterval(roomTimer); roomTimer = null; roomTap?.source.disconnect(); roomTap = null; }
+function listenToRoom() {
+  if (!rawMic || rawMic.readyState !== 'live' || !peers.size || roomSilent) return closeRoomTap();
+  if (roomTap?.track === rawMic) return;
+  closeRoomTap();
+  const ac = ensureAudioCtx(); if (!ac) return;
+  const node = ac.createAnalyser(); node.fftSize = 2048; node.smoothingTimeConstant = 0;
+  const source = ac.createMediaStreamSource(new MediaStream([rawMic])); source.connect(node);
+  roomTap = { track: rawMic, source, node, mine: [], wave: new Float32Array(1024), spectrum: new Float32Array(1024), n: 0, howl: 0, bin: 0 };
+  roomTimer = setInterval(sampleRoom, 40);
+}
+function loudness(node, wave) {
+  if (node.fftSize < wave.length) return -10;
+  node.getFloatTimeDomainData(wave);
+  let sum = 0; for (const v of wave) sum += v * v;
+  return Math.max(-10, Math.log(sum / wave.length + 4.5e-5));
+}
+// How well two loudness curves match when the second one comes `lag` steps later.
+function likeness(a, b, lag) {
+  const n = a.length - Math.abs(lag), x = lag >= 0 ? 0 : -lag, y = lag >= 0 ? lag : 0;
+  let sa = 0, sb = 0, aa = 0, bb = 0, ab = 0;
+  for (let i = 0; i < n; i++) { const p = a[x + i], q = b[y + i]; sa += p; sb += q; aa += p * p; bb += q * q; ab += p * q; }
+  const va = aa / n - (sa / n) ** 2, vb = bb / n - (sb / n) ** 2;
+  return va < .4 || vb < .4 ? 0 : (ab / n - sa * sb / n / n) / Math.sqrt(va * vb);
+}
+function sampleRoom() {
+  const t = roomTap; if (!t || !joined) return;
+  const now = performance.now(), quiet = micMuted && !pttActive;
+  if (howlUntil && now >= howlUntil) { howlUntil = 0; setRemoteSound(); }
+  t.mine.push(loudness(t.node, t.wave)); if (t.mine.length > 200) t.mine.shift();
+  t.n++;
+  // A howl is one loud steady tone that is both here and in what comes from the others.
+  if (!quiet) {
+    const own = peakOf(t.node, t.spectrum);
+    const back = own && !howlUntil && [...peers.values()].some(e => e.analyser && !e.com42Hidden && Math.abs((peakOf(e.analyser) || 0) - own) < 40);
+    t.howl = back && Math.abs(own - t.bin) < 40 ? t.howl + 1 : 0;
+    t.bin = own;
+    if (t.howl >= 20) { t.howl = 0; howlUntil = now + 1500; setRemoteSound(); offerRoom(); }
+  }
+  for (const e of peers.values()) {
+    if (!e.analyser) continue;
+    const heard = e.roomHeard ||= [];
+    heard.push(loudness(e.analyser, t.wave)); if (heard.length > 200) heard.shift();
+    if (t.n % 50 || heard.length < 200 || t.mine.length < 200 || quiet || roomDeclined || e.com42Hidden) continue;
+    // My microphone hears the talker first and the same words come from the other computer a little later. A person
+    // elsewhere is the other way round: their words come first, and the echo of them here is removed.
+    let best = 0, at = 0;
+    for (let lag = -12; lag <= 25; lag++) { const v = likeness(t.mine, heard, lag); if (v > best) { best = v; at = lag; } }
+    e.sameRoom = best > .8 && at > 0 ? (e.sameRoom || 0) + 1 : 0;
+    if (e.sameRoom >= 3) offerRoom();
+  }
+}
+function peakOf(node, spectrum = peakOf.buffer ||= new Float32Array(1024)) {
+  if (node.frequencyBinCount > spectrum.length) return 0;
+  const list = spectrum.subarray(0, node.frequencyBinCount);
+  node.getFloatFrequencyData(list);
+  let best = 0, sum = 0;
+  for (let i = 0; i < list.length; i++) { if (list[i] > list[best]) best = i; sum += Math.max(-120, list[i]); }
+  const hz = best * node.context.sampleRate / node.fftSize;
+  return hz > 250 && list[best] > -38 && list[best] - sum / list.length > 42 ? hz : 0;
+}
+
 function watchMic(track) {
   rawMic = track;
   try { meterVoice(track); } catch {}
@@ -3795,6 +4016,7 @@ async function retryMic() {
 }
 
 function toggleMic() {
+  if (roomSilent) return setRoomSilent(false);
   if (!localStream?.getAudioTracks().some(t => t.readyState === 'live')) return retryMic();
   micMuted = !micMuted; pttActive = false; applyLocalMediaState(); syncMyStatus({ micMuted });
 }
@@ -4365,7 +4587,7 @@ async function startScreenShare(surface) {
 const canvas = document.getElementById('annotateCanvas');
 const ctx = canvas.getContext('2d');
 let drawMode = false, isDrawing = false, drawColor = '#ef4444', lastPt = null;
-let erasing = false, drawLocked = false, latestStrokes = [], strokeKey = '', pollCount = 0;
+let erasing = false, drawLocked = false, latestStrokes = [], strokeKey = '', strokeRev = 0, pollCount = 0;
 const sentStrokes = new Map(), erasedStrokes = new Set(); // shown at once, until the relay's list agrees
 
 function getSharedScreenTile() {
@@ -4480,7 +4702,7 @@ function eraseAlong(a, b) {
   eraseTimer ||= setTimeout(async () => {
     const ids = eraseQueue; eraseQueue = []; eraseTimer = null;
     const r = await annotate({ erase: ids });
-    if (!r?.ok) { ids.forEach(id => erasedStrokes.delete(id)); strokeKey = ''; drawRefused(r); }
+    if (!r?.ok) { ids.forEach(id => erasedStrokes.delete(id)); strokeKey = ''; strokeRev = 0; drawRefused(r); }
   }, 120);
 }
 function dropStrokes(ids) {
@@ -4491,7 +4713,7 @@ function dropStrokes(ids) {
 }
 // One at a time: an erase must not overtake the line it removes.
 let annotateChain = Promise.resolve();
-function annotate(body) { return annotateChain = annotateChain.then(() => api('annotate', body)).catch(() => null); }
+function annotate(body) { if (!body.strokes) sendStrokes(); return annotateChain = annotateChain.then(() => api('annotate', body)).catch(() => null); }
 function drawSegment(s) {
   ctx.strokeStyle = s.color || '#ef4444'; ctx.lineWidth = s.width || 3.5; ctx.lineCap = 'round';
   ctx.beginPath(); ctx.moveTo(s.x1 * canvas.width, s.y1 * canvas.height); ctx.lineTo(s.x2 * canvas.width, s.y2 * canvas.height); ctx.stroke();
@@ -4501,31 +4723,41 @@ function canvasPoint(e) {
   return { x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height };
 }
 canvas.addEventListener('pointerdown', (e) => {
-  if (!drawMode) return; isDrawing = true;
+  if (!drawMode || isDrawing || !e.isPrimary) return; isDrawing = true;
+  try { canvas.setPointerCapture(e.pointerId); } catch {}
   lastPt = canvasPoint(e);
   if (erasing) eraseAlong(lastPt, lastPt);
 });
 canvas.addEventListener('pointermove', (e) => {
-  if (!isDrawing || !lastPt) return;
+  if (!isDrawing || !lastPt || !e.isPrimary) return;
   const pt = canvasPoint(e), from = lastPt;
   if (Math.hypot((pt.x - from.x) * canvas.width, (pt.y - from.y) * canvas.height) < 3) return;
   lastPt = pt;
   if (erasing) return eraseAlong(from, pt);
   const stroke = { id: String(Date.now() + Math.random()), x1: from.x, y1: from.y, x2: pt.x, y2: pt.y, color: drawColor, width: 3.5, acked: Infinity };
   sentStrokes.set(stroke.id, stroke); latestStrokes.push(stroke); drawSegment(stroke);
-  const { acked, ...body } = stroke;
-  annotate({ stroke: body }).then(r => {
-    if (r?.ok) { stroke.acked = pollCount; return; }
-    sentStrokes.delete(stroke.id); strokeKey = ''; drawRefused(r);
-  });
+  strokeQueue.push(stroke);
+  strokeTimer ||= setTimeout(sendStrokes, 90);
 });
+// A line is many short pieces. They travel together, so a slow connection does not fall behind the hand.
+let strokeQueue = [], strokeTimer = null;
+function sendStrokes() {
+  clearTimeout(strokeTimer); strokeTimer = null;
+  const list = strokeQueue.filter(s => sentStrokes.has(s.id)); strokeQueue = [];
+  if (!list.length) return;
+  annotate({ strokes: list.map(({ acked, ...body }) => body) }).then(r => {
+    if (r?.ok) { for (const s of list) s.acked = pollCount; return; }
+    for (const s of list) sentStrokes.delete(s.id);
+    strokeKey = ''; strokeRev = 0; drawRefused(r);
+  });
+}
 window.addEventListener('pointerup', () => { isDrawing = false; lastPt = null; });
 window.addEventListener('pointercancel', () => { isDrawing = false; lastPt = null; });
 function wipeStrokes() { dropStrokes(latestStrokes.map(s => s.id)); }
 async function clearAnnotations() {
   wipeStrokes();
   const r = await annotate({ clear: true });
-  if (!r?.ok) { erasedStrokes.clear(); strokeKey = ''; drawRefused(r); }
+  if (!r?.ok) { erasedStrokes.clear(); strokeKey = ''; strokeRev = 0; drawRefused(r); }
 }
 
 function copyLink() {
@@ -4618,6 +4850,7 @@ function finishCleanup(showEnded, title, desc) {
   leaveFull(); closeViewMenu(); closeCamMenu(); pictures.clear();
   Object.assign(view,{mode:'auto',big:null,camera:null,follow:false,duoSwap:false});
   relayLost = false; relayFails = rejoinTries = 0;
+  roomSilent = roomDeclined = false; howlUntil = 0; closeRoomTap(); hideRoomBanner(); byId('roomToggle').textContent = 'Звук через соседний компьютер';
   joinRun++; joining = false; cameraRun++; cameraOpening = null;
   joined = false; isWaiting = false; try { localStorage.removeItem('com42.call'); } catch {} clearTimeout(pollTimer); clearInterval(secTimer); clearTimeout(hudTimer); secTimer = null;
   if (acousticAnimId) { cancelAnimationFrame(acousticAnimId); acousticAnimId = null; }
@@ -4676,7 +4909,7 @@ async function pollLoop() {
   if (!joined || rejoining) return;
   const session = myPeerId, run = ++pollRun, asked = ++pollCount;
   try {
-    const r = await api('poll?peerId=' + encodeURIComponent(myPeerId) + '&ack=' + lastSignal, undefined, 'GET');
+    const r = await api('poll?peerId=' + encodeURIComponent(myPeerId) + '&ack=' + lastSignal + '&strokes=' + strokeRev, undefined, 'GET');
     if (session !== myPeerId || !joined || run !== pollRun) return;
     noteRelay(!!r && r.status < 500);
     if (r && r.ok) {
@@ -4708,8 +4941,8 @@ async function pollLoop() {
         for (const [id, entry] of peers) watchConnection(id, entry);
         // Others see what the relay knows about this microphone and camera; repeat it if a request was lost.
         const mine = data.peers?.find(p => p.peerId === session);
-        staleStatus = mine && (mine.micMuted !== micMuted || mine.camOff !== camOff) ? staleStatus + 1 : 0;
-        if (staleStatus >= 3) { staleStatus = 0; syncMyStatus({ micMuted, camOff }); }
+        staleStatus = mine && (mine.micMuted !== (micMuted || roomSilent) || mine.camOff !== camOff) ? staleStatus + 1 : 0;
+        if (staleStatus >= 3) { staleStatus = 0; syncMyStatus({ micMuted: micMuted || roomSilent, camOff }); }
         const msgs = data.messages || [];
         // Tell the relay which messages reached this tab: it deletes each one once all its recipients have it.
         const fresh = msgs.filter(m => !m.isSystem && m.senderId !== myPrincipal && !ackedIds.has(m.id)).map(m => m.id);
@@ -4717,7 +4950,7 @@ async function pollLoop() {
         const hadPrev = chatLog.size > 0;
         if (rememberChat(msgs)) renderChat(hadPrev);
         drawLocked = !!data.drawLocked;
-        receiveStrokes(data.strokes || [], asked);
+        if (data.strokes) { strokeRev = data.strokesRev || 0; receiveStrokes(data.strokes, asked); }
       }
     }
   } catch (_) {}

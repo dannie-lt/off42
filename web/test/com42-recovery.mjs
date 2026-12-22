@@ -113,7 +113,7 @@ try {
   await a.waitForFunction(()=>{
     const e=[...peers.values()][0];
     return e.micSender.track===localStream.getAudioTracks()[0] && e.cameraSender.getParameters().encodings[0].active &&
-      e.micSender.getParameters().encodings[0].maxBitrate===64000;
+      e.micSender.getParameters().encodings[0].maxBitrate===48000;
   },null,{timeout:16000});
   await b.waitForFunction(async ()=>{
     const e=[...peers.values()][0];
@@ -126,7 +126,8 @@ try {
   await a.evaluate(()=>tone(2100));
   await a.waitForFunction(()=>[...peers.values()][0].recovery);
   await a.evaluate(()=>toggleMic());
-  assert(await a.evaluate(()=>!speechGraph && ![...peers.values()][0].recovery && micMuted));
+  // The buffer stays allocated but nothing waits in it: below, the muted tone must never be heard.
+  assert(await a.evaluate(()=>!speechGraph.slots.size && ![...peers.values()][0].recovery && micMuted));
   // Packets sent just before muting are lost with the network; only the delayed speech could still arrive.
   await a.waitForTimeout(150);
   await a.loss(0);

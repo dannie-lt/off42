@@ -92,7 +92,7 @@ async function optionalAccount(request, env) {
   return verifyAccessToken(token, env);
 }
 
-async function iceServers(env) {
+async function iceServers(env, ip) {
   const fallback = {
     iceServers: [
       { urls: "stun:stun.cloudflare.com:3478" },
@@ -101,11 +101,12 @@ async function iceServers(env) {
     turnEnabled: false,
   };
   if (!env.CF_TURN_KEY_ID || !env.CF_TURN_API_TOKEN) return fallback;
+  if (!await env.USER_DIRECTORY.getByName("global").allowTurn(ip)) return fallback;
   try {
     const r = await fetch(`https://rtc.live.cloudflare.com/v1/turn/keys/${env.CF_TURN_KEY_ID}/credentials/generate-ice-servers`, {
       method: "POST",
       headers: { Authorization: `Bearer ${env.CF_TURN_API_TOKEN}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ ttl: 86400 }),
+      body: JSON.stringify({ ttl: 43200 }),
     });
     if (r.ok) {
       const data = await r.json();
@@ -146,12 +147,12 @@ const ROOM_ROUTES = {
   "POST unban": (s, slug, a, b) => s.unban(slug, a, b),
   "GET members": (s, slug, a) => s.listMembers(slug, a),
   "GET summary": async (s, slug, a) => (await s.summary(slug, a)) || { ok: false, status: 404, error: "not_found" },
-  "GET poll": (s, slug, a, b, url) => s.poll(slug, a, url.searchParams.get("peerId") || "", url.searchParams.get("chatOnly") === "1", signalAck(url)),
-  "GET state": (s, slug, a, b, url) => s.poll(slug, a, url.searchParams.get("peerId") || "", url.searchParams.get("chatOnly") === "1", signalAck(url)),
+  "GET poll": (s, slug, a, b, url) => s.poll(slug, a, url.searchParams.get("peerId") || "", url.searchParams.get("chatOnly") === "1", numberParam(url, "ack"), numberParam(url, "strokes")),
+  "GET state": (s, slug, a, b, url) => s.poll(slug, a, url.searchParams.get("peerId") || "", url.searchParams.get("chatOnly") === "1", numberParam(url, "ack"), numberParam(url, "strokes")),
 };
 
-function signalAck(url) {
-  const n = Number(url.searchParams.get("ack") ?? NaN);
+function numberParam(url, name) {
+  const n = Number(url.searchParams.get(name) ?? NaN);
   return Number.isFinite(n) ? n : null;
 }
 
@@ -192,6 +193,20 @@ export async function handle(request, env) {
     });
   }
 
+  if (request.method === "GET" && path === "/scene/1/vision_wasm_module_internal.wasm") {
+    const accepts = request.cf?.clientAcceptEncoding || request.headers.get("Accept-Encoding") || "";
+    if (!/\bbr\b/.test(accepts)) return env.ASSETS.fetch(request);
+    const file = await env.ASSETS.fetch(new Request(url.href + ".br"));
+    if (!file.ok) return env.ASSETS.fetch(request);
+    const headers = new Headers(file.headers);
+    headers.set("Content-Type", "application/wasm");
+    headers.set("Content-Encoding", "br");
+    headers.set("Vary", "Accept-Encoding");
+    headers.delete("Content-Length");
+    headers.delete("ETag");
+    return new Response(file.body, { headers, encodeBody: "manual" });
+  }
+
   if (request.method === "GET" && path === "/api/health") return json(request, env, { ok: true });
 
   try {
@@ -206,7 +221,7 @@ export async function handle(request, env) {
       } else {
         await verifyAccessToken(token, env);
       }
-      return json(request, env, await iceServers(env));
+      return json(request, env, await iceServers(env, request.headers.get("CF-Connecting-IP") || ""));
     }
 
     if (path.startsWith("/api/users/")) {

@@ -181,3 +181,52 @@ describe("a room opened by a guest who is gone", () => {
     expect((await post(kept, g, "join", { peerId: "g" })).data.status).toBe("waiting");
   });
 });
+
+describe("a drawing", () => {
+  it("arrives in one request and is sent again only after a change", async () => {
+    const slug = "draw-batch";
+    const { host, guest } = await meeting(slug);
+    const line = id => ({ id, x1: 0, y1: 0, x2: 1, y2: 1 });
+    await post(slug, guest, "annotate", { strokes: [line("a"), line("b"), null] });
+    const first = await poll(slug, host, "h", "&strokes=0");
+    expect(first.strokes.map(s => s.id)).toEqual(["a", "b"]);
+    expect((await poll(slug, host, "h", "&strokes=" + first.strokesRev)).strokes).toBeUndefined();
+    await post(slug, host, "annotate", { erase: ["a"] });
+    expect((await poll(slug, host, "h", "&strokes=" + first.strokesRev)).strokes.map(s => s.id)).toEqual(["b"]);
+    expect((await poll(slug, host, "h")).strokes.map(s => s.id)).toEqual(["b"]); // earlier pages always get all of it
+    await restart(slug);
+    expect((await poll(slug, host, "h", "&strokes=" + first.strokesRev)).strokes).toEqual([]);
+  });
+});
+
+describe("limits of storage", () => {
+  it("files stay readable after a restart without being loaded into memory", async () => {
+    const slug = "file-restart";
+    const { host, guest } = await meeting(slug);
+    const f = (await post(slug, host, "file", { fileName: "a.txt", dataBase64: "eA==" })).data;
+    await post(slug, host, "send", { id: "withfile", body: "see", fileId: f.fileId, attachmentName: "a.txt" });
+    await restart(slug);
+    const got = await call("GET", `/api/room/${slug}/file/${f.fileId}`, { token: guest });
+    expect([got.status, got.data.dataBase64]).toEqual([200, "eA=="]);
+    await runInDurableObject(stub(slug), r => { r.files.set("big", { fileId: "big", size: 512 * 1024 * 1024 }); });
+    expect((await post(slug, host, "file", { dataBase64: "eA==" })).data.error).toBe("room_storage_full");
+  });
+
+  it("old receipts of delivered messages make room, others stay", async () => {
+    const slug = "many-receipts";
+    const { host } = await meeting(slug);
+    await post(slug, host, "send", { id: "alive", body: "x" });
+    const left = await runInDurableObject(stub(slug), async r => {
+      for (let i = 0; i < 1200; i++) r.receipts.set("old" + i, { sender: "u:x", to: [], acks: {}, status: "read", updatedAt: r.clock() });
+      await r.saveReceipts();
+      return [r.receipts.size, r.receipts.has("alive"), r.receipts.has("old0"), r.receipts.has("old1199")];
+    });
+    expect(left).toEqual([1000, true, false, true]);
+  });
+
+  it("TURN credentials are counted per address over all rooms", async () => {
+    const dir = env.USER_DIRECTORY.getByName("turn-test");
+    const answers = await runInDurableObject(dir, d => Array.from({ length: 121 }, () => d.allowTurn("192.0.2.1")).concat(d.allowTurn("192.0.2.2")));
+    expect([answers[119], answers[120], answers[121]]).toEqual([true, false, true]);
+  });
+});

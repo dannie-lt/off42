@@ -176,15 +176,31 @@ function render(frame) {
   if (gl.isContextLost()) throw Error('context lost');
   return out.transferToImageBitmap();
 }
+// The large file is read here first, to report progress; MediaPipe then takes it from the browser's cache.
+const WASM = new URL('vision_wasm_module_internal.wasm', import.meta.url), WASM_BYTES = 13793942;
+async function load(url, note) {
+  const r = await fetch(url);
+  if (!r.ok) throw Error('load ' + r.status);
+  const parts = [], reader = r.body.getReader();
+  let bytes = 0, told = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    bytes += value.length;
+    if (note) { if (performance.now() - told > 200) { told = performance.now(); note(bytes); } } else parts.push(value);
+  }
+  return note ? null : new Uint8Array(await new Blob(parts).arrayBuffer());
+}
 self.onmessage = async ({ data }) => {
   try {
     if (data.backdrop) { backdrop = data.backdrop; setPicture(); }
     if (data.start) {
       if (!gl) throw Error('no webgl2');
-      const model = await fetch(new URL('selfie.tflite', import.meta.url)).then(r => { if (!r.ok) throw Error('model ' + r.status); return r.arrayBuffer(); });
+      const [model] = await Promise.all([load(new URL('selfie.tflite', import.meta.url)), load(WASM, bytes => postMessage({ loaded: Math.min(.99, bytes / WASM_BYTES) }))]);
+      postMessage({ loaded: 1 });
       segmenter = await ImageSegmenter.createFromOptions({
-        wasmLoaderPath: new URL('vision_wasm_module_internal.js', import.meta.url).href, wasmBinaryPath: new URL('vision_wasm_module_internal.wasm', import.meta.url).href
-      }, { baseOptions: { modelAssetBuffer: new Uint8Array(model), delegate: 'CPU' }, runningMode: 'VIDEO', outputConfidenceMasks: true, outputCategoryMask: false });
+        wasmLoaderPath: new URL('vision_wasm_module_internal.js', import.meta.url).href, wasmBinaryPath: WASM.href
+      }, { baseOptions: { modelAssetBuffer: model, delegate: 'CPU' }, runningMode: 'VIDEO', outputConfidenceMasks: true, outputCategoryMask: false });
       const quad = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, quad);
       gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
       gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);

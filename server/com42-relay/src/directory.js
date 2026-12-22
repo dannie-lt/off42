@@ -12,6 +12,7 @@ import {
   DIRECTORY_SWEEP_INTERVAL,
   IN_CALL_TTL,
   LOOKUP_LIMIT,
+  TURN_LIMIT,
   MAX_PRESENCE_IDS,
   MAX_SLUG_CHARS,
   ONLINE_WINDOW,
@@ -80,8 +81,14 @@ export class UserDirectory extends DurableObject {
     return true;
   }
 
+  /** Counts TURN credentials per IP address; the address is only in memory and only while the count matters. */
+  allowTurn(ip) { return !this.rateLimited("turn", ip || "unknown", TURN_LIMIT); }
+
   rateLimited(kind, sub, limit) {
     const now = this.clock();
+    if (this.buckets.size > 2000) {
+      for (const [k, times] of this.buckets) if (now - times.at(-1) >= limit.window) this.buckets.delete(k);
+    }
     const key = `${kind}:${sub}`;
     const list = (this.buckets.get(key) || []).filter(t => now - t < limit.window);
     if (list.length >= limit.count) {

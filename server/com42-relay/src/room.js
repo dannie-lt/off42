@@ -9,6 +9,8 @@ import { DurableObject } from "cloudflare:workers";
 import {
   FILE_CHUNK_CHARS,
   MAX_FILE_BYTES,
+  MAX_RECEIPTS,
+  MAX_ROOM_FILE_BYTES,
   MAX_MESSAGE_CHARS,
   MAX_ROOM_MESSAGES,
   MAX_STROKES, REJOIN_WINDOW,
@@ -84,6 +86,7 @@ export class CallRoom extends DurableObject {
     this.signalNo = 0;
     this.signalIds = new Set();    // ids of recent signals, against repeated requests
     this.strokes = [];
+    this.strokesRev = 1;           // grows with every change of the drawing
     this.noDraw = new Set();       // principals who may neither draw nor erase in this call
     this.drawLocked = false;       // only moderators draw
     this.dropped = new Map();      // principal -> when an admitted peer was lost without leaving
@@ -105,7 +108,8 @@ export class CallRoom extends DurableObject {
       if (slug && !this.meta.slug) this.meta.slug = slug;
       return;
     }
-    const all = await this.ctx.storage.list();
+    // Contents of attached files ("file:…") stay on the disk: a room may hold far more of them than fits in memory.
+    const all = new Map([...await this.ctx.storage.list({ end: "file:" }), ...await this.ctx.storage.list({ start: "file;" })]);
     let meta = all.get("meta");
     if (!meta && all.size) {
       // Data of the old relay (messages acked by the first reader, files without owners, host secrets in clear)
@@ -164,7 +168,15 @@ export class CallRoom extends DurableObject {
   async saveMeta() { await this.ctx.storage.put("meta", this.meta); }
   async saveMembers() { await this.ctx.storage.put("members", Object.fromEntries(this.members)); }
   async saveBans() { await this.ctx.storage.put("bans", Object.fromEntries(this.bans)); }
-  async saveReceipts() { await this.ctx.storage.put("receipts", Object.fromEntries(this.receipts)); }
+  async saveReceipts() {
+    // The oldest receipts of messages that are gone make room for new ones.
+    let extra = this.receipts.size - MAX_RECEIPTS;
+    if (extra > 0) for (const id of [...this.receipts.keys()]) {
+      if (extra <= 0) break;
+      if (!this.messages.has(id)) { this.receipts.delete(id); extra--; }
+    }
+    await this.ctx.storage.put("receipts", Object.fromEntries(this.receipts));
+  }
 
   async touch() {
     const now = this.clock();
@@ -635,6 +647,9 @@ export class CallRoom extends DurableObject {
       if (existing.uploader !== auth.principal || existing.messageId) return fail(409, "id_taken");
       await this.purgeFile(fileId);
     }
+    let stored = size;
+    for (const f of this.files.values()) stored += f.size || 0;
+    if (stored > MAX_ROOM_FILE_BYTES) return fail(413, "room_storage_full");
     const totalChunks = Math.ceil(b64.length / FILE_CHUNK_CHARS);
     for (let i = 0; i < totalChunks; i++) {
       await this.ctx.storage.put(`file:${fileId}:${i}`, b64.slice(i * FILE_CHUNK_CHARS, (i + 1) * FILE_CHUNK_CHARS));
@@ -805,8 +820,13 @@ export class CallRoom extends DurableObject {
     }
   }
 
+  setStrokes(list) {
+    this.strokes = list;
+    this.strokesRev = Math.max(this.strokesRev + 1, this.clock());
+  }
+
   resetDrawing() {
-    this.strokes = [];
+    this.setStrokes([]);
     this.noDraw.clear();
     this.drawLocked = false;
     this.callDirty = true;
@@ -950,10 +970,10 @@ export class CallRoom extends DurableObject {
     if (!p || p.principal !== auth.principal) return fail(403, "not_your_peer");
     p.lastSeen = this.clock();
     if (typeof body.sharingScreen === "boolean") {
-      if (p.sharingScreen && !body.sharingScreen) this.strokes = [];
+      if (p.sharingScreen && !body.sharingScreen) this.setStrokes([]);
       p.sharingScreen = body.sharingScreen;
     }
-    if (body.newSource === true && p.sharingScreen) this.strokes = [];   // marks belong to the previous picture
+    if (body.newSource === true && p.sharingScreen) this.setStrokes([]);   // marks belong to the previous picture
     if (typeof body.micMuted === "boolean") p.micMuted = body.micMuted;
     if (typeof body.camOff === "boolean") p.camOff = body.camOff;
     this.callDirty = true;
@@ -1078,16 +1098,18 @@ export class CallRoom extends DurableObject {
     const own = [...this.peers.values()].filter(p => p.principal === auth.principal);
     if (!own.length) return fail(403, "not_in_call");
     if (!own.some(p => this.canDraw(p))) return fail(403, "draw_disabled");
-    if (body.clear) this.strokes = [];
+    if (body.clear) this.setStrokes([]);
     else if (Array.isArray(body.erase)) {
       const ids = new Set(body.erase.slice(0, MAX_STROKES).map(String));
-      this.strokes = this.strokes.filter(s => !ids.has(s.id));
+      this.setStrokes(this.strokes.filter(s => !ids.has(s.id)));
     }
-    else if (body.stroke && typeof body.stroke === "object") {
-      const s = body.stroke;
-      this.strokes.push({ id: String(s.id || "").slice(0, 40), x1: +s.x1 || 0, y1: +s.y1 || 0, x2: +s.x2 || 0, y2: +s.y2 || 0,
-        color: String(s.color || "#ff3b30").slice(0, 20), width: Math.min(20, +s.width || 3.5) });
-      if (this.strokes.length > MAX_STROKES) this.strokes = this.strokes.slice(-1500);
+    else {
+      const list = (Array.isArray(body.strokes) ? body.strokes.slice(0, MAX_STROKES) : [body.stroke])
+        .filter(s => s && typeof s === "object")
+        .map(s => ({ id: String(s.id || "").slice(0, 40), x1: +s.x1 || 0, y1: +s.y1 || 0, x2: +s.x2 || 0, y2: +s.y2 || 0,
+          color: String(s.color || "#ff3b30").slice(0, 20), width: Math.min(20, +s.width || 3.5) }));
+      const all = this.strokes.concat(list);
+      if (list.length) this.setStrokes(all.length > MAX_STROKES ? all.slice(-1500) : all);
     }
     return { ok: true };
   }
@@ -1103,8 +1125,9 @@ export class CallRoom extends DurableObject {
       lastMessage: last ? { sender: last.sender, body: last.body || last.attachmentName || "", timestampISO: last.timestampISO } : null };
   }
 
-  /** `ack`: the number of the last signal the page has handled. Without it (older pages) signals go out once. */
-  async poll(slug, auth, peerId, chatOnly, ack = null) {
+  /** `ack`: the number of the last signal the page has handled. Without it (older pages) signals go out once.
+   *  `drawing`: the revision of the drawing the page already has; an unchanged one is not sent again. */
+  async poll(slug, auth, peerId, chatOnly, ack = null, drawing = null) {
     await this.ensureLoaded(slug);
     const err = await this.enter(auth);
     if (err) return err;
@@ -1147,7 +1170,7 @@ export class CallRoom extends DurableObject {
       ok: true, status: "admitted", peers: [...this.peers.values()].map(p => this.peerView(p)), lost: [...this.lost.keys()],
       waiting: this.canModerateCall(peerId, auth.principal) ? [...this.waiting.values()].map(w => this.waitingView(w)) : [],
       hostPeerId: this.hostPeerId, isHost: this.isHost(auth.principal), waitingRoom: this.meta.waitingRoom,
-      signals: sigs, messages: this.chatFor(auth.principal), strokes: this.strokes, drawLocked: this.drawLocked, closed: this.closed,
+      signals: sigs, messages: this.chatFor(auth.principal), ...(drawing === this.strokesRev ? {} : { strokes: this.strokes }), strokesRev: this.strokesRev, drawLocked: this.drawLocked, closed: this.closed,
     };
   }
 

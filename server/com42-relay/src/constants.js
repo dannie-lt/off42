@@ -58,6 +58,9 @@ export const REJOIN_WINDOW = 10 * MINUTE;
 // --- Limits ---
 export const MAX_MESSAGE_CHARS = 4000;
 export const MAX_FILE_BYTES = 8 * 1024 * 1024;
+/** All undelivered files of one room together. */
+export const MAX_ROOM_FILE_BYTES = 512 * 1024 * 1024;
+export const MAX_RECEIPTS = 1000;
 export const FILE_CHUNK_CHARS = 90000;
 export const MAX_NAME_CHARS = 64;
 export const MAX_SLUG_CHARS = 80;
@@ -69,6 +72,8 @@ export const MAX_STROKES = 2000;
 export const LOOKUP_LIMIT = { count: 20, window: 10 * MINUTE };
 export const CALL_INVITE_LIMIT = { count: 30, window: 10 * MINUTE };
 /** Room tokens issued per client IP address and room. */
+/** TURN credentials per IP address over all rooms; beyond it a caller still gets STUN. An office shares one address. */
+export const TURN_LIMIT = { count: 120, window: 10 * MINUTE };
 export const ROOM_TOKEN_LIMIT = { count: 30, window: 10 * MINUTE };
 
 export const ALLOWED_ORIGINS = ["https://com.off42.cc", "https://off42.cc", "https://www.off42.cc"];
