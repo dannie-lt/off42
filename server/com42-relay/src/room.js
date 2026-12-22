@@ -11,7 +11,7 @@ import {
   MAX_FILE_BYTES,
   MAX_MESSAGE_CHARS,
   MAX_ROOM_MESSAGES,
-  MAX_STROKES,
+  MAX_STROKES, REJOIN_WINDOW,
   MAX_SYSTEM_NOTES,
   MESSAGE_TTL,
   PEER_STALE,
@@ -78,6 +78,10 @@ export class CallRoom extends DurableObject {
     this.rejected = new Set();
     this.signals = new Map();
     this.strokes = [];
+    this.noDraw = new Set();       // principals who may neither draw nor erase in this call
+    this.drawLocked = false;       // only moderators draw
+    this.dropped = new Map();      // principal -> when an admitted peer was lost without leaving
+    this.endedForAll = false;
     this.hostPeerId = null;
     this.hostHasJoined = false;
     this.wasActive = false;
@@ -651,6 +655,8 @@ export class CallRoom extends DurableObject {
     const q = this.signals.get(peerId) || [];
     q.push({ from: "", to: peerId, type: type === "removed" ? "kicked" : type, payload: JSON.stringify({ by }) });
     this.signals.set(peerId, q);
+    const kicked = this.peers.get(peerId);
+    if (kicked) this.dropped.delete(kicked.principal);
     this.peers.delete(peerId);
     if (this.hostPeerId === peerId) this.hostPeerId = null;
   }
@@ -662,6 +668,7 @@ export class CallRoom extends DurableObject {
     for (const [id, p] of this.peers) {
       if (now - p.lastSeen > PEER_STALE) {
         if (id === this.hostPeerId) hostTimedOut = true;
+        this.dropped.set(p.principal, now);
         this.peers.delete(id);
         this.signals.delete(id);
       }
@@ -675,14 +682,28 @@ export class CallRoom extends DurableObject {
       this.wasActive = false;
       this.closed = true;
       this.hostPeerId = null;
-      this.strokes = [];
+      this.resetDrawing();
       this.pushSystem("call_ended", [], "The call ended: everyone left.");
     }
   }
 
+  resetDrawing() {
+    this.strokes = [];
+    this.noDraw.clear();
+    this.drawLocked = false;
+  }
+
+  /** The drawing is common: strokes have no owner. Moderators can stop anyone from drawing and erasing. */
+  canDraw(p) {
+    if (this.isHost(p.principal)) return true;
+    if (this.noDraw.has(p.principal)) return false;
+    // Without a host everyone has equal rights, so the lock holds only while there is one.
+    return !this.drawLocked || !this.hostPeerId || this.hostPeerId === p.peerId;
+  }
+
   peerView(p) {
     return { peerId: p.peerId, name: p.name, lastSeen: p.lastSeen, sharingScreen: p.sharingScreen, micMuted: p.micMuted,
-      camOff: p.camOff, isHost: this.isHost(p.principal) };
+      camOff: p.camOff, isHost: this.isHost(p.principal), canDraw: this.canDraw(p) };
   }
 
   waitingView(w) {
@@ -706,8 +727,10 @@ export class CallRoom extends DurableObject {
     }
     const isHost = this.isHost(auth.principal);
     const hostNotYetArrived = Boolean(this.meta.creator && !this.hostHasJoined && !isHost);
-    const requiresApproval = !priv && !isHost && (hostNotYetArrived || this.meta.waitingRoom);
     const now = this.clock();
+    // Someone already let in, whose connection was lost, returns without asking again.
+    const returning = now - (this.dropped.get(auth.principal) ?? -Infinity) < REJOIN_WINDOW;
+    const requiresApproval = !priv && !isHost && !returning && (hostNotYetArrived || this.meta.waitingRoom);
     if (requiresApproval) {
       this.rejected.delete(peerId);
       this.waiting.set(peerId, { peerId, principal: auth.principal, name, lastSeen: now, requestedAt: now,
@@ -716,6 +739,8 @@ export class CallRoom extends DurableObject {
         waitingRoom: this.meta.waitingRoom };
     }
     this.closed = false;
+    this.endedForAll = false;
+    this.dropped.delete(auth.principal);
     this.wasActive = true;
     this.waiting.delete(peerId);
     this.rejected.delete(peerId);
@@ -781,7 +806,11 @@ export class CallRoom extends DurableObject {
     const p = this.peers.get(body.peerId);
     if (!p || p.principal !== auth.principal) return fail(403, "not_your_peer");
     p.lastSeen = this.clock();
-    if (typeof body.sharingScreen === "boolean") p.sharingScreen = body.sharingScreen;
+    if (typeof body.sharingScreen === "boolean") {
+      if (p.sharingScreen && !body.sharingScreen) this.strokes = [];
+      p.sharingScreen = body.sharingScreen;
+    }
+    if (body.newSource === true && p.sharingScreen) this.strokes = [];   // marks belong to the previous picture
     if (typeof body.micMuted === "boolean") p.micMuted = body.micMuted;
     if (typeof body.camOff === "boolean") p.camOff = body.camOff;
     return { ok: true };
@@ -793,6 +822,10 @@ export class CallRoom extends DurableObject {
     if (err) return err;
     this.pruneStale();
     if (!this.canModerateCall(body.actorId, auth.principal)) return fail(403, "host_only");
+    if (body.action === "draw_lock" || body.action === "draw_unlock") {
+      this.drawLocked = body.action === "draw_lock";
+      return { ok: true, drawLocked: this.drawLocked };
+    }
     const actor = this.peers.get(body.actorId);
     const target = this.peers.get(body.targetId);
     if (!target || body.actorId === body.targetId) return fail(404, "not_found");
@@ -803,6 +836,11 @@ export class CallRoom extends DurableObject {
     if (body.action === "kick") {
       this.kickPeer(body.targetId, "kicked", actor.name);
       this.pushSystem("kicked", [actor.name, target.name], `${actor.name} removed ${target.name} from the call.`);
+      return { ok: true };
+    }
+    if (body.action === "draw_off" || body.action === "draw_on") {
+      if (body.action === "draw_off") this.noDraw.add(target.principal);
+      else this.noDraw.delete(target.principal);
       return { ok: true };
     }
     if (body.action === "force_mute") {
@@ -842,7 +880,9 @@ export class CallRoom extends DurableObject {
       this.hostPeerId = null;
       this.wasActive = false;
       this.closed = true;
-      this.strokes = [];
+      this.endedForAll = true;
+      this.dropped.clear();
+      this.resetDrawing();
       this.pushSystem("ended_for_all", [leaver], `${leaver} ended the call for everyone.`);
     } else {
       const wasHost = this.hostPeerId === peerId;
@@ -852,7 +892,7 @@ export class CallRoom extends DurableObject {
       if (this.peers.size === 0 && this.waiting.size === 0 && this.wasActive) {
         this.wasActive = false;
         this.closed = true;
-        this.strokes = [];
+        this.resetDrawing();
         this.pushSystem("call_ended", [], "The call ended: everyone left.");
       } else {
         this.pushSystem("left", [leaver], `${leaver} left the call`);
@@ -879,8 +919,14 @@ export class CallRoom extends DurableObject {
     await this.ensureLoaded(slug);
     const err = await this.enter(auth);
     if (err) return err;
-    if (![...this.peers.values()].some(p => p.principal === auth.principal)) return fail(403, "not_in_call");
+    const own = [...this.peers.values()].filter(p => p.principal === auth.principal);
+    if (!own.length) return fail(403, "not_in_call");
+    if (!own.some(p => this.canDraw(p))) return fail(403, "draw_disabled");
     if (body.clear) this.strokes = [];
+    else if (Array.isArray(body.erase)) {
+      const ids = new Set(body.erase.slice(0, MAX_STROKES).map(String));
+      this.strokes = this.strokes.filter(s => !ids.has(s.id));
+    }
     else if (body.stroke && typeof body.stroke === "object") {
       const s = body.stroke;
       this.strokes.push({ id: String(s.id || "").slice(0, 40), x1: +s.x1 || 0, y1: +s.y1 || 0, x2: +s.x2 || 0, y2: +s.y2 || 0,
@@ -928,13 +974,14 @@ export class CallRoom extends DurableObject {
     this.signals.delete(peerId);
     if (!this.peers.has(peerId)) {
       return { ok: true, status: "removed", peers: [], waiting: [], hostPeerId: this.hostPeerId,
-        waitingRoom: this.meta.waitingRoom, signals: sigs, messages: [], strokes: [], closed: this.closed };
+        waitingRoom: this.meta.waitingRoom, signals: sigs, messages: [], strokes: [], closed: this.closed,
+        ended: this.endedForAll };
     }
     return {
       ok: true, status: "admitted", peers: [...this.peers.values()].map(p => this.peerView(p)),
       waiting: this.canModerateCall(peerId, auth.principal) ? [...this.waiting.values()].map(w => this.waitingView(w)) : [],
       hostPeerId: this.hostPeerId, isHost: this.isHost(auth.principal), waitingRoom: this.meta.waitingRoom,
-      signals: sigs, messages: this.chatFor(auth.principal), strokes: this.strokes, closed: this.closed,
+      signals: sigs, messages: this.chatFor(auth.principal), strokes: this.strokes, drawLocked: this.drawLocked, closed: this.closed,
     };
   }
 

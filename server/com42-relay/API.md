@@ -154,19 +154,19 @@ every action naming a peer as "own" (`peerId`, `from`, `actorId`) must be one of
 | Action | Body | Answer / rules |
 | --- | --- | --- |
 | `POST join` | `{"peerId", "sender"?: name, "micMuted"?, "camOff"?}` | `{"ok", "status": "admitted", "peers": [Peer], "waiting": [Waiting] (moderators), "hostPeerId", "isHost", "waitingRoom"}` or `{"ok", "status": "waiting", "hostPresent", "hostName", "waitingRoom"}`. Non-hosts wait while the waiting room is on or the host has not yet arrived. 409 `peer_taken`, 400 `bad_peer`. |
-| `GET poll?peerId=<id>` (alias `GET state`) | — | `status` `admitted`: `{"peers", "waiting", "hostPeerId", "isHost", "waitingRoom", "signals": [Signal], "messages", "strokes", "closed"}`; `waiting`; `rejected`; `removed` (with pending `signals`). Keeps the peer alive (dropped after 12 s without polls; waiting after 15 s). 403 `not_your_peer`. |
+| `GET poll?peerId=<id>` (alias `GET state`) | — | `status` `admitted`: `{"peers", "waiting", "hostPeerId", "isHost", "waitingRoom", "signals": [Signal], "messages", "strokes", "drawLocked", "closed"}`; `waiting`; `rejected`; `removed` (with pending `signals`; `ended` when the call was ended for everyone). An admitted person dropped without leaving may `join` again within 10 minutes without approval. Keeps the peer alive (dropped after 12 s without polls; waiting after 15 s). 403 `not_your_peer`. |
 | `POST status` | `{"peerId", "sharingScreen"?, "micMuted"?, "camOff"?}` | `{"ok"}`; 403 `not_your_peer` |
 | `POST signal` | `{"from": ownPeerId, "to": peerId, "type": "offer" \| "answer" \| "ice" \| "reaction", "payload": string (≤ 64000)}` | `{"ok"}`; 403 `not_your_peer`, 400 `bad_signal` |
 | `POST leave` | `{"peerId", "endForAll"?: bool}` | `{"ok", "hostPeerId"}`; `endForAll` only by the host (or anyone when the host is not in the call) |
 | `POST admit` | `{"actorId": ownPeerId, "targetId", "allow"?: bool (default true)}` or `{"actorId", "admitAll": true}` | `{"ok"}` / `{"ok", "admitted": n}`; 403 `host_only`, 404 `not_waiting` |
 | `POST waiting-room` | `{"actorId", "enabled": bool}` | `{"ok", "waitingRoom"}`; 403 `host_only` |
-| `POST moderate` | `{"actorId", "targetId", "action": "kick" \| "force_mute" \| "stop_share"}` | `{"ok"}`; 403 `host_only` (nobody but the host may act on the host), 404 `not_found`, 400 `unknown_action` |
-| `POST annotate` | `{"stroke": {"id", "x1", "y1", "x2", "y2", "color", "width"}}` or `{"clear": true}` | `{"ok"}`; 403 `not_in_call` |
+| `POST moderate` | `{"actorId", "targetId", "action": "kick" \| "force_mute" \| "stop_share" \| "draw_off" \| "draw_on"}`, or for everyone but moderators `{"actorId", "action": "draw_lock" \| "draw_unlock"}` | `{"ok"}`; 403 `host_only` (nobody but the host may act on the host), 404 `not_found`, 400 `unknown_action` |
+| `POST annotate` | `{"stroke": {"id", "x1", "y1", "x2", "y2", "color", "width"}}` or `{"erase": [strokeId]}` or `{"clear": true}`. Strokes have no owner. | `{"ok"}`; 403 `not_in_call`, `draw_disabled`. The relay also clears strokes when a presenter's `status` turns `sharingScreen` off or carries `newSource: true`. |
 
 Call moderators (`admit`, `waiting-room`, `moderate`): the host's own peer; when the host is not in the call, any
 admitted peer (equal rights).
 
-**Peer** `{"peerId", "name", "lastSeen", "sharingScreen", "micMuted", "camOff", "isHost"}`;
+**Peer** `{"peerId", "name", "lastSeen", "sharingScreen", "micMuted", "camOff", "isHost", "canDraw"}`;
 **Waiting** `{"peerId", "name", "lastSeen", "requestedAt"}`;
 **Signal** `{"from", "to", "type", "payload"}` — types also include `kicked` (removed/banned/kicked; payload `{"by"}`),
 `force_mute`, `stop_share`, `room_closed`.

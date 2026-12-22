@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="ru"><head><meta charset="utf-8">
+<title>Раскладки звонка COM42</title>
+<meta name="claude:search" content="Кликабельный эскиз раскладок видеозвонка COM42: сетка, один крупно с лентой, один на весь экран, показ экрана с лентой или с окошком говорящего, звонок вдвоём и большой звонок с плиткой «Ещё». Можно переключать вид, число участников, компьютер и телефон. Участники нарисованы.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{color-scheme:dark;--desk:#0c0c0e;--glass:rgba(22,22,26,.78);--line:rgba(255,255,255,.14);--accent:#5b53f0;--soft:#aaa5ff;--red:#e12d44;--text:#f4f4f7;--muted:#a9a9b4}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:#17171c;color:var(--text);font:16px/1.5 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",sans-serif;overflow-x:clip;-webkit-font-smoothing:antialiased}
+main{max-width:1240px;margin:auto;padding:28px 16px 64px}
+h1{font-size:clamp(30px,5vw,44px);line-height:1.08;margin:0 0 8px;letter-spacing:-.02em}
+h2{font-size:clamp(24px,3.4vw,32px);line-height:1.15;margin:56px 0 18px;letter-spacing:-.01em}
+h3{font-size:19px;margin:14px 0 4px}p{margin:0;color:var(--muted);max-width:68ch}
+.bar{display:flex;flex-wrap:wrap;gap:8px 20px;margin:20px 0 14px}
+.seg{display:flex;flex-wrap:wrap;gap:4px;background:#25252c;border-radius:13px;padding:4px}
+.seg button{min-height:44px;padding:0 14px;border:0;border-radius:10px;background:none;color:var(--text);font-weight:500;font-size:14px;font-family:inherit;cursor:pointer}
+.seg button[aria-pressed=true]{background:var(--accent)}
+button:focus-visible,.tile:focus-visible{outline:3px solid var(--soft);outline-offset:2px}
+#hint{min-height:48px;margin-top:12px;color:var(--text)}
+.fit{position:relative;overflow:hidden;margin:auto}
+.scene{position:absolute;left:0;top:0;transform-origin:0 0;background:var(--desk);overflow:hidden;border-radius:14px;font-size:13px;line-height:1.3;user-select:none}
+.scene.phone{border-radius:44px;box-shadow:inset 0 0 0 7px #000}
+.tile{position:absolute;overflow:hidden;border-radius:11px;background:#0b0b0d center/cover;transition:left .38s cubic-bezier(.22,1,.36,1),top .38s cubic-bezier(.22,1,.36,1),width .38s cubic-bezier(.22,1,.36,1),height .38s cubic-bezier(.22,1,.36,1),opacity .25s;box-shadow:inset 0 0 0 1px rgba(255,255,255,.09)}
+.live .tile{cursor:pointer}.tile.talk::after{content:"";position:absolute;inset:0;border-radius:inherit;box-shadow:inset 0 0 0 3px #22c55e}
+.tile.edge{border-radius:0}.tile.edge::after{display:none}
+.tile b{position:absolute;left:9px;bottom:9px;max-width:calc(100% - 18px);padding:4px 9px;border-radius:8px;background:var(--glass);font-weight:500;font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:flex;gap:5px;align-items:center}
+.tile.small b{left:5px;bottom:5px;padding:2px 7px;font-size:11.5px}.tile.edge b{left:18px;bottom:88px}.clean .tile b{display:none}
+.tile.off{background:radial-gradient(circle at 50% 42%,#23232e,#0e0e12 72%)}
+.ava{position:absolute;inset:0;margin:auto;width:76px;height:76px;border-radius:50%;background:rgba(91,83,240,.3);border:1px solid rgba(129,122,255,.5);color:#d8d5ff;font-weight:600;font-size:26px;line-height:74px;font-family:inherit;text-align:center}
+.small .ava{width:44px;height:44px;font-size:16px;line-height:42px}
+.screen{background:#070709 center/contain no-repeat}
+.pill,.dock,.menu{position:absolute;background:var(--glass);backdrop-filter:blur(20px) saturate(1.6);-webkit-backdrop-filter:blur(20px) saturate(1.6);border:1px solid var(--line);z-index:5}
+.pill{top:12px;height:34px;padding:0 12px;border-radius:10px;display:flex;align-items:center;gap:8px;font-weight:500;font-variant-numeric:tabular-nums;white-space:nowrap}
+.pill i{width:7px;height:7px;border-radius:50%;background:#22c55e}
+.dock{left:50%;transform:translateX(-50%);bottom:18px;padding:6px;border-radius:15px;display:flex;gap:4px;box-shadow:0 14px 44px rgba(0,0,0,.5)}
+.dock button{width:44px;height:42px;border:0;border-radius:11px;background:none;color:var(--text);display:grid;place-items:center;font-weight:500;font-size:13px;font-family:inherit;padding:0}
+.dock button.view{width:auto;padding:0 12px;display:flex;align-items:center;gap:7px;background:rgba(91,83,240,.36);box-shadow:inset 0 0 0 1px rgba(150,143,255,.6)}
+.live .dock button{cursor:pointer}.dock .end{background:var(--red);width:auto;padding:0 14px}
+svg.i{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.menu{left:50%;bottom:84px;transform:translateX(-50%);width:286px;border-radius:15px;padding:7px;background:rgba(27,27,33,.96);box-shadow:0 18px 50px rgba(0,0,0,.6)}
+.menu button{display:flex;gap:11px;align-items:center;width:100%;min-height:44px;padding:0 11px;border:0;border-radius:10px;background:none;color:var(--text);font-weight:500;font-size:14px;font-family:inherit;text-align:left;cursor:pointer}
+.menu button:hover{background:rgba(255,255,255,.09)}.menu button[aria-pressed=true]{background:rgba(91,83,240,.42)}
+.menu hr{border:0;border-top:1px solid var(--line);margin:6px 4px}
+.live .more{cursor:pointer}.list{position:absolute;z-index:7;right:10px;top:56px;bottom:84px;width:280px;border:1px solid var(--line);border-radius:15px;background:rgba(27,27,33,.98);padding:10px;display:flex;flex-direction:column;box-shadow:0 18px 50px rgba(0,0,0,.6)}.phone .list{left:12px;right:12px;width:auto;top:92px;bottom:96px}
+.list h4{margin:4px 8px 8px;font-size:15px;display:flex;justify-content:space-between;align-items:center}.list h4 button{width:44px;height:36px;border:0;background:none;color:var(--text);font-size:22px;cursor:pointer}.list div{overflow:auto}.list div button{display:flex;align-items:center;gap:10px;width:100%;min-height:44px;border:0;border-radius:10px;background:none;color:var(--text);font-weight:500;font-size:14px;font-family:inherit;text-align:left;cursor:pointer}.list div button:hover{background:rgba(255,255,255,.09)}.list i{width:32px;height:32px;border-radius:50%;background-color:#34305f;background-position:50% 42%;background-size:300%;font-weight:600;font-size:12px;line-height:32px;font-family:inherit;font-style:normal;text-align:center;flex:none}
+.more{border:0;color:var(--text);font-family:inherit;padding:0;position:absolute;display:grid;place-items:center;border-radius:11px;background:#26262e;font-weight:600;font-size:15px}
+.exp{position:absolute;z-index:5;height:44px;padding:0 13px;border:1px solid var(--line);border-radius:11px;background:var(--glass);color:var(--text);display:flex;align-items:center;gap:8px;font-weight:500;font-size:13px;font-family:inherit}.live .exp{cursor:pointer}
+.tile.pip{box-shadow:0 12px 34px rgba(0,0,0,.6)}
+.phone .home{position:absolute;bottom:8px;left:50%;width:130px;height:5px;margin-left:-65px;border-radius:9px;background:#fff;opacity:.75;z-index:9}
+.cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:36px 24px}
+.phones{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:20px}
+.phones h3{font-size:16px}
+ul{margin:0;padding:0;list-style:none;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px 32px}li{border-top:1px solid var(--line);padding-top:12px;color:var(--muted)}li strong{display:block;color:var(--text);font-size:17px}
+small{display:block;margin-top:32px;font-size:14px;color:var(--muted)}
+@media(max-width:760px){.cards,ul{grid-template-columns:minmax(0,1fr)}.phones{grid-template-columns:repeat(2,minmax(0,1fr))}.seg button{padding:0 11px}}
+@media(prefers-reduced-motion:reduce){.tile{transition:none}}
+</style></head><body><main>
+<h1>Раскладки звонка COM42</h1>
+<p>Нажимайте на участников прямо в эскизе. Каждый выбирает вид только для себя, у остальных ничего не меняется.</p>
+<div class="bar">
+<div class="seg" id="modes" aria-label="Раскладка"></div>
+<div class="seg" id="counts" aria-label="Участников"></div>
+<div class="seg" id="devs" aria-label="Устройство"></div>
+</div>
+<div class="fit" id="hero"></div>
+<p id="hint" aria-live="polite"></p>
+<h2>Все виды на компьютере</h2><div class="cards" id="cards"></div>
+<h2>То же на телефоне</h2><div class="phones" id="phones"></div>
+<h2>Как переключаться</h2>
+<ul>
+<li><strong>Клик по участнику в сетке</strong>Он становится крупным, остальные уходят в ленту.</li>
+<li><strong>Клик по участнику в ленте</strong>Он занимает большое место, прежний возвращается в ленту.</li>
+<li><strong>Клик по крупному участнику</strong>Он раскрывается на весь экран, кнопки, подписи и лента исчезают.</li>
+<li><strong>Клик или Esc на полном экране</strong>Возвращается прежний вид с кнопками.</li>
+<li><strong>Больше девяти человек</strong>На экране недавно говорившие. Плитки меняются только когда говорит кто-то невидимый, чтобы картинка не прыгала.</li>
+<li><strong>Клик по «Ещё»</strong>Открывается список всех. Выбранный человек становится крупным.</li>
+<li><strong>Кнопка «Вид» на панели</strong>Все раскладки и «Следить за говорящим»: крупным сам становится тот, кто говорит.</li>
+<li><strong>Кто-то показывает экран</strong>Экран сам встаёт крупно, люди в ленту. Вместо ленты можно оставить только окошко говорящего. После показа возвращается прежний вид.</li>
+</ul>
+<small>Участники и таблица на экране нарисованы для примера. В звонке на этих местах будет живое видео.</small>
+</main>
+<script>
+{
+// ---- нарисованные кадры с камер ----
+const hairs={
+short:(c)=>`<path d="M384 236C372 130 420 104 484 102c70-2 108 44 94 136-8-34-20-52-34-66-40 14-92 14-130-2-14 18-24 36-30 66z" fill="${c}"/>`,
+side:(c)=>`<path d="M382 246c-16-112 34-152 104-150 78 2 112 58 92 150-6-30-14-50-28-70-50 4-94-8-122-34-6 40-34 60-46 104z" fill="${c}"/>`,
+long:(c)=>`<path d="M380 270C362 150 410 106 482 106S602 150 584 270C574 214 530 176 452 156C430 186 396 210 380 270z" fill="${c}"/>`,
+bun:(c)=>`<path d="M384 236c-4-88 38-124 98-124s102 38 96 124c-14-46-44-74-98-74s-84 30-96 74z" fill="${c}"/>`,
+bald:()=>``};
+const back={long:c=>`<path d="M364 470C330 300 350 88 482 88s154 210 116 382c-60 30-170 30-234 0z" fill="${c}"/>`,bun:c=>`<circle cx="482" cy="86" r="42" fill="${c}"/>`};
+const rooms=[
+`<rect width="960" height="600" fill="#b9b0a2"/><rect x="60" y="30" width="230" height="330" fill="#e9f1f4"/><path d="M170 30v330M60 190h230" stroke="#fff" stroke-width="12"/><rect x="690" y="110" width="230" height="14" fill="#71543c"/><rect x="690" y="270" width="230" height="14" fill="#71543c"/><path d="M710 40h22v70h-22zM736 54h18v56h-18zM760 34h26v76h-26zM800 200h22v70h-22zM828 186h28v84h-28z" fill="#8a4b3c"/><circle cx="880" cy="84" r="28" fill="#58764e"/>`,
+`<rect width="960" height="600" fill="#39414d"/><circle cx="160" cy="150" r="130" fill="#ffc981" opacity=".42"/><circle cx="160" cy="150" r="46" fill="#ffe7bd"/><rect x="152" y="190" width="14" height="420" fill="#20242b"/><rect x="640" y="70" width="230" height="160" fill="#6d7f8f"/><path d="M640 230l80-90 60 60 40-34 50 64z" fill="#33424f"/>`,
+`<rect width="960" height="600" fill="#d8d4cd"/><rect x="650" width="310" height="420" fill="#c5d9e3"/><path d="M650 0v420M800 0v420M650 200h310" stroke="#f7f7f5" stroke-width="16"/><path d="M80 430c-50-130-20-190 20-250 20 70 40 120 20 250zM120 430c0-120 50-160 90-180 0 80-30 140-70 180z" fill="#4b7452"/><rect x="60" y="420" width="120" height="180" fill="#a56d50"/>`,
+`<rect width="960" height="600" fill="#6b5b50"/><path d="M40 0v600M330 0v600M640 0v600M920 0v600" stroke="#4d4038" stroke-width="16"/><path d="M40 150h290M40 330h290M640 150h280M640 330h280" stroke="#4d4038" stroke-width="16"/><path d="M60 60h30v84H60zM96 44h22v100H96zM126 70h38v74h-38zM200 236h26v88h-26zM232 220h34v104h-34zM670 50h28v94h-28zM704 66h36v78h-36zM800 236h40v88h-40zM846 222h24v102h-24z" fill="#b9a27d"/>`,
+`<rect width="960" height="600" fill="#a7b8b4"/><rect x="70" y="80" width="190" height="240" fill="#f2ede2"/><circle cx="165" cy="190" r="58" fill="#d9764e"/><rect x="660" y="320" width="300" height="280" fill="#e6e0d5"/><rect x="720" y="210" width="90" height="110" fill="#34383d"/>`,
+`<rect width="960" height="600" fill="#e3ddd6"/><rect y="0" width="350" height="600" fill="#cdbfb0"/><circle cx="800" cy="150" r="86" fill="#c49a5e"/><circle cx="800" cy="150" r="68" fill="#eef3f4"/><rect x="640" y="380" width="320" height="220" fill="#7f8d8a"/>`];
+const folk=[
+{n:'Анна',room:0,skin:['#f0c5a8','#c98c6c'],hair:'#4b2d1e',h:'long',top:['#28536b','#173445'],eye:'#4b6b57'},
+{n:'Марк',room:1,skin:['#dba582','#9a6446'],hair:'#241b18',h:'short',top:['#3b3f46','#1c1f24'],beard:1,eye:'#3d2a1e'},
+{n:'Вы',room:2,skin:['#efc3a2','#bd8161'],hair:'#7d5a38',h:'side',top:['#e9e7e3','#a5a29d'],eye:'#51748c'},
+{n:'Даниэль',room:3,skin:['#8d5b3f','#55311f'],hair:'#17110f',h:'short',top:['#c2573a','#7c3120'],glasses:1,eye:'#22150f'},
+{n:'Ольга',room:4,skin:['#f3cdb4','#cf957a'],hair:'#b98549',h:'bun',top:['#6d4a7c','#3d2747'],glasses:1,eye:'#5a7a6a'},
+{n:'Томас',room:5,skin:['#e8b698','#b17557'],hair:'#9a9490',h:'short',top:['#2c4a3a','#152a1f'],beard:1,eye:'#4f6d86'},
+{n:'Мэй',room:1,skin:['#eec39c','#bf8960'],hair:'#15110f',h:'long',top:['#d9b54a','#8d6f1e'],eye:'#2b1b13'},
+{n:'Павел',off:1,ini:'ПК'},
+{n:'Лина',room:2,skin:['#b67b55','#7a4a2f'],hair:'#2a1812',h:'bun',top:['#b8405a','#6d2032'],eye:'#2b1b13'},
+...['Илья','Ева','Рута','Йонас','Софья','Лукас','Нина','Артём','Габия','Олег','Мария','Пётр','Юлия','Карл','Дана','Вера'].map(n=>({n,off:1,ini:n.slice(0,2).toUpperCase()}))];
+const portrait=p=>`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 600" width="960" height="600"><defs>
+<radialGradient id="f" cx=".34" cy=".36" r=".8"><stop offset="0" stop-color="${p.skin[0]}"/><stop offset=".55" stop-color="${p.skin[0]}"/><stop offset="1" stop-color="${p.skin[1]}"/></radialGradient>
+<linearGradient id="t" x2="1" y2=".6"><stop stop-color="${p.top[0]}"/><stop offset="1" stop-color="${p.top[1]}"/></linearGradient>
+<linearGradient id="k" y2="1" x2="0"><stop stop-color="${p.skin[1]}"/><stop offset="1" stop-color="${p.skin[0]}"/></linearGradient>
+<radialGradient id="v" r=".75"><stop offset=".55" stop-opacity="0"/><stop offset="1" stop-opacity=".45"/></radialGradient>
+<filter id="b" x="-10%" y="-10%" width="120%" height="120%"><feGaussianBlur stdDeviation="9"/></filter><filter id="s"><feGaussianBlur stdDeviation="7"/></filter><filter id="z"><feGaussianBlur stdDeviation=".9"/></filter>
+<filter id="g"><feTurbulence baseFrequency=".8" numOctaves="2"/><feColorMatrix values="0 0 0 0 .5 0 0 0 0 .5 0 0 0 0 .5 0 0 0 .5 0"/></filter></defs>
+<g filter="url(#b)">${rooms[p.room]}</g><g filter="url(#z)" transform="translate(-96 -36) scale(1.2)">
+${(back[p.h]||(()=>''))(p.hair)}
+<path d="M196 620c4-120 60-168 150-192 40-12 66-20 80-34h112c14 14 40 22 80 34 90 24 146 72 150 192z" fill="url(#t)"/>
+<path d="M428 340h108v64c-10 44-94 46-108 0z" fill="url(#k)"/><path d="M420 398c20 56 104 56 124 0l16 8c-24 78-132 78-156 0z" fill="${p.top[1]}"/>
+<ellipse cx="383" cy="262" rx="14" ry="27" fill="${p.skin[1]}"/><ellipse cx="579" cy="262" rx="14" ry="27" fill="${p.skin[1]}"/>
+<path d="M386 226c0-76 40-112 96-112s96 36 96 112c0 70-18 108-46 134-30 28-70 28-100 0-28-26-46-64-46-134z" fill="url(#f)"/>
+<path d="M556 200c20 80-10 150-60 178 60-6 84-80 82-152z" fill="${p.skin[1]}" opacity=".5" filter="url(#s)"/>
+<ellipse cx="428" cy="296" rx="24" ry="15" fill="#d9654f" opacity=".17" filter="url(#s)"/><ellipse cx="536" cy="296" rx="24" ry="15" fill="#d9654f" opacity=".17" filter="url(#s)"/>
+${p.beard?`<path d="M392 278c10 24 28 26 44 22 28-12 64-12 92 0 18 4 34 0 44-22-4 50-22 82-42 98-28 24-68 24-96 0-22-18-38-48-42-98z" fill="${p.hair}" opacity=".78"/>`:''}
+${[440,524].map(x=>`<path d="M${x-20} 247q20-19 40 0q-20 14-40 0z" fill="#f6f2ee"/><circle cx="${x}" cy="246" r="8.6" fill="${p.eye}"/><circle cx="${x}" cy="246" r="4" fill="#0d0908"/><circle cx="${x-3}" cy="243" r="2.2" fill="#fff"/><path d="M${x-21} 247q21-21 42 0" stroke="#2a1a14" stroke-width="3.4" fill="none"/><path d="M${x-25} 222q24-14 48-3" stroke="${p.hair}" stroke-width="7" stroke-linecap="round" fill="none" opacity=".85"/>`).join('')}
+<path d="M486 246c4 26 14 40 10 50-6 9-22 9-29 1" stroke="${p.skin[1]}" stroke-width="5" fill="none" stroke-linecap="round"/>
+<path d="M446 326q18-8 36-3q18-5 36 3q-36 30-72 0z" fill="#a94f48"/><path d="M450 327q32 9 64 0q-32 14-64 0z" fill="#f7efe9"/>
+${hairs[p.h](p.hair)}
+${p.glasses?`<g fill="rgba(255,255,255,.1)" stroke="#1c1a1c" stroke-width="5"><rect x="408" y="224" width="64" height="48" rx="18"/><rect x="492" y="224" width="64" height="48" rx="18"/><path d="M472 242q10-7 20 0M408 240l-22-5M556 240l22-5"/></g>`:''}
+</g><rect width="960" height="600" fill="url(#v)"/><rect width="960" height="600" filter="url(#g)" opacity=".1"/></svg>`;
+const rows=[['Плата контроллера','120','4,80','576,00'],['Корпус алюминиевый','120','7,15','858,00'],['Кабель USB-C','240','1,10','264,00'],['Блок питания','120','5,40','648,00'],['Упаковка','120','0,95','114,00'],['Сборка и проверка','120','3,20','384,00'],['Доставка','1','210,00','210,00']];
+const sheet=`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 800" width="1280" height="800" font-family="-apple-system,Segoe UI,sans-serif"><defs><linearGradient id="d" x2="1" y2="1"><stop stop-color="#3e6fa8"/><stop offset="1" stop-color="#d08a78"/></linearGradient></defs><rect width="1280" height="800" fill="url(#d)"/><rect width="1280" height="26" fill="#fff" opacity=".7"/><text x="20" y="18" font-size="14" font-weight="700">XLS42</text><text x="86" y="18" font-size="14">Файл   Правка   Вид   Вставка   Формат</text><rect x="70" y="56" width="1140" height="700" rx="12" fill="#fff"/><path d="M70 68a12 12 0 0 1 12-12h1116a12 12 0 0 1 12 12v40H70z" fill="#ececef"/><circle cx="96" cy="82" r="7" fill="#ff5f57"/><circle cx="118" cy="82" r="7" fill="#febc2e"/><circle cx="140" cy="82" r="7" fill="#28c840"/><text x="640" y="88" text-anchor="middle" font-size="16" font-weight="600" fill="#333">Смета проекта.xlsx</text>
+<rect x="70" y="108" width="1140" height="34" fill="#f7f7f9"/>${['A','B','C','D'].map((c,i)=>`<text x="${[290,640,820,1040][i]}" y="131" font-size="15" fill="#777">${c}</text>`).join('')}
+<rect x="118" y="142" width="1092" height="48" fill="#e5e3ff"/>${['Позиция','Кол-во','Цена, €','Сумма, €'].map((c,i)=>`<text x="${[136,640,820,1040][i]}" y="173" font-size="19" font-weight="700" fill="#2d288c">${c}</text>`).join('')}
+${rows.map((r,j)=>`<path d="M70 ${190+j*48}h1140" stroke="#e2e2e7"/><text x="84" y="${220+j*48}" font-size="14" fill="#888">${j+2}</text>`+r.map((c,i)=>`<text x="${[136,640,820,1040][i]}" y="${221+j*48}" font-size="19" fill="#222">${c}</text>`).join('')).join('')}
+<path d="M118 526h1092" stroke="#5b53f0" stroke-width="3"/><text x="136" y="560" font-size="21" font-weight="700" fill="#111">Итого</text><text x="1040" y="560" font-size="21" font-weight="700" fill="#111">3 054,00</text><rect x="1026" y="334" width="150" height="48" fill="none" stroke="#5b53f0" stroke-width="3"/>
+${[92,138,44,104,20,62].map((h,i)=>`<rect x="${150+i*78}" y="${736-h}" width="50" height="${h}" fill="#5b53f0" opacity="${.95-i*.1}"/>`).join('')}</svg>`;
+const uri=s=>`url("data:image/svg+xml,${encodeURIComponent(s)}")`;
+const st=document.createElement('style');
+st.textContent=folk.map((p,i)=>p.off?'':`.p${i}{background-image:${uri(portrait(p))}}`).join('')+`.screen{background-image:${uri(sheet)}}`;document.head.append(st);
+// ---- раскладки ----
+const ic=(d)=>`<svg class="i" viewBox="0 0 24 24">${d}</svg>`;
+const I={grid:'<rect x="3" y="4" width="8" height="7" rx="1.5"/><rect x="13" y="4" width="8" height="7" rx="1.5"/><rect x="3" y="13" width="8" height="7" rx="1.5"/><rect x="13" y="13" width="8" height="7" rx="1.5"/>',
+big:'<rect x="3" y="4" width="12" height="16" rx="1.5"/><path d="M18 5h3v3h-3zM18 11h3v3h-3zM18 17h3v3h-3z"/>',
+full:'<path d="M8 3H5a2 2 0 0 0-2 2v3M21 8V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3M16 21h3a2 2 0 0 0 2-2v-3"/>',
+share:'<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4M12 13V8M9.5 10.5L12 8l2.5 2.5"/>',
+talk:'<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="16" cy="13" r="1.6"/><path d="M13 17.5a3 3 0 0 1 6 0M6 8h6M6 11h4"/>',
+duo:'<rect x="3" y="4" width="18" height="16" rx="2"/><rect x="13" y="13" width="6" height="5" rx="1"/>',
+mic:'<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M9 21h6"/>',cam:'<rect x="3" y="6" width="13" height="12" rx="2.5"/><path d="M16 10l5-3v10l-5-3z"/>',
+chat:'<path d="M5 5h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-8l-4 3v-3H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z"/>',ppl:'<circle cx="9" cy="8" r="3"/><path d="M3 19a6 6 0 0 1 12 0"/><circle cx="17" cy="9" r="2.5"/><path d="M16 19a5 5 0 0 1 5-4"/>',
+voice:'<path d="M4 10v4M8 7v10M12 4v16M16 8v8M20 10v4"/>'};
+const names={grid:'Сетка',big:'Крупно',full:'Весь экран',share:'Экран и лента',talk:'Экран и говорящий',duo:'Вдвоём'};
+function place(s){ // -> {id:[x,y,w,h,класс]}
+  const ph=s.dev==='phone',W=ph?390:1180,H=ph?800:700,top=ph?92:56,bot=ph?96:84,r={};
+  const ids=[...Array(s.n).keys()].map(String);
+  if(s.mode==='full'){r[s.big]=[0,0,W,H,'edge'];return{W,H,r}}
+  if(s.mode==='duo'){const o=s.big==='2'?'2':'0',m=o==='0'?'2':'0';r[o]=[0,0,W,H,'edge'];r[m]=ph?[262,96,112,150,'small pip']:[W-206,H-206,188,118,'small pip'];return{W,H,r}}
+  if(s.mode==='talk'){const b=s.swap?'1':'screen',m=s.swap?'screen':'1';r[b]=[ph?12:10,top,W-(ph?24:20),H-top-bot,''];r[m]=ph?[W-24-130,H-bot-12-164,130,164,'small pip']:[W-22-214,H-bot-12-134,214,134,'small pip'];return{W,H,r}}
+  if(s.mode==='grid'){
+    const cap=ph?8:9,many=s.n>9,cells=many?cap:s.n,c=ph?(cells<3?1:2):Math.ceil(Math.sqrt(cells)),R=Math.ceil(cells/c),g=8,x=ph?12:10,w=(W-2*x-g*(c-1))/c,h=(H-top-bot-g*(R-1))/R;
+    let more;for(let i=0;i<cells;i++){const row=i/c|0,k=Math.min(c,cells-row*c),off=(c-k)*(w+g)/2,q=[x+off+(i%c)*(w+g),top+row*(h+g),w,h];if(many&&i===cells-1)more=[...q,s.n-cells+1];else r[i]=[...q,'']}return{W,H,r,more}}
+  const big=s.mode==='share'&&!s.swap?'screen':s.big,rest=[...(s.mode==='share'?['screen']:[]),...ids].filter(i=>i!==big);
+  let more;
+  if(ph){const w=92,h=118,y=H-bot-h;r[big]=[12,top,W-24,y-top-8,''];const m=rest.length>4?3:4;rest.slice(0,m).forEach((id,i)=>r[id]=[12+i*(w-.5),y,w-8,h,'small']);if(rest.length>4)more=[12+3*(w-.5),y,w-8,h,rest.length-3]}
+  else{const w=184,h=104,m=rest.length>5?4:5;r[big]=[10,top,W-w-28,H-top-bot,''];rest.slice(0,m).forEach((id,i)=>r[id]=[W-w-10,top+i*(h+8),w,h,'small']);if(rest.length>5)more=[W-w-10,top+4*(h+8),w,h,rest.length-4]}
+  return{W,H,r,more}
+}
+function make(host,s,live){
+  const el=document.createElement('div');host.append(el);el.className='scene';if(live)el.classList.add('live');
+  for(const id of [...folk.keys(),'screen']){const t=document.createElement(live?'div':'div');t.dataset.id=id;
+    const p=folk[id];t.innerHTML=id==='screen'?'<b>Экран · Анна</b>':(p.off?`<span class="ava">${p.ini}</span>`:'')+`<b>${p.n}</b>`;if(live){t.tabIndex=0;t.setAttribute('role','button');t.setAttribute('aria-label',id==='screen'?'Экран Анны':p.n)}el.append(t)}
+  const hud=document.createElement('div');el.append(hud);
+  const draw=()=>{
+    const {W,H,r,more}=place(s),ph=s.dev==='phone';
+    el.style.width=W+'px';el.style.height=H+'px';el.classList.toggle('phone',ph);el.classList.toggle('clean',s.mode==='full');
+    for(const t of el.querySelectorAll('[data-id]')){const id=t.dataset.id,q=r[id];
+      t.className='tile '+(id==='screen'?'screen':folk[id].off?'off':'p'+id)+(id==='1'&&s.mode!=='duo'?' talk':'')+(q?' '+q[4]:'');
+      if(q){Object.assign(t.style,{left:q[0]+'px',top:q[1]+'px',width:q[2]+'px',height:q[3]+'px',opacity:1,visibility:'visible',zIndex:q[4].includes('pip')?3:s.mode==='full'?4:1})}else Object.assign(t.style,{opacity:0,visibility:'hidden'})}
+    const bq=['big','share','talk'].includes(s.mode)&&Object.values(r).find(q=>q[4]==='');
+    const b=(k,c='')=>`<button tabindex="-1" class="${c}" aria-hidden="true">${ic(I[k])}</button>`,cnt=s.mode==='duo'?2:s.n;
+    hud.innerHTML=(more?`<button class="more" ${live?'data-more':'tabindex="-1"'} style="left:${more[0]}px;top:${more[1]}px;width:${more[2]}px;height:${more[3]}px">Ещё ${more[4]}</button>`:'')+(ph?'<div class="home"></div>':'')+(bq?`<button class="exp" ${live?'data-exp':'tabindex="-1"'} aria-label="На весь экран" style="right:${W-bq[0]-bq[2]+10}px;top:${bq[1]+10}px">${ic(I.full)}${ph?'':'На весь экран'}</button>`:'')+(s.mode==='full'?'':
+    `<div class="pill" style="left:${ph?14:16}px;top:${ph?48:12}px"><i></i>${ph?'Планёрка':'COM42 · Планёрка'}</div><div class="pill" style="right:${ph?14:16}px;top:${ph?48:12}px">${ph?'':'В звонке: '+cnt+' · '}24:18</div>
+    <div class="dock" style="bottom:${ph?28:18}px">${b('mic')}${b('cam')}${ph?'':b('share')}<button class="view" ${live?'data-view':'tabindex="-1"'}>${ic(I[s.mode])}Вид</button>${ph?'':b('ppl')}${b('chat')}<button tabindex="-1" class="end">Выйти</button></div>`+
+    (s.list?`<section class="list"><h4>Участники · ${s.n}<button data-close aria-label="Закрыть">×</button></h4><div>${folk.slice(0,s.n).map((p,i)=>`<button data-who="${i}"><i class="${p.off?'':'p'+i}">${p.off?p.ini:''}</i>${p.n}</button>`).join('')}</div></section>`:'')+
+    (s.menu?`<div class="menu">${(['share','talk'].includes(s.mode)?['share','talk','full']:['grid','big','full']).map(m=>`<button data-m="${m}" aria-pressed="${s.mode===m}">${ic(I[m])}${{grid:'Сетка, всем поровну',big:'Один крупно и лента',share:'Экран и лента участников',talk:'Экран и окошко говорящего',full:['share','talk'].includes(s.mode)?'Экран на весь экран':'Один на весь экран'}[m]}</button>`).join('')}<hr><button data-follow aria-pressed="${!!s.follow}">${ic(I.voice)}Следить за говорящим</button></div>`:''));
+    fit();
+  };
+  const fit=()=>{const {W,H}=place(s),k=Math.min(host.parentNode.clientWidth/W,s.dev==='phone'&&live?.86:1);host.style.width=W*k+'px';host.style.height=H*k+'px';el.style.transform=`scale(${k})`};
+  const ro=new ResizeObserver(fit);ro.observe(host.parentNode);draw();return{el,draw};
+}
+// ---- живой эскиз ----
+const S={mode:'big',n:7,big:'0',dev:innerWidth<700?'phone':'desk',prev:'big'};
+const hero=make(document.getElementById('hero'),S,true);
+const hints={grid:'Все одного размера. Нажмите на любого участника, чтобы сделать его крупным.',big:'Нажмите на человека в ленте, чтобы отдать ему главное место. Нажмите на крупного, чтобы раскрыть его на весь экран.',full:'Кнопок и подписей нет. Нажмите на видео или Esc, чтобы вернуться.',share:'Экран виден целиком, панель его не закрывает. Нажмите на человека в ленте, чтобы поменять его местами с экраном.',talk:'Экран занимает всё место, в углу только тот, кто сейчас говорит. Нажмите на экран, чтобы раскрыть его полностью, или на окошко, чтобы поменять их местами.',duo:'Собеседник занимает всё окно, вы в углу. Нажмите на маленькое окно, чтобы поменяться местами.'};
+const seg=(id,opts,get,set)=>{const e=document.getElementById(id);const d=()=>e.innerHTML=opts.map(([v,t])=>`<button data-v="${v}" aria-pressed="${String(get())===String(v)}">${t}</button>`).join('');e.onclick=x=>{const b=x.target.closest('button');if(b){set(b.dataset.v);show();e.querySelector(`[data-v="${b.dataset.v}"]`)?.focus()}};return d};
+const go=m=>{if(m==='full'&&S.mode!=='full')S.prev=S.mode;if(m==='full'&&['share','talk'].includes(S.mode)&&!S.swap)S.big='screen';if(m!=='full'&&S.big==='screen')S.big='0';S.swap=false;S.mode=m;S.menu=S.list=false};
+const segs=[seg('modes',Object.entries(names),()=>S.mode,go),seg('counts',[[4,'4 человека'],[7,'7'],[9,'9'],[25,'25']],()=>S.n,v=>{S.n=+v;S.list=false;if(+S.big>=S.n)S.big='0';if(S.mode==='duo')S.mode='grid'}),seg('devs',[['desk','Компьютер'],['phone','Телефон']],()=>S.dev,v=>S.dev=v)];
+function show(){segs.forEach(d=>d());hero.draw();document.getElementById('hint').textContent=S.n>9&&S.mode==='grid'?'Видны те, кто говорил последними. Заговорил кто-то ещё, и он сам встаёт на место того, кто дольше всех молчал. «Ещё» открывает список всех.':hints[S.mode]}
+function leaveFull(){const was=S.big;S.mode=S.prev==='full'?'big':S.prev;if(was==='screen'){S.big='0';S.swap=false}}
+function pick(id){
+  S.menu=S.list=false;
+  if(S.mode==="full")leaveFull();
+  else if(S.mode==='grid'){S.big=id;S.mode='big'}
+  else if(S.mode==='duo'){const cur=S.big==='2'?'2':'0';if(id===cur){S.big=id;S.prev='duo';S.mode='full'}else S.big=id}
+  else if(S.mode==='talk'){const cur=S.swap?'1':'screen';if(id===cur){S.prev='talk';S.big=id;S.mode='full'}else{S.swap=!S.swap;S.big=S.swap?'1':'0'}}
+  else if(S.mode==='share'){const cur=S.swap?S.big:'screen';if(id===cur){S.prev='share';S.big=id;S.mode='full'}else if(id==='screen')S.swap=false;else{S.big=id;S.swap=true}}
+  else if(id===S.big){S.prev='big';S.mode='full'}else S.big=id;
+  show();
+}
+hero.el.addEventListener('click',e=>{const m=e.target.closest('[data-m]');
+  const who=e.target.closest('[data-who]');
+  if(who){S.big=who.dataset.who;S.swap=S.mode==='share';if(S.mode!=='share')S.mode='big';S.list=false;show()}else if(e.target.closest('[data-more]')){S.list=true;S.menu=false;show()}else if(e.target.closest('.list')){if(e.target.closest('[data-close]')){S.list=false;show()}}else if(e.target.closest('[data-exp]')){go('full');show()}else if(e.target.closest('[data-view]')){S.menu=!S.menu;S.list=false;show()}else if(m){go(m.dataset.m);show()}else if(e.target.closest('[data-follow]')){S.follow=!S.follow;if(S.follow){S.mode='big';S.big='1'}show()}
+  else{const t=e.target.closest('.tile');if(t)pick(t.dataset.id)}});
+hero.el.addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&e.target.matches('.tile')){e.preventDefault();pick(e.target.dataset.id)}});
+addEventListener('keydown',e=>{if(e.key==='Escape'){if(S.menu||S.list)S.menu=S.list=false;else if(S.mode==="full")leaveFull();else return;show()}});
+show();
+// ---- все варианты сразу ----
+const list=[
+['Сетка','Обычный разговор, где важны все. Плитки равные, неполный ряд стоит по центру.',{mode:'grid',n:7}],
+['Большой звонок','Больше девяти человек: видны те, кто говорил последними, остальные за плиткой «Ещё».',{mode:'grid',n:25}],
+['Список всех участников','Открывается по «Ещё». Нажмите на имя, и человек станет крупным, даже если молчит.',{mode:'grid',n:25,list:true}],
+['Один крупно и лента','Главное место у выбранного человека, остальные маленькими окнами справа.',{mode:'big',n:7,big:'3'}],
+['Один на весь экран','Только он: без ленты, подписей и кнопок.',{mode:'full',n:7,big:'0',prev:'big'}],
+['Показ экрана и лента','Документ виден целиком, рядом люди. Кнопки стоят под ним, а не поверх.',{mode:'share',n:7,big:'0'}],
+['Показ экрана и говорящий','Экран крупнее, в углу одно окошко. В нём сам появляется тот, кто говорит. Окошко можно перетащить.',{mode:'talk',n:7,big:'0'}],
+['Показ на весь экран','Только экран, без людей и кнопок. Включается кнопкой в его углу или кликом.',{mode:'full',n:7,big:'screen',prev:'share'}],
+['Вдвоём','Собеседник во всё окно, вы в углу.',{mode:'duo',n:2,big:'0'}],
+['Кнопка «Вид»','Одно место для выбора раскладки и слежения за говорящим.',{mode:'big',n:7,big:'1',menu:true,follow:true}]];
+const add=(root,items,dev)=>{for(const [t,d,s] of items){const a=document.createElement('article');a.innerHTML='<div class="box"><div class="fit"></div></div><h3></h3>'+(d?'<p></p>':'');a.querySelector('h3').textContent=t;if(d)a.querySelector('p').textContent=d;document.getElementById(root).append(a);make(a.querySelector('.fit'),{...s,dev},false)}};
+add('cards',list,'desk');
+add('phones',[['Сетка','',{mode:'grid',n:7}],['Крупно и лента','',{mode:'big',n:7,big:'3'}],['На весь экран','',{mode:'full',n:7,big:'0'}],['Экран и лента','',{mode:'share',n:7,big:'0'}],['Экран и говорящий','',{mode:'talk',n:7,big:'0'}]],'phone');
+}
+</script></body></html>

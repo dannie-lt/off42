@@ -1,0 +1,8 @@
+/scene/1/*
+  Cache-Control: public, max-age=31536000, immutable
+  X-Content-Type-Options: nosniff
+  Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'
+
+/scene/photos/1/*
+  Cache-Control: public, max-age=31536000, immutable
+  X-Content-Type-Options: nosniff

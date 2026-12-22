@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { exports } from "cloudflare:workers";
 import { ALICE, accessToken, call, guestToken } from "./helpers.js";
 
 describe("the old sign-in and account system is gone", () => {
@@ -79,5 +80,17 @@ describe("the call page", () => {
     expect(r.data).toContain("apiPath('token')");
     expect(r.data).not.toContain("sendBeacon");
     expect(r.headers.get("Referrer-Policy")).toBe("no-referrer");
+  });
+
+  it("gets its noise suppression from the same origin, cached by version", async () => {
+    const page = (await call("GET", "/join/team-42")).data;
+    for (const [file, type] of [["rnnoise.js", "text/javascript"], ["rnnoise.wasm", "application/wasm"], ["notice.txt", "text/plain"]]) {
+      const r = await exports.default.fetch(`https://com.off42.cc/voice/1/${file}`);
+      expect([r.status, r.headers.get("Content-Type").split(";")[0]]).toEqual([200, type]);
+      expect(r.headers.get("Cache-Control")).toContain("immutable");
+      const bytes = new Uint8Array(await r.arrayBuffer());
+      if (file.endsWith(".wasm")) expect([...bytes.subarray(0, 4)]).toEqual([0, 97, 115, 109]);
+      if (file !== "notice.txt") expect(page).toContain(`/voice/1/${file}`);
+    }
   });
 });

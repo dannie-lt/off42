@@ -297,6 +297,55 @@ describe("call actions bind peer ids to their owner", () => {
   });
 });
 
+describe("shared drawing and lost connections", () => {
+  async function meeting(slug) {
+    const host = await accessToken(ALICE, { name: "Alice" });
+    await call("POST", `/api/room/${slug}/create`, { token: host, body: { waitingRoom: true } });
+    await call("POST", `/api/room/${slug}/join`, { token: host, body: { peerId: "h" } });
+    const g = (await guestToken(slug, { name: "Guest" })).token;
+    await call("POST", `/api/room/${slug}/join`, { token: g, body: { peerId: "g" } });
+    await call("POST", `/api/room/${slug}/admit`, { token: host, body: { actorId: "h", targetId: "g" } });
+    const post = (token, action, body) => call("POST", `/api/room/${slug}/${action}`, { token, body });
+    const state = async () => (await call("GET", `/api/room/${slug}/state?peerId=h`, { token: host })).data;
+    return { host, g, post, state };
+  }
+  const stroke = id => ({ stroke: { id, x1: 0, y1: 0, x2: 1, y2: 1 } });
+
+  it("anyone erases any stroke until a moderator stops them", async () => {
+    const { host, g, post, state } = await meeting("draw-common");
+    await post(host, "annotate", stroke("a"));
+    await post(g, "annotate", stroke("b"));
+    expect((await post(g, "annotate", { erase: ["a"] })).status).toBe(200);
+    expect((await state()).strokes.map(s => s.id)).toEqual(["b"]);
+    expect((await post(g, "moderate", { actorId: "g", targetId: "h", action: "draw_off" })).status).toBe(403);
+    expect((await post(host, "moderate", { actorId: "h", targetId: "g", action: "draw_off" })).status).toBe(200);
+    for (const body of [stroke("c"), { erase: ["b"] }, { clear: true }]) {
+      const refused = await post(g, "annotate", body);
+      expect([refused.status, refused.data.error]).toEqual([403, "draw_disabled"]);
+    }
+    const now = await state();
+    expect(now.strokes.map(s => s.id)).toEqual(["b"]);
+    expect(now.peers.map(p => [p.peerId, p.canDraw]).sort()).toEqual([["g", false], ["h", true]]);
+    await post(host, "moderate", { actorId: "h", targetId: "g", action: "draw_on" });
+    expect((await post(g, "annotate", stroke("d"))).status).toBe(200);
+    await post(host, "moderate", { actorId: "h", action: "draw_lock" });
+    expect((await post(g, "annotate", stroke("e"))).status).toBe(403);
+    expect((await post(host, "annotate", stroke("f"))).status).toBe(200);
+    expect((await state()).drawLocked).toBe(true);
+  });
+
+  it("a lost guest returns without approval, a removed one does not", async () => {
+    const { host, g, post } = await meeting("rejoin");
+    const stub = room("rejoin");
+    await runInDurableObject(stub, r => { r.peers.get("g").lastSeen -= 13000; });
+    const lost = await call("GET", "/api/room/rejoin/state?peerId=gone", { token: g });
+    expect(lost.data).toMatchObject({ status: "removed", ended: false });
+    expect((await post(g, "join", { peerId: "g2" })).data.status).toBe("admitted");
+    await post(host, "moderate", { actorId: "h", targetId: "g2", action: "kick" });
+    expect((await post(g, "join", { peerId: "g3" })).data.status).toBe("waiting");
+  });
+});
+
 describe("summaries", () => {
   it("answer only rooms the caller belongs to", async () => {
     const a = await accessToken(ALICE), b = await accessToken(BOB), c = await accessToken(CAROL);

@@ -3,6 +3,9 @@
 // room tokens for guests. See README.md (what is stored, for how long) and API.md (endpoints).
 
 import guestHtml from "../../../web/com42-guest/index.html";
+import rnnoiseWasm from "../../../web/com42-guest/voice/rnnoise.bin";
+import rnnoiseScript from "../../../web/com42-guest/voice/rnnoise.txt";
+import voiceNotice from "../../../web/com42-guest/voice/NOTICE.txt";
 import { ALLOWED_ORIGINS, MAX_SUMMARY_SLUGS } from "./constants.js";
 import { AuthError, bearerOf, isRoomToken, verifyAccessToken, verifyRoomToken } from "./auth.js";
 import { cleanSlug } from "./directory.js";
@@ -169,6 +172,18 @@ export async function handle(request, env) {
         "Referrer-Policy": "no-referrer",
         "X-Content-Type-Options": "nosniff",
       },
+    });
+  }
+
+  // Noise suppression for the call page. Bump the number in the path here and in the page when a file changes.
+  const voiceFile = request.method === "GET" && {
+    "/voice/1/rnnoise.js": [rnnoiseScript, "text/javascript; charset=utf-8"],
+    "/voice/1/rnnoise.wasm": [rnnoiseWasm, "application/wasm"],
+    "/voice/1/notice.txt": [voiceNotice, "text/plain; charset=utf-8"],
+  }[path];
+  if (voiceFile) {
+    return new Response(voiceFile[0], {
+      headers: { "Content-Type": voiceFile[1], "Cache-Control": "public, max-age=31536000, immutable", "X-Content-Type-Options": "nosniff" },
     });
   }
 

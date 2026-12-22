@@ -61,7 +61,6 @@
     grid-auto-rows: minmax(0, 1fr);
   }
   .stage.hud-idle .grid.multi:not(.focused) { padding-bottom: 10px; }
-  .grid.focused .tile:not(.is-focused) { display: none; }
   .grid.focused .tile.is-focused { width: 100%; height: 100%; border-radius: 0; border: none; }
 
   /* 1-on-1 & Presentation Mode: Remote fills 100% edge-to-edge, Local is sleek draggable PiP */
@@ -151,9 +150,14 @@
   }
   .grid.multi .tile .label { left: 10px; bottom: 10px; }
   .stage.hud-idle .tile .label { opacity: 0; transform: translateY(6px); pointer-events: none; }
+  /* A switched-off microphone or camera stays marked while the controls rest. */
+  .stage.hud-idle .tile.remote:is(.is-muted,.cam-off) .label { opacity: 1; transform: none; padding: 4px 7px; }
+  .stage.hud-idle .tile .label-name { display: none; }
 
   .tile .muted-pill { display: none; color: #FCA5A5; }
   .tile.is-muted .muted-pill { display: inline-flex; }
+  .tile .cam-pill { display: none; color: #FCA5A5; }
+  .tile.cam-off .cam-pill { display: inline-flex; }
 
   .tile .tile-expand {
     position: absolute; top: var(--banner-top, 56px); right: 16px; width: 32px; height: 32px; border-radius: 9px;
@@ -384,8 +388,6 @@
   .stage.hud-idle:has(.muted-corner.active) .presentation { --preview-bottom: 52px; }
   .stage:has(.presentation:not([hidden])) .grid:not(.multi) .tile .label { left: auto; right: 16px; bottom: 214px; }
   .stage:has(.presentation:not([hidden])) .grid.multi:not(.focused) { grid-template-rows: repeat(var(--rows), minmax(0, 1fr)); }
-  .stage:has(.presentation.expanded) .grid { visibility: hidden; }
-  .stage:has(.presentation.expanded) .pip-restore-btn { display: none; }
   .presentation .share-name:hover span:last-child { white-space: normal; overflow-wrap: anywhere; }
   @container (max-width: 520px) {
     .presentation { --preview-width: min(190px, 46cqw); }
@@ -673,6 +675,101 @@
     .control-strip #drawBtn {display:none}
   }
 
+  /* Layouts. layoutStage() gives every tile its place, so a change of view moves
+     the same video instead of rebuilding it. */
+  .grid, .grid.multi:not(.focused), .stage.hud-idle .grid.multi:not(.focused) { display:block; padding:0; }
+  .grid .tile { position:absolute; min-width:0; min-height:0; transition:left .3s var(--ease),top .3s var(--ease),width .3s var(--ease),height .3s var(--ease),opacity .2s; }
+  .grid .tile.dragging, .grid.instant .tile { transition:none; }
+  .grid .tile.framed, .grid.focused .tile.framed { border-radius:11px; border:1px solid var(--border-soft); container-type:size; cursor:pointer; }
+  .grid .tile.offstage { visibility:hidden; opacity:0; pointer-events:none; transition:none; }
+  .grid .tile.pip { z-index:6; }
+  .grid .tile.framed .label { left:9px; bottom:9px; max-width:calc(100% - 18px); }
+  .grid .tile.strip .label { display:inline-flex; left:5px; bottom:5px; padding:2px 7px; font-size:11.5px; max-width:calc(100% - 10px); }
+  .grid .tile.strip .tile-expand, .grid .tile.pip .tile-expand { display:none; }
+  .grid .tile.strip .cam-placeholder span { display:none; }
+  @container (max-height:230px) { .cam-placeholder span { display:none; } }
+  .grid .tile.strip .avatar-circle { width:44px; height:44px; font-size:16px; }
+  .grid .tile.framed .tile-expand { top:10px; right:10px; }
+  .grid.corner-top .tile.fullbleed .tile-expand { right:auto; left:12px; }  /* the small window takes the right corner */
+  .grid .tile.framed.is-focused .avatar-circle { width:min(150px,40cqmin); height:min(150px,40cqmin); font-size:min(56px,15cqmin); }
+  .tile.talking::after { content:""; position:absolute; inset:0; border-radius:inherit; box-shadow:inset 0 0 0 3px var(--green); pointer-events:none; }
+  .stage.full-view .tile::after { display:none; }
+  #moreTiles { position:absolute; z-index:2; border:0; border-radius:11px; background:#26262e; color:var(--text); font:600 15px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; cursor:pointer; }
+  #moreTiles:hover { background:#32323c; }
+  .stage.full-view #moreTiles, .stage.full-view .pip-restore-btn { display:none; }
+  .presentation.expanded { inset:auto; left:var(--px); top:var(--py); width:var(--pw); height:var(--ph); border-radius:11px; overflow:hidden; }
+  .presentation.expanded #screenPreview { bottom:46px; height:auto; pointer-events:auto; cursor:pointer; }
+  .presentation.expanded .share-tools { left:0; right:0; bottom:0; width:auto; height:42px; flex-wrap:nowrap; align-items:center; padding:4px 4px 4px 12px; border-radius:11px; border:0; box-shadow:none; background:#1b1b20; }
+  .presentation.expanded .share-tools button { flex:none; min-height:34px; padding:4px 11px; }
+  .presentation.expanded .share-name { flex:1; width:auto; }
+  .stage .presentation.expanded #speakerPreview { right:12px; bottom:58px; width:min(214px,34cqw); aspect-ratio:16/10; border:2px solid #ffffff40; }
+  .presentation.expanded #speakerPreview video { height:100%; max-height:none; aspect-ratio:auto; }
+  #speakerPreview.talking { border-color:var(--green); }
+  #speakerName { position:absolute; left:6px; bottom:6px; max-width:calc(100% - 12px); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; padding:2px 7px; border-radius:7px; background:var(--glass); font-size:11.5px; }
+  #speakerFace { position:absolute; inset:0; display:grid; place-items:center; background:#17171e; color:#d8d5ff; font:600 28px system-ui; }
+  #speakerFace:empty { display:none; }
+  .stage.full-view .presentation.expanded { inset:0; width:auto; height:auto; border-radius:0; z-index:12; }
+  .stage.full-view .presentation.expanded #screenPreview { bottom:0; }
+  .stage.full-view .presentation.expanded :is(.share-tools,#speakerPreview) { display:none; }
+  .stage.full-view .presentation:not(.expanded) { display:none; }
+  .presentation.slot .share-card { left:var(--px); top:var(--py); width:var(--pw); height:var(--ph); bottom:auto; right:auto; display:flex; flex-direction:column; }
+  .presentation.slot .share-card .share-preview { flex:1; min-height:0; border-radius:11px 11px 0 0; }
+  .presentation.slot .share-card .share-preview video { height:100%; max-height:none; aspect-ratio:auto; }
+  .presentation.slot:not(.mine) .share-tools { display:none; }
+  .presentation.slot:not(.mine) .share-card .share-preview { border-radius:11px; }
+  /* Only the presenter keeps the stop button while the controls rest. */
+  .stage.hud-idle:not(.clean) .presentation.mine .share-tools { visibility:visible; opacity:1; pointer-events:auto; }
+  .stage.hud-idle:not(.clean) .presentation.mine .share-tools button { pointer-events:auto; }
+  #annotateCanvas { inset:auto; }
+  #annotateCanvas.erasing { cursor:cell; }
+  .draw-bar .act-btn[aria-pressed=true] { background:var(--accent); color:#fff; }
+  .ctrl-btn.view-btn[aria-expanded=true] { background:rgba(91,83,240,.3); border-color:rgba(129,122,255,.58); }
+  :is(#viewMenu,#camMenu) { position:absolute; left:50%; bottom:calc(100% + 10px); transform:translateX(-50%); width:min(292px,calc(100cqw - 20px)); padding:7px; border-radius:15px; border:1px solid var(--border); background:rgba(27,27,33,.97); box-shadow:0 18px 50px #000a; }
+  :is(#viewMenu,#camMenu)[hidden] { display:none; }
+  :is(#viewMenu,#camMenu) button { display:flex; align-items:center; width:100%; min-height:44px; padding:0 12px; border:0; border-radius:10px; background:none; color:var(--text); font:500 14px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; text-align:left; cursor:pointer; }
+  :is(#viewMenu,#camMenu) button:hover { background:var(--surface-hover); }
+  :is(#viewMenu,#camMenu) button[aria-checked=true] { background:rgba(91,83,240,.42); }
+  :is(#viewMenu,#camMenu) hr { border:0; border-top:1px solid var(--border); margin:6px 4px; }
+  .peer-name.pick { border:0; padding:0; background:none; color:inherit; font:inherit; font-weight:600; text-align:left; cursor:pointer; }
+  .peer-name.pick:hover { text-decoration:underline; }
+  @media (prefers-reduced-motion:reduce) { .grid .tile { transition:none; } }
+  /* Characters. A black screen shows one as a small still icon, the avatar mode fills the tile. */
+  .avatar-circle { overflow:hidden; flex:none; }
+  .avatar-circle svg, .live-box svg, #speakerFace svg, .face svg { display:block; width:100%; height:100%; }
+  .tile .live-box { position:absolute; inset:0; display:none; }
+  .tile.cam-off.live-avatar .live-box { display:block; }
+  .tile.cam-off.live-avatar :is(.avatar-circle,.cam-placeholder > span) { display:none; }
+  #speakerFace.live svg { position:absolute; inset:0; }
+  #speakerFace .icon { width:64px; height:64px; border-radius:50%; overflow:hidden; display:grid; place-items:center; }
+  .face { display:inline-grid; place-items:center; width:34px; height:34px; border-radius:50%; overflow:hidden; flex:none; font:600 13px system-ui; background:#5b53f038; }
+  #myAvatar.face { width:26px; height:26px; vertical-align:middle; }
+  #avatarGrid { grid-template-columns:repeat(auto-fill,minmax(84px,1fr)); gap:8px; max-height:56dvh; padding:3px; }
+  #avatarGrid button { display:block; padding:0; overflow:hidden; font:500 13px system-ui; }
+  #avatarGrid button .pic { display:grid; place-items:center; height:78px; font:600 26px system-ui; }
+  #avatarGrid button .pic svg { width:100%; height:100%; display:block; }
+  #avatarGrid button b { display:block; padding:5px 2px 7px; font-weight:500; }
+  #avatarGrid button[aria-pressed=true] { outline:3px solid #9f98fe; outline-offset:0; }
+  #sceneDialog { z-index:140; } #sceneDialog .card { max-width:470px; max-height:94dvh; overflow:auto; overscroll-behavior:contain; padding-bottom:0; }
+  #sceneDialog .btn-primary { position:sticky; bottom:16px; z-index:2; margin-bottom:16px; box-shadow:0 0 0 16px #18181b; } #sceneDialog p { margin:10px 0 12px; }
+  #scenePreview { display:block; width:100%; height:min(26dvh,230px); object-fit:contain; border-radius:12px; background:#0b0b0d; transform:scaleX(-1); }
+  #scenePreview[hidden] { display:none; }
+  #sceneDialog h3 { margin:12px 0 6px; font:600 14px system-ui; }
+  .scene-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(98px,1fr)); gap:8px; padding:3px; }
+  #sceneBlur { grid-template-columns:1fr 1fr; }
+  .scene-grid h4 { grid-column:1/-1; margin:8px 0 -2px; font:500 13px system-ui; color:var(--muted); text-align:left; }
+  .scene-grid button { display:flex; flex-direction:column; align-items:stretch; padding:0; overflow:hidden; border:1px solid var(--border); border-radius:12px; color:var(--text); background:#ffffff09; font:500 13px system-ui; cursor:pointer; }
+  .scene-grid button[aria-pressed=true] { outline:3px solid #9f98fe; }
+  .scene-grid .pic { flex:none; display:grid; place-items:center; height:60px; background-size:cover; background-position:center; font-size:22px; }
+  .scene-grid .soft { filter:blur(1.6px); transform:scale(1.06); } .scene-grid .strong { filter:blur(6px); transform:scale(1.25); }
+  .scene-grid b { position:relative; display:block; padding:5px 2px 7px; font-weight:500; background:#1b1b20; }
+  .mode-pick { display:flex; gap:4px; padding:4px; margin:0 0 12px; border:1px solid var(--border); border-radius:14px; background:#ffffff09; }
+  @media (max-width:520px) { .mode-pick { display:grid; grid-template-columns:1fr 1fr; } }
+  .mode-pick button { flex:1; min-width:0; min-height:42px; padding:4px 3px; border:0; border-radius:10px; background:none; color:var(--text); font:500 13px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; cursor:pointer; }
+  .mode-pick button[aria-checked=true] { background:var(--accent); color:#fff; }
+  #camMenu svg { flex:none; margin-right:10px; }
+  #camBtn .ico-live { display:none; }
+  #camBtn.live :is(.ico-on,.ico-off) { display:none; }
+  #camBtn.live .ico-live { display:block; }
 </style>
 </head>
 <body>
@@ -686,13 +783,14 @@
     <div class="quick-grid" onclick="if(event.target.closest('button')) closeSheet('moreDialog')">
       <button onclick="openSidePanel('people')">Участники · <span id="menuCount">1</span></button>
       <button onclick="copyLink()">Скопировать ссылку</button>
-      <button onclick="openAvatar()"><span id="myAvatar"></span> Мой аватар</button>
+      <button onclick="openAvatar()"><span id="myAvatar" class="face"></span> Мой аватар</button>
       <button onclick="switchCamera()">Сменить камеру</button>
       <button id="moreShare" onclick="openSharePicker()">Показ экрана</button>
       <button id="moreDraw" onclick="toggleDraw()">Рисовать на экране</button>
       <button id="moreRecord" onclick="recordAction()">Записать звонок</button>
       <button onclick="toggleFullscreen()">На весь экран</button>
       <button onclick="cleanView()">Без кнопок</button>
+      <button id="voiceToggle" onclick="toggleVoice()">Чистый голос: включён</button>
       <button id="myPip" onclick="hideSelfPip(!selfPipHidden)">Скрыть себя</button>
     </div>
     <div class="reaction-row" onclick="if(event.target.tagName==='BUTTON'){sendWhisper(event.target.textContent);closeSheet('moreDialog')}"><button>👍</button><button>🔥</button><button>✋</button></div>
@@ -700,10 +798,23 @@
     <p id="toolsHint"></p>
   </section>
 </div>
+<div class="modal-backdrop hidden" id="sceneDialog">
+  <section class="card tools-sheet" role="dialog" aria-modal="true" aria-label="Фон">
+    <header><h2>Фон за вами</h2><button aria-label="Закрыть" onclick="closeSheet('sceneDialog')">×</button></header>
+    <video id="scenePreview" autoplay muted playsinline hidden></video>
+    <h3>Свой фон</h3>
+    <div id="sceneBlur" class="scene-grid"></div>
+    <h3>Чужой фон</h3>
+    <div id="sceneGrid" class="scene-grid"></div>
+    <p>Фон меняется на этом устройстве. Участники не видят вашу комнату, но у края волос и рук она может мелькнуть.</p>
+    <input type="file" id="sceneFile" accept="image/*" hidden>
+    <button class="btn-primary btn-full" onclick="closeSheet('sceneDialog')">Готово</button>
+  </section>
+</div>
 <div class="modal-backdrop hidden" id="avatarDialog">
   <section class="card tools-sheet" role="dialog" aria-modal="true" aria-label="Аватар">
     <header><h2>Мой аватар</h2><button aria-label="Закрыть" onclick="closeSheet('avatarDialog')">×</button></header>
-    <p>Когда камера выключена, участники видят ваш аватар. Первая плитка — инициалы.</p>
+    <p>Персонаж говорит вместо вас, когда камера выключена.</p>
     <div id="avatarGrid"></div>
     <label class="remember"><input type="checkbox" id="keepAvatar" checked>Запомнить на этом устройстве</label>
     <button id="applyAvatar" class="btn-primary btn-full" onclick="chooseAvatar()">Готово</button>
@@ -726,19 +837,19 @@
     <div id="lobbyRoom" class="room-tag" style="margin:0 auto 8px;">room</div>
     <p>Введите имя, чтобы подключиться к звонку.</p>
     <input id="nameInput" type="text" placeholder="Ваше имя" value="Гость" autocomplete="name" />
-    <button id="pickAvatar" type="button" class="avatar-pick" onclick="openAvatar()"><span id="lobbyAvatar"></span> Выбрать аватар</button>
+    <button id="pickAvatar" type="button" class="avatar-pick" onclick="openAvatar()"><span id="lobbyAvatar" class="face"></span> Выбрать аватар</button>
+    <div id="preMode" class="mode-pick" role="radiogroup" aria-label="Что видят участники">
+      <button type="button" role="radio" data-mode="camera" onclick="setPreMode('camera')">Камера</button>
+      <button type="button" role="radio" data-mode="scene" onclick="setPreMode('scene')">Другой фон</button>
+      <button type="button" role="radio" data-mode="live" onclick="setPreMode('live')">Аватар</button>
+      <button type="button" role="radio" data-mode="black" onclick="setPreMode('black')">Чёрный экран</button>
+    </div>
     <div class="pre-toggles">
       <button id="preMicBtn" type="button" class="ctrl-btn media-toggle" onclick="togglePreMic()">
         <span class="state-dot"></span>
         <svg class="ico ico-on" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3M9 21h6"/></svg>
         <svg class="ico ico-off" viewBox="0 0 24 24"><path d="M9 5a3 3 0 0 1 6 0v5M5 11a7 7 0 0 0 11 5.7M12 18v3M9 21h6M3 3l18 18"/></svg>
         <span>Микрофон</span>
-      </button>
-      <button id="preCamBtn" type="button" class="ctrl-btn media-toggle" onclick="togglePreCam()">
-        <span class="state-dot"></span>
-        <svg class="ico ico-on" viewBox="0 0 24 24"><rect x="3" y="6" width="13" height="12" rx="2.5"/><path d="M16 10l5-3v10l-5-3z"/></svg>
-        <svg class="ico ico-off" viewBox="0 0 24 24"><path d="M16 10l5-3v10l-5-3M4 6h5l7 7v3a2 2 0 0 1-2 2H5.5A2.5 2.5 0 0 1 3 15.5V8.5M3 3l18 18"/></svg>
-        <span>Камера</span>
       </button>
     </div>
     <button class="btn-primary btn-full" onclick="joinCall()">Войти в звонок</button>
@@ -839,7 +950,7 @@
     <div class="stage-canvas" id="stageCanvas">
       <section class="presentation" id="presentation" hidden aria-label="Демонстрация экрана">
         <div class="share-card">
-          <button id="screenPreview" class="share-preview" title="Развернуть показ" onclick="expandPresentation(true)">
+          <button id="screenPreview" class="share-preview" title="Развернуть показ" onclick="screenClick()">
             <video id="screenVideo" muted autoplay playsinline></video>
             <span class="swap"><svg class="ico" viewBox="0 0 24 24"><path d="M14 4h6v6m0-6-7 7M10 20H4v-6m0 6 7-7"/></svg></span>
           </button>
@@ -848,12 +959,14 @@
             <button id="changeShare" onclick="openSharePicker()">Сменить</button>
             <button id="stopShare" onclick="stopScreenShare()">Стоп</button>
             <button id="hideCall" onclick="hideCallView()">Скрыть звонок</button>
-            <button id="swapView" onclick="expandPresentation(false)">К камерам</button>
+            <button id="fullScreenShare" onclick="goFull('screen')">На весь экран</button>
+            <button id="swapView" onclick="showCameras()">К камерам</button>
             <button id="nextScreen" onclick="nextPresentation()" hidden>Другой экран</button>
           </div>
         </div>
-        <button id="speakerPreview" class="share-preview" title="Вернуться к камерам" onclick="expandPresentation(false)">
+        <button id="speakerPreview" class="share-preview" title="Поменять местами с экраном" onclick="speakerClick()">
           <video id="speakerVideo" muted autoplay playsinline></video>
+          <span id="speakerFace"></span><span id="speakerName"></span>
           <span class="swap"><svg class="ico" viewBox="0 0 24 24"><path d="M14 4h6v6m0-6-7 7M10 20H4v-6m0 6 7-7"/></svg></span>
         </button>
       </section>
@@ -866,25 +979,28 @@
         <span class="swatch" style="background:#22c55e" onclick="setDrawColor('#22c55e', this)"></span>
         <span class="swatch" style="background:#38bdf8" onclick="setDrawColor('#38bdf8', this)"></span>
         <span class="swatch" style="background:#ffffff" onclick="setDrawColor('#ffffff', this)"></span>
-        <button class="act-btn" onclick="clearAnnotations()">Очистить</button>
+        <button class="act-btn" id="eraserBtn" aria-pressed="false" onclick="setEraser(!erasing)">Ластик</button>
+        <button class="act-btn" onclick="clearAnnotations()">Очистить всё</button>
         <button class="act-btn primary" onclick="toggleDraw()">Готово</button>
       </div>
 
+      <button id="moreTiles" hidden onclick="openSidePanel('people')"></button>
       <div class="grid" id="videoGrid">
         <div class="tile" id="localTile">
           <video id="localVideo" class="mirrored" autoplay muted playsinline webkit-playsinline></video>
           <div class="cam-placeholder">
             <div class="avatar-circle" id="localInitials">ВЫ</div>
             <span style="font-size:12px;color:var(--muted);">Камера выключена</span>
+            <div class="live-box"></div>
           </div>
           <div class="label">
-            <span class="muted-pill"><svg class="ico-sm" viewBox="0 0 24 24"><path d="M9 5a3 3 0 0 1 6 0v5M5 11a7 7 0 0 0 11 5.7M12 18v3M3 3l18 18"/></svg></span>
+            <span class="muted-pill"><svg class="ico-sm" viewBox="0 0 24 24"><path d="M9 5a3 3 0 0 1 6 0v5M5 11a7 7 0 0 0 11 5.7M12 18v3M3 3l18 18"/></svg></span><span class="cam-pill" title="Камера выключена"><svg class="ico-sm" viewBox="0 0 24 24"><path d="M10 6h5a2 2 0 0 1 2 2v3l4-3v9M17 17H5a2 2 0 0 1-2-2V8a2 2 0 0 1 1-1.700M3 3l18 18"/></svg></span>
             <span id="localLabel">Вы</span>
           </div>
           <button class="pip-hide-btn" title="Скрыть своё окно" onclick="event.stopPropagation(); hideSelfPip(true)">
             <svg class="ico-sm" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>
           </button>
-          <button class="tile-expand" title="На весь экран" onclick="event.stopPropagation(); toggleTileExpand('localTile')">
+          <button class="tile-expand" title="Увеличить" onclick="event.stopPropagation(); toggleTileExpand('localTile')">
             <svg class="ico" viewBox="0 0 24 24"><path d="M8 3H5a2 2 0 0 0-2 2v3M21 8V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3M16 21h3a2 2 0 0 0 2-2v-3"/></svg>
           </button>
         </div>
@@ -914,7 +1030,10 @@
 
     <!-- Seret-Style Floating Glass Dock -->
     <div class="hud-dock-wrap" id="hudDock">
+      <div id="camMenu" role="menu" aria-label="Что видят участники" hidden></div>
+      <div id="viewMenu" role="menu" aria-label="Вид" hidden></div>
       <div id="viewActions">
+        <button onclick="toggleViewMenu()">Вид</button>
         <button id="mobileFull" onclick="toggleFullscreen()">На весь экран</button>
         <button id="cleanBtn" onclick="cleanView()">Без кнопок</button>
       </div>
@@ -925,10 +1044,11 @@
           <svg class="ico ico-off" viewBox="0 0 24 24"><path d="M9 5a3 3 0 0 1 6 0v5M5 11a7 7 0 0 0 11 5.7M12 18v3M9 21h6M3 3l18 18"/></svg>
           <span>Микрофон</span>
         </button>
-        <button id="camBtn" class="ctrl-btn media-toggle" title="Камера (V)" onclick="toggleCam()">
+        <button id="camBtn" class="ctrl-btn media-toggle" title="Камера, фон, аватар или чёрный экран (V)" aria-haspopup="menu" aria-expanded="false" onclick="toggleCamMenu()">
           <span class="state-dot"></span>
           <svg class="ico ico-on" viewBox="0 0 24 24"><rect x="3" y="6" width="13" height="12" rx="2.5"/><path d="M16 10l5-3v10l-5-3z"/></svg>
           <svg class="ico ico-off" viewBox="0 0 24 24"><path d="M16 10l5-3v10l-5-3M4 6h5l7 7v3a2 2 0 0 1-2 2H5.5A2.5 2.5 0 0 1 3 15.5V8.5M3 3l18 18"/></svg>
+          <svg class="ico ico-live" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8.500 14.500a4 4 0 0 0 7 0z"/><path d="M9 9.500v.5M15 9.500v.5"/></svg>
           <span>Камера</span>
         </button>
         <button id="flipBtn" class="ctrl-btn mobile-only" title="Переключить камеру" onclick="switchCamera()">
@@ -940,6 +1060,10 @@
           <svg class="ico ico-on" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4M12 13V8M9.5 10.5L12 8l2.5 2.5"/></svg>
           <svg class="ico ico-off" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="13" rx="2"/><rect x="9.5" y="8" width="5" height="5" rx="1" fill="currentColor"/><path d="M8 21h8M12 17v4"/></svg>
           <span>Экран</span>
+        </button>
+        <button id="viewBtn" class="ctrl-btn view-btn desktop-only" title="Вид" aria-haspopup="menu" aria-expanded="false" onclick="toggleViewMenu()">
+          <svg class="ico" viewBox="0 0 24 24"><rect x="3" y="4" width="12" height="16" rx="1.5"/><path d="M18 5h3v3h-3zM18 11h3v3h-3zM18 17h3v3h-3z"/></svg>
+          <span>Вид</span>
         </button>
         <button id="drawBtn" class="ctrl-btn desktop-only" title="Рисовать" onclick="toggleDraw()">
           <svg class="ico" viewBox="0 0 24 24"><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4L16.5 3.5z"/></svg>
@@ -996,6 +1120,10 @@
         <span>Одобрять вход гостей</span>
         <button id="wrSwitch" class="switch" type="button" onclick="toggleWaitingRoom()"></button>
       </div>
+      <div id="drawToggleRow" class="wr-toggle-row hidden">
+        <span>Рисовать могут все</span>
+        <button id="drawSwitch" class="switch" type="button" aria-label="Рисовать могут все" onclick="moderatePeer('', drawLocked ? 'draw_unlock' : 'draw_lock')"></button>
+      </div>
       <div id="peerList" class="peer-list"></div>
     </div>
     <div id="chatBody" class="panel-body hidden">
@@ -1010,6 +1138,185 @@
 
 <!-- One microphone history per call. Output zero is silent. Each other
      output feeds only the sender for a temporarily unreachable listener. -->
+<script type="text/plain" id="voiceProcessor">
+// Runs before and after RNNoise, 48 kHz mono, 128 samples a time.
+// com42-declick repairs short clicks; com42-voice shapes the tone and evens the level.
+const FFT_N = 256, HOP = 64, PAST = 12, AHEAD = 6;
+function median(list, count) {
+  const a = list.subarray(0, count).sort();
+  return a[count >> 1];
+}
+function fft(re, im) {
+  for (let i = 1, j = 0; i < FFT_N; i++) {
+    let bit = FFT_N >> 1;
+    for (; j & bit; bit >>= 1) j ^= bit;
+    j ^= bit;
+    if (i < j) { let t = re[i]; re[i] = re[j]; re[j] = t; t = im[i]; im[i] = im[j]; im[j] = t; }
+  }
+  for (let len = 2; len <= FFT_N; len <<= 1) {
+    const half = len >> 1, step = FFT_N / len;
+    for (let i = 0; i < FFT_N; i += len) for (let k = 0; k < half; k++) {
+      const c = COS[k * step], s = SIN[k * step], p = i + k, q = p + half;
+      const x = re[q] * c - im[q] * s, y = re[q] * s + im[q] * c;
+      re[q] = re[p] - x; im[q] = im[p] - y; re[p] += x; im[p] += y;
+    }
+  }
+}
+const COS = new Float64Array(FFT_N / 2), SIN = new Float64Array(FFT_N / 2), WIN = new Float64Array(FFT_N);
+for (let i = 0; i < FFT_N / 2; i++) { COS[i] = Math.cos(2 * Math.PI * i / FFT_N); SIN[i] = -Math.sin(2 * Math.PI * i / FFT_N); }
+for (let i = 0; i < FFT_N; i++) WIN[i] = Math.sqrt(.5 - .5 * Math.cos(2 * Math.PI * i / FFT_N));
+
+// A key click is louder than its neighbours in time across the whole upper band.
+// Only such moments are pulled down to that neighbourhood; everything else passes unchanged.
+class Declick {
+  constructor() {
+    this.size = PAST + AHEAD + 8;
+    this.bins = FFT_N / 2 + 1;
+    this.input = new Float64Array(FFT_N); this.out = new Float64Array(FFT_N);
+    this.frames = Array.from({ length: this.size }, () => ({ re: new Float64Array(FFT_N), im: new Float64Array(FFT_N), mag: new Float64Array(this.bins), high: 0, hit: false }));
+    this.n = 0; this.tmp = new Float64Array(PAST + AHEAD + 1);
+    this.low = Math.ceil(3500 / (48000 / FFT_N)); this.top = Math.floor(14000 / (48000 / FFT_N));
+  }
+  at(n) { return this.frames[((n % this.size) + this.size) % this.size]; }
+  hop(src, dst, offset) {
+    this.input.copyWithin(0, HOP);
+    for (let i = 0; i < HOP; i++) this.input[FFT_N - HOP + i] = src[offset + i];
+    const n = this.n++, f = this.at(n);
+    for (let i = 0; i < FFT_N; i++) { f.re[i] = this.input[i] * WIN[i]; f.im[i] = 0; }
+    fft(f.re, f.im);
+    let sum = 0;
+    for (let k = 0; k < this.bins; k++) {
+      const p = f.re[k] * f.re[k] + f.im[k] * f.im[k];
+      f.mag[k] = Math.sqrt(p);
+      if (k >= this.low && k <= this.top) sum += p;
+    }
+    f.high = Math.sqrt(sum / (this.top - this.low + 1)); f.hit = false;
+    const mid = n - AHEAD;
+    if (mid >= 0) {
+      for (let i = 0; i <= PAST + AHEAD; i++) this.tmp[i] = this.at(mid - PAST + i).high;
+      const m = this.at(mid);
+      m.hit = m.high > 3.2 * median(this.tmp, PAST + AHEAD + 1) + .012;
+    }
+    const cur = n - AHEAD - 2, c = this.at(cur);
+    if (cur >= 0) {
+      let near = false;
+      for (let i = -5; i <= 2; i++) near ||= this.at(cur + i).hit;
+      if (!this.re) { this.re = new Float64Array(FFT_N); this.im = new Float64Array(FFT_N); }
+      for (let k = 0; k < this.bins; k++) {
+        let g = 1;
+        if (near && k > 1) {
+          for (let i = 0; i <= PAST + AHEAD; i++) this.tmp[i] = this.at(cur - PAST + i).mag[k];
+          g = Math.min(1, 1.25 * median(this.tmp, PAST + AHEAD + 1) / (c.mag[k] + 1e-9));
+        }
+        this.re[k] = c.re[k] * g; this.im[k] = -c.im[k] * g;
+        if (k && k < FFT_N / 2) { this.re[FFT_N - k] = this.re[k]; this.im[FFT_N - k] = -this.im[k]; }
+      }
+      fft(this.re, this.im);
+      for (let i = 0; i < FFT_N; i++) this.out[i] += this.re[i] * WIN[i] / FFT_N / 2;
+    }
+    for (let i = 0; i < HOP; i++) dst[offset + i] = this.out[i];
+    this.out.copyWithin(0, HOP); this.out.fill(0, FFT_N - HOP);
+  }
+}
+class DeclickProcessor extends AudioWorkletProcessor {
+  constructor() { super(); this.fix = new Declick(); this.silent = new Float32Array(128); this.sign = 1; }
+  process([input], [output]) {
+    const src = input[0] || this.silent, dst = output[0];
+    for (let o = 0; o < 128; o += HOP) this.fix.hop(src, dst, o);
+    // Inaudible mark: the next stage can tell a stopped RNNoise from real silence.
+    for (let i = 0; i < 128; i++) dst[i] += 1e-6 * (this.sign = -this.sign) * Math.random();
+    return true;
+  }
+}
+
+function biquad(type, freq, gain, q) {
+  const w = 2 * Math.PI * freq / 48000, c = Math.cos(w), a = Math.sin(w) / 2 / q, A = 10 ** (gain / 40);
+  let b;
+  if (type === 'highpass') b = [(1 + c) / 2, -1 - c, (1 + c) / 2, 1 + a, -2 * c, 1 - a];
+  else if (type === 'peak') b = [1 + a * A, -2 * c, 1 - a * A, 1 + a / A, -2 * c, 1 - a / A];
+  else {
+    const r = 2 * Math.sqrt(A) * a;
+    b = [A * (A + 1 + (A - 1) * c + r), -2 * A * (A - 1 + (A + 1) * c), A * (A + 1 + (A - 1) * c - r),
+      A + 1 - (A - 1) * c + r, 2 * (A - 1 - (A + 1) * c), A + 1 - (A - 1) * c - r];
+  }
+  const [b0, b1, b2, , a1, a2] = b.map(x => x / b[3]);
+  let x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+  return x => { const y = b0 * x + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2; x2 = x1; x1 = x; y2 = y1; return y1 = Math.abs(y) < 1e-15 ? 0 : y; };
+}
+const LOOK = 96, BLOCK = 480, TARGET = 10 ** (-21 / 20);
+class Studio {
+  constructor() {
+    this.tone = [biquad('highpass', 80, 0, .7), biquad('peak', 300, -1.5, 1), biquad('peak', 3400, 2, .8), biquad('shelf', 9000, 1.5, .7)];
+    this.sharp = biquad('highpass', 5500, 0, .7);
+    this.full = this.hiss = this.env = 0; this.soft = 1;
+    this.sum = this.count = this.run = 0; this.floor = 1e-3; this.loud = 0; this.gain = 1; this.now = 1;
+    this.line = new Float64Array(LOOK); this.pos = 0; this.limit = 1; this.hold = 0; this.want = 1;
+  }
+  // The level is learned only while someone speaks, so pauses are never pumped up.
+  learn(power) {
+    const rms = Math.sqrt(power);
+    this.floor = rms < this.floor ? this.floor * .8 + rms * .2 : Math.min(.02, this.floor * 1.0006 + 1e-8);
+    this.run = rms > .003 && rms > this.floor * 4 ? this.run + 1 : 0;
+    if (this.run < 5) return;
+    this.heard = Math.min(150, (this.heard || 0) + 1);
+    this.loud += (power - this.loud) / this.heard;
+    const want = Math.max(.25, Math.min(4, TARGET / Math.sqrt(this.loud)));
+    this.gain = want > this.gain ? Math.min(want, this.gain * 1.0055) : Math.max(want, this.gain * .986);
+  }
+  sample(x) {
+    for (const f of this.tone) x = f(x);
+    this.sum += x * x;
+    if (++this.count === BLOCK) { this.learn(this.sum / BLOCK); this.sum = this.count = 0; }
+    // Soften "s" only when hiss dominates the voice.
+    const s = this.sharp(x);
+    this.full += (x * x - this.full) * .004; this.hiss += (s * s - this.hiss) * .004;
+    const share = this.hiss / (this.full + 1e-9);
+    const goal = share > .35 ? Math.max(.5, Math.sqrt(.35 / share)) : 1;
+    this.soft += (goal - this.soft) * (goal < this.soft ? .01 : .001);
+    x -= s * (1 - this.soft);
+    this.now += (this.gain - this.now) * .0005;
+    x *= this.now;
+    // 2:1 above -24 dB, 5 ms down, 120 ms back.
+    const p = x * x;
+    this.env += (p - this.env) * (p > this.env ? .004 : .00017);
+    if (this.env > .00398) x *= (.00398 / this.env) ** .25;
+    x *= 1.78;
+    // Two milliseconds of look-ahead keep peaks below -1 dB.
+    const peak = Math.abs(x), out = this.line[this.pos];
+    this.line[this.pos] = x; this.pos = (this.pos + 1) % LOOK;
+    const need = peak > .89 ? .89 / peak : 1;
+    if (need < this.want) { this.want = need; this.hold = LOOK; } else if (this.hold) this.hold--; else this.want = 1;
+    this.limit += (this.want - this.limit) * (this.want < this.limit ? .06 : .0004);
+    return Math.max(-.95, Math.min(.95, out * this.limit));
+  }
+}
+class VoiceProcessor extends AudioWorkletProcessor {
+  constructor() {
+    super();
+    this.studio = new Studio(); this.idle = 0; this.light = false; this.ready = false;
+    this.port.onmessage = ({ data }) => { if (data === 'light') this.goLight(); else if (data === 'close') this.closed = true; };
+  }
+  goLight() { if (!this.light) { this.light = true; this.port.postMessage('light'); } }
+  process([clean, direct], [output]) {
+    if (this.closed) return false;
+    const a = clean[0], b = direct[0], dst = output[0];
+    if (!b) return true;
+    if (!this.light) {
+      let alive = false;
+      if (a) for (let i = 0; i < 128 && !alive; i += 9) alive = a[i] !== 0;
+      this.idle = alive ? 0 : this.idle + 1;
+      if (this.idle > (this.ready ? 190 : 750)) this.goLight();   // 0.5 s in a call, 2 s while loading
+      if (alive) this.became();
+    } else this.became();
+    const src = this.light ? b : a;
+    if (src && this.ready) for (let i = 0; i < 128; i++) dst[i] = this.studio.sample(src[i]);
+    return true;
+  }
+  became() { if (!this.ready) { this.ready = true; this.port.postMessage('ready'); } }
+}
+registerProcessor('com42-declick', DeclickProcessor);
+registerProcessor('com42-voice', VoiceProcessor);
+</script>
 <script type="text/plain" id="speechProcessor">
 class SpeechRecovery extends AudioWorkletProcessor {
   constructor() {
@@ -1104,6 +1411,165 @@ registerProcessor('com42-speech',SpeechRecovery);
 </script>
 
 <script>
+// Living avatars. create(kind, box) draws one; tick(seconds, mouth 0..1, force 0..1) moves it;
+// meter() turns microphone loudness into force: 0 for calm speech, 1 for a raised voice.
+const Avatars=(()=>{
+let uid=0;
+const eye=(x,y,rx,ry,p,col='#1b1b22')=>`<g class="eye" data-x="${x}" data-y="${y}"><ellipse cx="${x}" cy="${y}" rx="${rx}" ry="${ry}" fill="#fff"/><g class="pupil"><circle cx="${x}" cy="${y}" r="${p}" fill="${col}"/><circle cx="${x+p*.35}" cy="${y-p*.4}" r="${p*.32}" fill="#fff"/></g></g>`;
+const shade=(id,d,fill='#0003',x=26)=>`<clipPath id="${id}"><path d="${d}"/></clipPath><g clip-path="url(#${id})"><path transform="translate(${x} 10)" d="M160 -60H420V330H160Q215 210 205 110Q200 10 160 -60Z" fill="${fill}"/></g>`;
+const face=(i,skin,dark,d='M160 50Q208 50 208 102Q206 164 160 168Q114 164 112 102Q112 50 160 50Z')=>`<ellipse cx="111" cy="110" rx="9" ry="13" fill="${skin}"/><ellipse cx="209" cy="110" rx="9" ry="13" fill="${dark}"/><path d="${d}" fill="${skin}"/>${shade('h'+i,d,dark+'66',20)}`;
+const shirt=(i,c,neck,extra='')=>{const d='M92 252Q94 186 160 179Q226 186 228 252Z';return `<rect x="146" y="150" width="28" height="38" fill="${neck}"/><path d="${d}" fill="${c}"/>${shade('b'+i,d)}${extra}`};
+const brows=(y,c,w=5)=>`<path class="brow" d="M128 ${y+3}Q139 ${y-4} 150 ${y+2}M170 ${y+2}Q181 ${y-4} 192 ${y+3}" fill="none" stroke="${c}" stroke-width="${w}" stroke-linecap="round"/>`;
+const nose=c=>`<path d="M156 118Q160 125 165 118" fill="none" stroke="${c}" stroke-width="3.500" stroke-linecap="round"/>`;
+const K={
+girl:{name:'Соня',bg:['#f59aa8','#e06a86'],arm:'#3fb5a5',hand:'#f7c9a8',mouth:[160,140,12,'#7a1f2d'],
+ body:i=>shirt(i,'#3fb5a5','#dd9d7c','<path d="M128 190V252M192 190V252" stroke="#24877c" stroke-width="13"/><rect x="120" y="222" width="80" height="40" rx="8" fill="#24877c"/>'),
+ head:i=>`<g class="earL"><path d="M112 74Q66 58 58 104Q54 146 82 160Q76 128 98 112Z" fill="#c8502a"/><circle cx="106" cy="82" r="9" fill="#ffe14d"/></g><g class="earR"><path d="M208 74Q254 58 262 104Q266 146 238 160Q244 128 222 112Z" fill="#a83c1e"/><circle cx="214" cy="82" r="9" fill="#ffe14d"/></g>${face(i,'#fbd3b4','#d98f68')}<path d="M108 100Q104 34 160 32Q216 34 212 100Q204 70 176 62Q150 88 116 82Q110 90 108 100Z" fill="#dc5f34"/><path d="M176 62Q168 44 160 33" stroke="#a83c1e" stroke-width="3" fill="none"/>${eye(140,106,12,13,7,'#25603f')}${eye(180,106,12,13,7,'#25603f')}${brows(86,'#a83c1e',4)}${nose('#d98f68')}<g fill="#d9794f">${[[124,124],[131,129],[121,131],[196,124],[189,129],[199,131]].map(([x,y])=>`<circle cx="${x}" cy="${y}" r="2"/>`).join('')}</g><ellipse cx="126" cy="134" rx="9" ry="5" fill="#f58a86" opacity=".5"/><ellipse cx="194" cy="134" rx="9" ry="5" fill="#f58a86" opacity=".5"/>`},
+boy:{name:'Тим',bg:['#ffc94a','#f0a324'],arm:'#3568c9',hand:'#b97a52',mouth:[160,140,13,'#5a1a1e'],
+ body:i=>shirt(i,'#3568c9','#96603f','<path d="M124 184Q160 214 196 184L190 200Q160 222 130 200Z" fill="#26509f"/><path d="M168 212l-20 24h14l-6 20 24-28h-14l8-16Z" fill="#ffd34d"/>'),
+ head:i=>`${face(i,'#c98a60','#8c5533')}<g fill="#2a1a18">${[[116,72,17],[128,50,19],[152,38,20],[176,40,19],[196,54,18],[206,76,15],[140,60,16],[168,58,17],[188,68,12]].map(([x,y,z])=>`<circle cx="${x}" cy="${y}" r="${z}"/>`).join('')}</g><g fill="none" stroke="#5a3a30" stroke-width="3" stroke-linecap="round"><path d="M122 46q8-10 16-4M148 34q8-7 15 0M112 68q3-9 10-9"/></g>${eye(140,106,12,13,7)}${eye(180,106,12,13,7)}${brows(87,'#2a1a18',5)}${nose('#8c5533')}<path d="M184 128l12 6m-2-9l-7 12" stroke="#fff3d0" stroke-width="5" stroke-linecap="round"/>`},
+lera:{name:'Лера',bg:['#8f7be8','#5f4bc0'],arm:'#23283c',hand:'#f3c6a5',mouth:[160,141,11,'#6d1626','lips'],
+ body:i=>shirt(i,'#23283c','#d79b78','<path d="M140 181L160 226L180 181Q160 188 140 181Z" fill="#fff"/><path d="M140 180L124 196L160 246V226ZM180 180L196 196L160 246V226Z" fill="#3a415e"/>'),
+ head:i=>`<path d="M98 150Q84 34 160 30Q236 34 222 150Q206 168 192 156H128Q114 168 98 150Z" fill="#c8932f"/>${face(i,'#fad2b3','#d49470')}<path d="M106 122Q98 38 160 36Q224 38 214 122Q208 86 186 60Q150 92 112 90Q106 104 106 122Z" fill="#f0c457"/><path d="M186 60Q218 84 214 122Q226 40 172 36Q180 46 186 60Z" fill="#d6a53c"/>${eye(140,107,12,11,7,'#2b5f9e')}${eye(180,107,12,11,7,'#2b5f9e')}<path d="M127 101l-7-5M193 101l7-5" stroke="#3a2418" stroke-width="3" stroke-linecap="round"/>${brows(88,'#a8772a',4)}${nose('#d49470')}`},
+ded:{name:'Дед Миша',bg:['#5fb0a8','#33807c'],arm:'#a5643a',hand:'#f0bd9b',mouth:[160,146,11,'#5a1a1e'],
+ body:i=>shirt(i,'#a5643a','#cc8f6c','<path d="M138 181L160 204L182 181L174 178H146Z" fill="#fff"/><path d="M152 200l8-6 8 6-3 9h-10Z" fill="#c23b3b"/><path d="M155 209h10l5 38-10 10-10-10Z" fill="#c23b3b"/>'),
+ head:i=>`<circle cx="110" cy="92" r="17" fill="#eceff3"/><circle cx="210" cy="92" r="17" fill="#c9d0d9"/>${face(i,'#f7c8a6','#cb8560','M160 40Q208 42 208 102Q206 164 160 170Q114 164 112 102Q112 42 160 40Z')}<ellipse cx="142" cy="58" rx="14" ry="6" fill="#fff" opacity=".35" transform="rotate(-18 142 58)"/>${eye(140,104,11,11,6)}${eye(180,104,11,11,6)}<g fill="none" stroke="#3b4152" stroke-width="4"><rect x="122" y="90" width="34" height="28" rx="9"/><rect x="164" y="90" width="34" height="28" rx="9"/><path d="M156 102h8M122 100l-12-3M198 100l12-3"/></g>${brows(82,'#dfe4ea',8)}<ellipse cx="160" cy="123" rx="11" ry="9" fill="#ee9f80"/><path d="M160 130Q148 124 134 132Q122 140 116 136Q122 154 142 148Q154 145 160 138Q166 145 178 148Q198 154 204 136Q198 140 186 132Q172 124 160 130Z" fill="#f4f6f9"/>`},
+fox:{name:'Рыжик',bg:['#2f6f63','#174a45'],arm:'#f2c14b',hand:'#43281f',mouth:[160,136,13,'#5a1a1e'],
+ body:i=>`<path d="M92 250Q92 176 160 172Q228 176 228 250Z" fill="#f2c14b"/>${shade('b'+i,'M92 250Q92 176 160 172Q228 176 228 250Z')}<path d="M122 178Q160 206 198 178L192 196Q160 216 128 196Z" fill="#d79f2c"/><path d="M146 200v26M174 200v26" stroke="#fff" stroke-width="4" stroke-linecap="round"/>`,
+ head:i=>{const d='M160 60Q214 58 224 100Q222 124 196 142Q178 164 160 164Q142 164 124 142Q98 124 96 100Q106 58 160 60Z';return `<g class="earL"><path d="M106 88Q92 40 100 18Q132 34 146 64Z" fill="#ee7a2e"/><path d="M112 74Q104 46 107 34Q124 44 134 62Z" fill="#43281f"/></g><g class="earR"><path d="M214 88Q228 40 220 18Q188 34 174 64Z" fill="#d9641f"/><path d="M208 74Q216 46 213 34Q196 44 186 62Z" fill="#43281f"/></g><path d="${d}" fill="#ee7a2e"/>${shade('h'+i,d,'#a83d0a40')}<path d="M96 104Q124 100 142 118Q152 126 160 126Q168 126 178 118Q196 100 224 104Q220 126 196 142Q178 164 160 164Q142 164 124 142Q100 126 96 104Z" fill="#fff4e4"/>${eye(134,100,11,13,7)}${eye(186,100,11,13,7)}<path d="M150 119Q160 113 170 119Q166 129 160 129Q154 129 150 119Z" fill="#2a1712"/>`}},
+robot:{name:'Болт',bg:['#d9623d','#a63f28'],arm:'#aeb9c4',hand:'#5d6b7a',mouth:[160,128,17,'#0b2b33','bars'],
+ body:i=>`<rect x="102" y="182" width="116" height="80" rx="18" fill="#c8d1da"/><path d="M180 182h20a18 18 0 0 1 18 18v62h-46Q188 220 180 182Z" fill="#94a2b0"/><rect x="122" y="200" width="52" height="30" rx="7" fill="#3b4856"/><circle class="lamp" cx="137" cy="215" r="6" fill="#ffd34d"/><circle cx="158" cy="215" r="6" fill="#5fe0c0"/><rect x="146" y="164" width="28" height="22" fill="#5d6b7a"/>`,
+ head:i=>`<path d="M160 52V30" stroke="#5d6b7a" stroke-width="6"/><circle class="lamp" cx="160" cy="24" r="10" fill="#ffd34d"/><rect x="82" y="92" width="16" height="36" rx="7" fill="#5d6b7a"/><rect x="222" y="92" width="16" height="36" rx="7" fill="#46525f"/><rect x="94" y="52" width="132" height="114" rx="28" fill="#dbe2e9"/><path d="M190 52h8a28 28 0 0 1 28 28v58a28 28 0 0 1-28 28h-26Q206 110 190 52Z" fill="#a9b5c1"/><rect x="108" y="68" width="104" height="82" rx="18" fill="#12222b"/><path d="M118 76h34l-26 30h-10V84Z" fill="#fff" opacity=".07"/>${[136,184].map(x=>`<g class="eye" data-x="${x}" data-y="98"><g class="pupil"><rect x="${x-10}" y="86" width="20" height="24" rx="9" fill="#62f0e4"/></g></g>`).join('')}`},
+octo:{name:'Октавиан',bg:['#f0a43a','#d47a1f'],arm:'#8a55c9',hand:'#8a55c9',mouth:[160,140,12,'#3b1450'],tent:'#7444b3',
+ body:i=>`<path d="M118 160Q104 220 92 260H228Q216 220 202 160Z" fill="#8a55c9"/><path d="M178 160h24Q216 220 228 260h-44Q196 210 178 160Z" fill="#6b3ba8"/>`,
+ head:i=>{const d='M160 26Q234 28 232 104Q230 170 160 172Q90 170 88 104Q86 28 160 26Z';return `<path d="${d}" fill="#a06ae0"/>${shade('h'+i,d,'#4d218a55')}<ellipse cx="124" cy="54" rx="13" ry="8" fill="#c8a0f5" transform="rotate(-35 124 54)"/><circle cx="196" cy="50" r="6" fill="#8a55c9"/><circle cx="182" cy="40" r="4" fill="#8a55c9"/>${eye(132,104,18,20,10)}${eye(188,104,18,20,10)}<path d="M136 172l24 10 24-10v26l-24-10-24 10Z" fill="#e8433f"/><circle cx="160" cy="184" r="7" fill="#b92a30"/>`}},
+ghost:{name:'Бу',bg:['#34407e','#1d2450'],arm:'#eef1fb',hand:'#eef1fb',mouth:[160,136,12,'#2c2f55'],float:1,short:1,
+ body:i=>'',
+ head:i=>{const d='M160 36Q226 38 228 112V214Q216 232 205 214Q194 196 182 214Q171 232 160 214Q149 196 138 214Q126 232 115 214Q104 196 92 214V112Q94 38 160 36Z';return `<path d="${d}" fill="#f7f8ff"/>${shade('h'+i,d,'#8b96d855',30)}<path d="M94 104Q94 24 160 22Q226 24 226 104" fill="none" stroke="#ff6b5e" stroke-width="9"/><rect x="80" y="88" width="24" height="42" rx="11" fill="#ff6b5e"/><rect x="216" y="88" width="24" height="42" rx="11" fill="#d94a43"/>${eye(136,104,10,14,8,'#23264a')}${eye(184,104,10,14,8,'#23264a')}<ellipse cx="118" cy="126" rx="10" ry="6" fill="#ffb3b8"/><ellipse cx="202" cy="126" rx="10" ry="6" fill="#ffb3b8"/>`}},
+cactus:{name:'Колючка',bg:['#f3c9a5','#e39d78'],arm:'#4f9e58',hand:'#4f9e58',thick:26,mouth:[160,132,12,'#173f24'],
+ body:i=>`<path d="M100 206H220L208 262H112Z" fill="#c4532f"/><path d="M186 206h34l-12 56h-32Z" fill="#96391f"/><rect x="92" y="194" width="136" height="20" rx="7" fill="#dc6a40"/>`,
+ head:i=>{const d='M112 200V104Q112 44 160 44Q208 44 208 104V200Z';return `<path d="${d}" fill="#5fb368"/>${shade('h'+i,d,'#1f6a3a66',18)}<path d="M136 56V84M136 156V196M160 48V74M160 158V196M184 56V84M184 156V196" stroke="#3f8a4a" stroke-width="3" stroke-linecap="round"/>${[[120,92],[122,160],[200,150],[198,86],[150,176],[172,64]].map(([x,y])=>`<path d="M${x-4} ${y-4}l8 8m0-8l-8 8" stroke="#eaffd8" stroke-width="2" stroke-linecap="round"/>`).join('')}<g transform="translate(176 42)">${[0,72,144,216,288].map(a=>`<ellipse cy="-11" rx="7" ry="11" fill="#ff5f8a" transform="rotate(${a})"/>`).join('')}<circle r="7" fill="#ffd34d"/></g>${eye(140,106,12,13,7)}${eye(180,106,12,13,7)}<ellipse cx="124" cy="126" rx="7" ry="4" fill="#ff8d7a" opacity=".7"/><ellipse cx="196" cy="126" rx="7" ry="4" fill="#ff8d7a" opacity=".7"/>`}},
+cat:{name:'Барон',bg:['#a93050','#741d3a'],arm:'#e9e4da',hand:'#3b3f4c',mouth:[160,136,11,'#7a1f2d'],
+ body:i=>{const d='M96 252Q94 182 160 174Q226 182 224 252Z';return `<path d="${d}" fill="#e9e4da"/>${shade('b'+i,d,'#6b5f4b40')}<path d="M126 176Q160 190 194 176V194Q160 208 126 194Z" fill="#cfc7b6"/>`},
+ head:i=>{const d='M160 56Q218 56 224 108Q222 164 160 166Q98 164 96 108Q102 56 160 56Z';return `<g class="earL"><path d="M102 98L104 30L146 62Z" fill="#454a59" stroke="#454a59" stroke-width="8" stroke-linejoin="round"/><path d="M112 74L112 46L130 60Z" fill="#e79aa6"/></g><g class="earR"><path d="M218 98L216 30L174 62Z" fill="#343845" stroke="#343845" stroke-width="8" stroke-linejoin="round"/><path d="M208 74L208 46L190 60Z" fill="#c77d8b"/></g><path d="${d}" fill="#4f5566"/>${shade('h'+i,d,'#1b1e2a66')}<path d="M160 60v18M146 62l3 14M174 62l-3 14" stroke="#343845" stroke-width="5" stroke-linecap="round"/>${eye(134,102,14,14,7)}${eye(186,102,14,14,7)}<circle cx="186" cy="102" r="20" fill="none" stroke="#f0c04a" stroke-width="4"/><path d="M203 112Q214 140 206 168" fill="none" stroke="#f0c04a" stroke-width="2"/><path d="M153 121h14l-7 8Z" fill="#e79aa6"/><path d="M118 126l-34-6M118 133l-34 4M202 126l34-6M202 133l34 4" stroke="#d9dce6" stroke-width="2" stroke-linecap="round"/>`}},
+dude:{name:'Чувак',bg:['#3a7fc2','#22568f'],arm:'#d9493f',hand:'#eab38c',mouth:[160,138,13,'#5a1a1e'],
+ body:i=>{const d='M90 252Q92 186 160 178Q228 186 230 252Z';return `<rect x="144" y="152" width="32" height="36" fill="#d2976f"/><path d="${d}" fill="#d9493f"/>${shade('b'+i,d)}<path d="M138 180Q160 204 182 180L176 178Q160 192 144 178Z" fill="#fff"/><path d="M160 196V252" stroke="#a62f2a" stroke-width="4"/>`},
+ head:i=>{const d='M160 48Q208 48 208 100Q208 164 160 168Q112 164 112 100Q112 48 160 48Z';return `<ellipse cx="110" cy="108" rx="9" ry="13" fill="#eab38c"/><ellipse cx="210" cy="108" rx="9" ry="13" fill="#c98c64"/><path d="${d}" fill="#f2c19c"/>${shade('h'+i,d,'#a8582d38',20)}<path d="M112 104Q116 124 134 122Q160 112 186 122Q204 124 208 104Q214 176 160 180Q106 176 112 104Z" fill="#6a3a22"/><ellipse cx="160" cy="138" rx="19" ry="8" fill="#8a4f30"/>${eye(140,98,10,10,6)}${eye(180,98,10,10,6)}<path class="brow" d="M128 82Q140 75 150 81M170 81Q180 75 192 82" fill="none" stroke="#6a3a22" stroke-width="6" stroke-linecap="round"/><path d="M154 104Q152 118 162 118Q170 117 167 110" fill="#e5a37a"/><path d="M106 76Q106 22 160 22Q214 22 214 76Q160 62 106 76Z" fill="#f2c14b"/><path d="M180 24Q214 32 214 76Q198 71 184 69Q190 44 180 24Z" fill="#d79f2c"/><path d="M103 80Q160 60 217 80V66Q160 46 103 66Z" fill="#fff3d0"/><circle cx="160" cy="20" r="11" fill="#fff3d0"/>`}},
+rosa:{name:'Роза',bg:['#7dbb8f','#4a8b68'],arm:'#6a4bc4',hand:'#8d5a3c',mouth:[160,140,12,'#5a1222','lips'],
+ body:i=>{const d='M96 252Q98 188 160 180Q222 188 224 252Z';return `<rect x="146" y="150" width="28" height="38" fill="#74472d"/><path d="${d}" fill="#6a4bc4"/>${shade('b'+i,d)}${[[136,188],[148,194],[160,196],[172,194],[184,188]].map(([x,y])=>`<circle cx="${x}" cy="${y}" r="6" fill="#ffe9c9"/>`).join('')}`},
+ head:i=>{const d='M160 54Q204 54 204 102Q202 164 160 166Q118 164 116 102Q116 54 160 54Z';return `<circle cx="160" cy="26" r="24" fill="#2b1a2e"/><path d="M106 122Q96 40 160 38Q224 40 214 122Q206 134 200 118L120 118Q114 134 106 122Z" fill="#2b1a2e"/><path d="${d}" fill="#a06a48"/>${shade('h'+i,d,'#4a200e44',18)}<path d="M114 96Q116 48 160 48Q204 48 206 96Q190 72 150 70Q132 72 114 96Z" fill="#2b1a2e"/>${eye(140,104,11,11,6)}${eye(180,104,11,11,6)}<g fill="none" stroke="#ff8a3d" stroke-width="5"><circle cx="139" cy="104" r="18"/><circle cx="181" cy="104" r="18"/><path d="M157 102q3-3 6 0"/></g><path d="M156 118Q160 125 165 118" fill="none" stroke="#74472d" stroke-width="3" stroke-linecap="round"/><circle class="ring" cx="113" cy="138" r="6" fill="#ffd34d"/><circle class="ring" cx="207" cy="138" r="6" fill="#ffd34d"/>`}},
+max:{name:'Макс',bg:['#6fc3e8','#3b93c4'],arm:'#2f3440',hand:'#f3c4a0',mouth:[160,140,12,'#5a1a1e'],
+ body:i=>shirt(i,'#2f3440','#d99a74','<path d="M126 182Q160 214 194 182L190 200Q160 222 130 200Z" fill="#1d212b"/><path d="M118 176Q110 214 132 216M202 176Q210 214 188 216" fill="none" stroke="#ff5a4d" stroke-width="9" stroke-linecap="round"/><rect x="122" y="204" width="22" height="26" rx="9" fill="#ff5a4d"/><rect x="176" y="204" width="22" height="26" rx="9" fill="#d43d33"/>'),
+ head:i=>`${face(i,'#fbd0ae','#d18f66')}<path d="M106 108Q98 40 158 34Q222 30 214 108Q206 92 204 78Q176 82 142 60Q152 78 150 88Q124 82 114 86Q108 96 106 108Z" fill="#7a4a2a"/><path d="M158 34Q222 30 214 108Q206 92 204 78Q200 50 158 34Z" fill="#5c351c"/>${eye(140,106,11,12,6,'#3d6b8f')}${eye(180,106,11,12,6,'#3d6b8f')}${nose('#d18f66')}<g fill="#ee8a7a"><circle cx="122" cy="128" r="2.5"/><circle cx="129" cy="135" r="2"/><circle cx="196" cy="130" r="2.500"/></g>`},
+rustam:{name:'Рустам',bg:['#e8b04f','#bd7f26'],arm:'#2f6b57',hand:'#c98f62',mouth:[160,140,12,'#5a1a1e'],
+ body:i=>shirt(i,'#2f6b57','#a87047','<path d="M138 168Q160 180 182 168V190Q160 204 138 190Z" fill="#24564a"/>'),
+ head:i=>`${face(i,'#dca577','#a56a3c')}<path d="M112 108Q114 120 128 126Q160 116 192 126Q206 120 208 108Q210 168 160 176Q110 168 112 108Z" fill="#241a18"/><ellipse cx="160" cy="140" rx="21" ry="10" fill="#7a4a31"/><path d="M110 98Q104 66 116 50Q138 20 186 26Q216 34 210 98Q204 88 202 74Q160 84 122 70Q114 84 110 98Z" fill="#241a18"/><path d="M122 52Q150 30 188 40" stroke="#4a3a34" stroke-width="5" fill="none" stroke-linecap="round"/>${eye(140,102,11,10,6)}${eye(180,102,11,10,6)}${brows(84,'#241a18',8)}<path d="M154 104Q150 120 162 120Q170 119 167 112" fill="#c98f62"/>`},
+oleg:{name:'Олег Петрович',bg:['#8fa0b5','#5f7189'],arm:'#dfe8f5',hand:'#efb795',mouth:[160,146,12,'#5a1a1e'],
+ body:i=>shirt(i,'#dfe8f5','#cb8f6b','<path d="M138 180L160 202L142 214ZM182 180L160 202L178 214Z" fill="#fff"/><path d="M152 201h16l-3 12h-10Z" fill="#2c5f9e"/><path d="M155 212h10l7 46h-24Z" fill="#2c5f9e"/><path d="M152 226l16 8M150 240l20 9" stroke="#8fc0f0" stroke-width="3"/>'),
+ head:i=>`${face(i,'#f5c09e','#c5835c','M160 44Q210 46 211 104Q210 166 160 172Q110 166 109 104Q110 46 160 44Z')}<path d="M108 106Q98 70 114 52Q118 84 114 104ZM212 106Q222 70 206 52Q202 84 206 104Z" fill="#59392a"/><path d="M116 56Q134 34 160 42Q188 32 204 56Q160 50 116 56Z" fill="#59392a"/><path d="M116 134Q120 166 160 170Q200 166 204 134Q194 154 160 154Q126 154 116 134Z" fill="#8a6a5a" opacity=".35"/>${eye(140,102,11,10,6)}${eye(180,102,11,10,6)}<path d="M130 114q10 6 20 0M170 114q10 6 20 0" fill="none" stroke="#d5936f" stroke-width="3" stroke-linecap="round"/>${brows(85,'#59392a',8)}<path d="M150 118Q160 110 170 118Q172 128 160 129Q148 128 150 118Z" fill="#ea9d7c"/><path d="M160 129Q140 124 130 142Q148 146 160 137Q172 146 190 142Q180 124 160 129Z" fill="#59392a"/>`},
+sailor:{name:'Боцман',bg:['#3fa0b8','#1d6680'],arm:'#1f3a5f',hand:'#dd9f78',mouth:[160,142,12,'#5a1a1e'],
+ body:i=>{const d='M88 252Q90 184 160 176Q230 184 232 252Z';return `<path d="${d}" fill="#f5f7fa"/><path d="M100 204Q160 190 220 204M94 222Q160 208 226 222M90 240Q160 226 230 240" stroke="#2c6fb5" stroke-width="8" fill="none"/><path d="M88 252Q90 184 140 177L132 252ZM232 252Q230 184 180 177L188 252Z" fill="#1f3a5f"/>${shade('b'+i,d)}`},
+ head:i=>`${face(i,'#e8ac86','#b3704a')}<path d="M106 100Q104 126 124 126Q160 114 196 126Q216 126 214 100Q226 176 188 186Q178 204 160 204Q142 204 132 186Q94 176 106 100Z" fill="#f2f4f7"/><path d="M196 126Q216 126 214 100Q226 176 188 186Q178 204 162 204Q200 170 196 126Z" fill="#c9d2dc"/><ellipse cx="160" cy="142" rx="20" ry="10" fill="#d58e69"/>${eye(140,100,10,9,6,'#2a6f8c')}${eye(180,100,10,9,6,'#2a6f8c')}${brows(86,'#e6eaef',7)}<circle cx="160" cy="116" r="9" fill="#d97f63"/><path d="M104 74Q96 34 160 26Q224 34 216 74Z" fill="#fff"/><path d="M186 30Q222 40 216 74H190Q200 50 186 30Z" fill="#ccd6e2"/><path d="M104 62H216V78Q160 66 104 78Z" fill="#1f3a5f"/><path d="M106 78Q160 62 214 78Q206 90 160 82Q114 90 106 78Z" fill="#11243d"/><path d="M160 48v18M152 54h16M150 60q10 11 20 0" stroke="#f0c04a" stroke-width="4" fill="none" stroke-linecap="round"/>`},
+punk:{name:'Гвоздь',bg:['#e04f7f','#9c2755'],arm:'#1c1c24',hand:'#f0c8ac',mouth:[160,141,13,'#5a1a1e'],
+ body:i=>shirt(i,'#1c1c24','#cc9a7c','<path d="M160 190V252" stroke="#c4ccd6" stroke-width="4" stroke-dasharray="4 3"/><path d="M130 181L112 206L146 232L160 192ZM190 181L208 206L174 232L160 192Z" fill="#33333f"/><g fill="#d6dde6"><path d="M108 196l5-10 5 10ZM202 196l5-10 5 10ZM100 210l5-10 5 10ZM210 210l5-10 5 10Z"/></g>'),
+ head:i=>`<g class="pop"><path d="M138 62L118 24L138 34L136 -2L154 24L164 -10L172 24L192 0L186 36L206 28L182 62Z" fill="#7fe04a"/><path d="M164 -10L172 24L192 0L186 36L206 28L182 62H164Z" fill="#4fae2a"/></g>${face(i,'#f7d5bd','#c9977a')}<path d="M116 84Q120 56 146 52L142 66Q124 70 116 84ZM204 84Q200 56 174 52L178 66Q196 70 204 84Z" fill="#6e5a52" opacity=".35"/><path d="M128 98L152 104M192 98L168 104" stroke="#1c1c24" stroke-width="15" stroke-linecap="round" opacity=".7"/>${eye(140,104,11,11,6,'#2c7a45')}${eye(180,104,11,11,6,'#2c7a45')}<path class="brow" d="M126 88L150 93M170 93L194 88" stroke="#4fae2a" stroke-width="6" stroke-linecap="round"/>${nose('#c9977a')}<circle cx="160" cy="125" r="5" fill="none" stroke="#dfe6ee" stroke-width="3"/><circle cx="194" cy="86" r="3" fill="#dfe6ee"/><circle cx="109" cy="124" r="4" fill="#dfe6ee"/>`},
+cuke:{name:'Огурец',bg:['#ffd45e','#f2ad2e'],arm:'#3f8f3c',hand:'#fff',w:9,at:[50,150],mouth:[160,142,14,'#173f1b'],
+ body:i=>'',
+ head:i=>{const d='M160 18Q216 20 214 96L210 262H110L106 96Q104 20 160 18Z';return `<path d="M160 22Q158 6 172 0" stroke="#2f6e2d" stroke-width="8" fill="none" stroke-linecap="round"/><path d="${d}" fill="#5cb04c"/>${shade('h'+i,d,'#1f5f2466',18)}<g stroke="#8fd672" stroke-width="5" stroke-linecap="round"><path d="M124 176v44M146 184v52M176 182v44M196 170v50"/></g><g fill="#2f7a34">${[[122,96],[132,160],[196,148],[186,176],[154,172],[128,206],[166,214],[198,206],[140,240],[184,238]].map(([x,y])=>`<circle cx="${x}" cy="${y}" r="4"/>`).join('')}</g><path d="M105 62Q160 44 215 62V82Q160 64 105 82Z" fill="#f04f45"/><path d="M105 69Q160 51 215 69" stroke="#fff" stroke-width="4" fill="none"/>${eye(138,110,16,18,8)}${eye(182,110,16,18,8)}<path class="brow" d="M122 88Q138 80 152 88M168 88Q182 80 198 88" stroke="#2f6e2d" stroke-width="6" fill="none" stroke-linecap="round"/>`}},
+boot:{name:'Ботинок',bg:['#7fd0c0','#3e9d8c'],arm:'#5a3219',hand:'#fff',w:9,at:[52,170],mouth:[156,146,16,'#2b120a'],
+ body:i=>'',
+ head:i=>{const d='M106 44Q160 32 212 44L210 166Q276 178 284 226H102Z';return `<g class="pop"><path d="M126 62Q120 -2 158 -6Q198 -2 190 62Z" fill="#e2574f"/><path d="M158 8V56" stroke="#b83a35" stroke-width="4" stroke-linecap="round"/></g><path d="${d}" fill="#a8622f"/>${shade('h'+i,d,'#5a2a0e66',30)}<path d="M212 184Q262 186 276 224" stroke="#7a4420" stroke-width="4" fill="none" stroke-dasharray="7 6"/><path d="M100 224H288V240Q288 250 276 250H112Q100 250 100 240Z" fill="#f3e6cf"/><path d="M100 238H288V240Q288 250 276 250H112Q100 250 100 240Z" fill="#c9b48f"/><path d="M104 44Q160 30 214 44V62Q160 48 104 62Z" fill="#7a4420"/>${eye(134,100,17,19,9)}${eye(182,100,17,19,9)}<g fill="none" stroke="#ffe08a" stroke-width="6" stroke-linecap="round"><path d="M126 178L188 196M188 178L126 196"/><path d="M157 187Q130 212 118 200Q116 188 157 187Q196 212 204 200Q204 188 157 187"/></g><path class="brow" d="M116 76Q134 66 148 76M168 76Q184 66 200 76" stroke="#5a3219" stroke-width="7" fill="none" stroke-linecap="round"/>`}},
+avo:{name:'Авокадо',bg:['#ffb3c7','#f07fa0'],arm:'#3d6b2c',hand:'#fff',w:9,at:[62,164],mouth:[160,136,12,'#5a3a12'],
+ body:i=>'',
+ head:i=>{const d='M160 34Q200 36 208 92Q214 124 232 158Q250 236 160 246Q70 236 88 158Q106 124 112 92Q120 36 160 34Z';return `<path d="${d}" fill="#3d6b2c"/>${shade('h'+i,d,'#17360f66',28)}<path d="M160 46Q190 48 196 94Q202 128 218 160Q232 226 160 233Q88 226 102 160Q118 128 124 94Q130 48 160 46Z" fill="#dff08a"/><path d="M160 56Q182 58 187 96Q192 130 207 164Q218 216 160 222Q102 216 113 164Q128 130 133 96Q138 58 160 56Z" fill="#f4f9b8"/><g class="belly" data-y="190"><circle cx="160" cy="190" r="27" fill="#8a4f28"/><path d="M168 164Q188 172 186 192Q182 214 160 217Q180 196 168 164Z" fill="#653517"/><ellipse cx="149" cy="180" rx="7" ry="5" fill="#c08a58"/></g>${eye(142,106,12,13,7)}${eye(178,106,12,13,7)}<ellipse cx="126" cy="130" rx="8" ry="5" fill="#ff9d8a" opacity=".7"/><ellipse cx="194" cy="130" rx="8" ry="5" fill="#ff9d8a" opacity=".7"/><path d="M116 62Q120 14 160 12Q200 14 204 62Z" fill="#7a5cf0"/><path d="M178 16Q200 24 204 62H186Q190 34 178 16Z" fill="#5a3fc9"/><path d="M94 72Q104 52 160 52Q216 52 226 72Q160 58 94 72Z" fill="#6a4be0"/>`}},
+toast:{name:'Злой Тостер',bg:['#4a5a8c','#2a3560'],arm:'#8b96a6',hand:'#fff',w:10,at:[80,168],mouth:[160,172,26,'#2a1014'],
+ body:i=>'',
+ head:i=>{const d='M96 84H224Q246 84 248 108V214Q246 232 226 232H94Q74 232 72 214V108Q74 84 96 84Z';return `<g class="pop"><path d="M98 92V44Q92 22 118 22Q124 16 130 22Q156 22 150 44V92Z" fill="#c07a35"/><path d="M105 92V46Q102 30 124 30Q146 30 143 46V92Z" fill="#f2c987"/><path d="M170 92V38Q164 16 190 16Q196 10 202 16Q228 16 222 38V92Z" fill="#a8652a"/><path d="M177 92V40Q174 24 196 24Q218 24 215 40V92Z" fill="#e5b56e"/></g><path d="${d}" fill="#dfe5ec"/>${shade('h'+i,d,'#7f8ca055',40)}<path d="M92 84h62v10H92ZM166 84h62v10h-62Z" fill="#3a4252"/><path d="M84 112Q86 100 98 100H150" stroke="#fff" stroke-width="6" fill="none" stroke-linecap="round"/><rect x="246" y="130" width="14" height="50" rx="6" fill="#5b6675"/><rect class="lamp" x="250" y="150" width="20" height="14" rx="5" fill="#ff5a4d"/><path d="M92 232h26v10H92ZM202 232h26v10h-26Z" fill="#3a4252"/>${eye(130,134,17,16,8,'#a01f1f')}${eye(190,134,17,16,8,'#a01f1f')}<path class="brow" d="M106 110L152 126M214 110L168 126" stroke="#2a3140" stroke-width="10" stroke-linecap="round"/>`}},
+dump:{name:'Пельмень',bg:['#e8604f','#b03a35'],arm:'#e9d3ac',hand:'#fff7e2',thick:0,w:12,at:[92,170],mouth:[160,152,13,'#7a3a2d'],
+ body:i=>'<ellipse cx="160" cy="244" rx="140" ry="26" fill="#f6f8fb"/><ellipse cx="160" cy="238" rx="112" ry="16" fill="#d9dfe8"/>',
+ head:i=>{const d='M58 206Q44 186 62 168Q58 150 78 140Q80 118 102 114Q110 92 134 92Q146 76 164 86Q184 76 196 94Q218 94 224 116Q244 120 244 142Q264 152 260 170Q276 190 262 206Q160 252 58 206Z';return `<path d="${d}" fill="#fbecc9"/>${shade('h'+i,d,'#c99a5555',40)}<path d="M84 192Q88 126 160 122Q232 126 236 192" fill="none" stroke="#e6cb95" stroke-width="5" stroke-linecap="round"/><g stroke="#e6cb95" stroke-width="5" stroke-linecap="round"><path d="M66 172l18 6M82 144l16 12M106 118l12 16M136 98l6 18M168 92v18M198 100l-6 18M224 120l-12 16M242 146l-14 12"/></g><path d="M118 108Q108 82 138 80Q142 56 168 66Q194 60 194 84Q216 90 202 110Q200 128 188 112Q178 104 170 118Q158 134 148 114Q134 102 130 116Q122 126 118 108Z" fill="#fff"/><g stroke="#4f9e45" stroke-width="5" stroke-linecap="round"><path d="M142 84l10 8M168 78l-4 12M182 92l10-4"/></g>${eye(136,152,12,14,7)}${eye(186,152,12,14,7)}<ellipse cx="112" cy="172" rx="13" ry="8" fill="#f79a86" opacity=".75"/><ellipse cx="210" cy="172" rx="13" ry="8" fill="#f79a86" opacity=".75"/>`}},
+loo:{name:'Унитаз-философ',bg:['#8ed6e8','#4ba3c0'],arm:'#c9d6e2',hand:'#fff',w:12,at:[70,176],mouth:[160,172,30,'#3a5a75'],think:1,
+ body:i=>'<path d="M124 222H196L204 262H116Z" fill="#dbe5ee"/><path d="M172 222h24l8 40h-26Z" fill="#aabccc"/>',
+ head:i=>{const l='M160 12Q224 14 224 88Q222 150 160 152Q98 150 96 88Q96 14 160 12Z',d='M82 158H238Q240 226 188 234H132Q80 226 82 158Z';return `<path d="${l}" fill="#f8fbfe"/>${shade('l'+i,l,'#8fa9c055',28)}<path d="M160 26Q210 28 210 88Q208 138 160 139Q112 138 110 88Q110 28 160 26Z" fill="#e6eef5"/><path d="${d}" fill="#fff"/>${shade('h'+i,d,'#8fa9c066',36)}<rect x="74" y="146" width="172" height="20" rx="10" fill="#f8fbfe"/><path d="M190 146h46a10 10 0 0 1 0 20h-46Z" fill="#b9c9d8"/>${eye(138,88,15,16,8)}${eye(184,88,15,16,8)}<path class="brow" d="M118 66Q136 54 152 64M170 62Q188 50 204 64" stroke="#6b7f92" stroke-width="7" fill="none" stroke-linecap="round"/><circle cx="184" cy="88" r="22" fill="none" stroke="#c9962e" stroke-width="4"/><path d="M204 98Q216 120 208 146" stroke="#c9962e" stroke-width="2.500" fill="none"/><path d="M160 128Q142 118 130 130Q144 138 160 132Q176 138 190 130Q178 118 160 128Z" fill="#6b7f92"/><path d="M108 28Q98 6 126 6Q160 -14 194 6Q222 6 212 28Q160 12 108 28Z" fill="#7a4a9e"/>`}},
+eyeb:{name:'Око',bg:['#5a2f8c','#32175c'],arm:'#ff8f6b',hand:'#ff8f6b',w:12,at:[74,150],mouth:[160,190,13,'#5a1226'],
+ body:i=>'<path d="M134 200Q130 236 118 250H142M186 200Q190 236 202 250H178" stroke="#ff8f6b" stroke-width="14" fill="none" stroke-linecap="round" stroke-linejoin="round"/>',
+ head:i=>{const d='M160 34Q246 36 246 122Q244 208 160 210Q76 208 74 122Q74 36 160 34Z';return `<path d="${d}" fill="#ff8f6b"/>${shade('h'+i,d,'#a8324a55',32)}<g class="eye" data-x="160" data-y="110"><ellipse cx="160" cy="110" rx="66" ry="60" fill="#fff"/><path d="M98 106q14-6 22 4M100 124q12 2 18-6M222 100q-14-2-20 8M220 126q-12 0-16-8" stroke="#f08a8a" stroke-width="3" fill="none" stroke-linecap="round"/><g class="pupil wide"><circle cx="160" cy="110" r="34" fill="#36c7b0"/><circle cx="160" cy="110" r="34" fill="none" stroke="#1c8f83" stroke-width="5"/><circle cx="160" cy="110" r="17" fill="#151520"/><circle cx="172" cy="97" r="9" fill="#fff"/></g></g><g stroke="#8f2f4a" stroke-width="6" stroke-linecap="round"><path d="M112 58l-10-16M136 44l-5-18M160 40V20M184 44l5-18M208 58l10-16"/></g>`}},
+loaf:{name:'Батон',bg:['#50b8f0','#1f7fc2'],arm:'#b8702e',hand:'#fff',w:9,at:[52,164],mouth:[160,150,14,'#5a2a12'],
+ body:i=>'',
+ head:i=>{const d='M160 6Q214 8 214 80V262H106V80Q106 8 160 6Z';return `<path d="${d}" fill="#dd9a4a"/>${shade('h'+i,d,'#8a4a1355',18)}<g fill="#fbe3b0"><path d="M126 60Q160 26 198 34Q176 56 134 70ZM122 208Q160 176 202 184Q176 208 130 220Z"/></g><g class="brow"><path d="M100 88H220L214 118Q206 130 186 128Q168 126 164 106H156Q152 126 134 128Q114 130 106 118Z" fill="#15161d"/><path d="M116 96h16l-12 20ZM174 96h16l-12 20Z" fill="#fff" opacity=".3"/></g><path d="M112 176Q160 220 208 176" stroke="#ffd34d" stroke-width="9" fill="none" stroke-dasharray="2 9" stroke-linecap="round"/><path d="M160 198l12 14-12 16-12-16Z" fill="#ffd34d"/>`}},
+brain:{name:'Мозг',bg:['#46c0a0','#1f8a72'],arm:'#e87a98',hand:'#fff',w:10,at:[74,160],mouth:[160,158,13,'#6b1a3a'],
+ body:i=>'<path d="M144 190h32l-4 40q-4 14-12 14t-12-14Z" fill="#c95878"/>',
+ head:i=>{const d='M160 44Q184 22 208 42Q240 44 240 76Q262 96 246 124Q254 156 222 168Q206 198 172 190Q160 198 148 190Q114 198 98 168Q66 156 74 124Q58 96 80 76Q80 44 112 42Q136 22 160 44Z';return `<path d="${d}" fill="#ff9db5"/>${shade('h'+i,d,'#b03a6655',34)}<g fill="none" stroke="#d9607f" stroke-width="6" stroke-linecap="round"><path d="M160 46Q152 62 160 76M98 62Q118 58 118 76Q134 74 138 60M222 62Q202 58 202 76Q186 74 182 60M86 104Q100 98 104 112M234 104Q220 98 216 112M90 144Q104 152 112 142M230 144Q216 152 208 142M130 176Q138 168 134 160M190 176Q182 168 186 160"/></g>${eye(136,112,14,15,7)}${eye(184,112,14,15,7)}<g fill="none" stroke="#22242e" stroke-width="6"><rect x="112" y="92" width="44" height="40" rx="10"/><rect x="164" y="92" width="44" height="40" rx="10"/><path d="M156 108h8"/></g>`}},
+};
+const P={rest:[[92,262],[228,262]],open:[[66,196],[254,196]],wave:[[92,262],[262,104]],right:[[92,250],[248,176]],left:[[72,176],[228,250]],up:[[70,150],[250,150]],chin:[[104,250],[190,178]]};
+const rnd=(a,b)=>a+Math.random()*(b-a);
+function create(kind,box){
+ const k=K[kind],i='av'+(++uid),[mx,my,mw,mc,style]=k.mouth;
+ const arm=s=>`<g class="arm${s}"><path fill="none" stroke="${k.arm}" stroke-width="${k.w||k.thick||24}" stroke-linecap="round"/><circle r="${k.thick?0:14}" fill="${k.hand}"/></g>`;
+ box.innerHTML=`<svg viewBox="0 0 320 240" aria-hidden="true"><defs><linearGradient id="g${i}" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="0" y2="240"><stop stop-color="${k.bg[0]}"/><stop offset="1" stop-color="${k.bg[1]}"/></linearGradient></defs><rect x="-900" y="-900" width="2100" height="1400" fill="url(#g${i})"/><circle cx="160" cy="130" r="128" fill="#fff" opacity=".08"/><g class="all">${k.tent?`<g class="tent" fill="none" stroke="${k.tent}" stroke-width="22" stroke-linecap="round"><path/><path/></g>`:''}<g class="body">${k.body(i)}</g><g class="head">${k.head(i)}<g class="mouth" transform="translate(${mx} ${my})"></g></g>${arm('L')}${arm('R')}</g></svg>`;
+ // The whole head stays visible in any tile; a wide or tall one shows more background.
+ const svg=box.firstChild,fit=()=>{const r=box.clientWidth/box.clientHeight;if(!(r>0))return;const h=Math.max(240,240/r),w=h*r;svg.setAttribute('viewBox',`${160-w/2} ${(r<.8?262:240)-h} ${w} ${h}`)};
+ const watch=typeof ResizeObserver==='undefined'?null:new ResizeObserver(fit);watch?.observe(box);fit();
+ const q=s=>box.querySelector(s),all=s=>[...box.querySelectorAll(s)];
+ const el={all:q('.all'),body:q('.body'),head:q('.head'),mouth:q('.mouth'),eyes:all('.eye'),pupils:all('.pupil'),armL:q('.armL'),armR:q('.armR'),ears:[q('.earL'),q('.earR')],lamps:all('.lamp'),rings:all('.ring'),tent:all('.tent path'),pops:all('.pop'),belly:q('.belly'),brow:q('.brow')};
+ const s={t:rnd(0,50),open:0,energy:0,blink:rnd(1,4),shut:0,force:0,reach:1,look:[0,0],aim:[0,0],lookAt:0,tilt:0,tiltAim:0,pose:'rest',poseEnd:0,next:rnd(3,9),h:[[92,262],[228,262]],ear:0,wide:1};
+ function mouth(o){
+  if(style==='bars'){el.mouth.innerHTML=[-2,-1,0,1,2].map(n=>{const h=3+o*20*(1-Math.abs(n)*.22)*(.75+.25*Math.sin(s.t*31+n*2));return `<rect x="${n*9-3}" y="${-h/2+4}" width="6" height="${h}" rx="3" fill="#62f0e4"/>`}).join('');return}
+  const line=style==='lips'?'#d23b52':'#2a1712';
+  if(o<.07){el.mouth.innerHTML=`<path d="M${-mw*.8} 0Q0 ${mw*.6} ${mw*.8} 0" fill="none" stroke="${line}" stroke-width="${style==='lips'?6:3.5}" stroke-linecap="round"/>`;return}
+  const w=mw*(.72+.38*s.wide),h=4+o*17;
+  el.mouth.innerHTML=`<path d="M${-w} -1Q0 ${-h*.35} ${w} -1Q${w*.9} ${h} 0 ${h}Q${-w*.9} ${h} ${-w} -1Z" fill="${mc}" ${style==='lips'?'stroke="#d23b52" stroke-width="4"':''} stroke-linejoin="round"/><path d="M${-w*.55} ${h*.82}Q0 ${h*.35} ${w*.55} ${h*.82}Q${w*.3} ${h*.97} 0 ${h*.97}Q${-w*.3} ${h*.97} ${-w*.55} ${h*.82}Z" fill="#f07b82"/>${o>.25?`<path d="M${-w*.66} ${-h*.06}Q0 ${-h*.24} ${w*.66} ${-h*.06}L${w*.55} ${h*.16}Q0 ${h*.06} ${-w*.55} ${h*.16}Z" fill="#fff"/>`:''}`;
+ }
+ function gesture(name,sec=2,reach=1){s.pose=name;s.poseEnd=s.t+sec;s.reach=reach}
+ function tick(dt,level,force=0){
+  dt=Math.min(dt,.1);s.t+=dt;if(api.calm){s.pose='rest';s.next=9;s.tiltAim=0;s.lookAt=1e9;s.aim=[0,0]}const t=s.t,ease=(r)=>1-Math.exp(-dt*r);
+  s.open+=(level-s.open)*ease(level>s.open?38:20);
+  s.energy+=(level-s.energy)*ease(level>s.energy?5:1.1);const talk=s.energy>.09;
+  if(!talk)force=0;s.force+=(force-s.force)*ease(force>s.force?5:.9);const f=s.force,big=.3+.7*f;
+  if(level>.15&&Math.random()<dt*7)s.wide=rnd(.4,1.3);
+  if(t>s.lookAt){s.lookAt=t+(talk?rnd(.7,2):rnd(1.4,4.5));s.aim=Math.random()<.45?[0,0]:[rnd(-1,1),rnd(-.6,.6)];s.tiltAim=rnd(-1,1)*(talk?2.5+4.5*f:3)}
+  s.look=s.look.map((v,n)=>v+(s.aim[n]-v)*ease(14));s.tilt+=(s.tiltAim-s.tilt)*ease(3);
+  s.blink-=dt;if(s.blink<0){s.shut=.15;s.blink=Math.random()<.2?.28:rnd(1.8,5)}s.shut=Math.max(0,s.shut-dt);
+  if(t>s.poseEnd&&s.pose!=='rest')s.pose='rest',s.next=talk?rnd(.2,1)+(1-f)*rnd(3,7):rnd(7,16);
+  s.next-=dt;if(f>.35)s.next=Math.min(s.next,.5);
+  if(s.pose==='rest'&&s.next<0){if(talk)gesture(['open','right','left','right','left',f>.6?'up':'open'][Math.random()*6|0],rnd(.7,1.8),.25+.75*f);else gesture((k.think?['chin','chin','up']:['chin','chin','open'])[Math.random()*3|0],rnd(1.4,2.6))}
+  if(talk&&s.pose!=='rest'&&s.reach<1)s.reach=Math.max(s.reach,.25+.75*f);
+  const beat=Math.sin(t*9)*s.energy*(.2+.8*f),breath=Math.sin(t*1.9);
+  const want=P[s.pose].map(([x,y],n)=>{const [rx,ry]=P.rest[n];let X=rx+(x-rx)*s.reach,Y=ry+(y-ry)*s.reach;if(s.pose==='wave'&&n)X+=Math.sin(t*11)*18;if(talk&&s.pose!=='rest'){X+=Math.sin(t*6+n*2)*14*s.energy*f;Y+=Math.sin(t*8+n)*18*s.energy*f}if(k.short){X=160+(X-160)*.92;Y=Math.min(Y,186)+Math.sin(t*2+n)*3}return[X,Y+breath]});
+  s.h=s.h.map((h,n)=>h.map((v,a)=>v+(want[n][a]-v)*ease(9)));
+  [el.armL,el.armR].forEach((g,n)=>{const d=n?1:-1,sx=160+d*(k.at?k.at[0]:k.short?62:k.thick?40:54),sy=k.at?k.at[1]:k.short?160:k.thick?168:206,[hx,hy]=s.h[n],ex=(sx+hx)/2+d*20,ey=(sy+hy)/2+16;g.firstChild.setAttribute('d',`M${sx} ${sy}Q${ex} ${ey} ${hx} ${hy}`);g.lastChild.setAttribute('transform',`translate(${hx} ${hy})`)});
+  el.all.setAttribute('transform',`translate(${Math.sin(t*.7)*1.5} ${(k.float?Math.sin(t*1.6)*6-6:0)-s.open*2.5*big})`);
+  el.body.setAttribute('transform',`translate(0 ${(1-1.012-breath*.008)*250}) scale(1 ${1.012+breath*.008})`);
+  el.head.setAttribute('transform',`translate(${s.look[0]*2.5} ${breath*1.2-s.open*3*big}) rotate(${s.tilt+beat*5} 160 ${k.float?210:168})`);
+  const lid=s.shut>0?.08:1-s.open*.06;
+  el.eyes.forEach(e=>{const y=+e.dataset.y;e.setAttribute('transform',`translate(0 ${y*(1-lid)}) scale(1 ${lid})`)});
+  el.pupils.forEach(p=>{const z=p.classList.contains('wide')?5:1;p.setAttribute('transform',`translate(${s.look[0]*4*z} ${s.look[1]*4*z})`)});
+  if(el.ears[0]){if(Math.random()<dt*.3)s.ear=1;s.ear*=Math.exp(-dt*7);const a=s.ear*Math.sin(t*40)*9+s.open*4;el.ears[0].setAttribute('transform',`rotate(${-a} 124 70)`);el.ears[1].setAttribute('transform',`rotate(${a*.5+s.open*2} 196 70)`)}
+  el.lamps.forEach(l=>l.setAttribute('opacity',.45+.55*Math.min(1,s.open*2+(Math.sin(t*3)>.93?1:0))));
+  el.rings.forEach((r,n)=>r.setAttribute('transform',`translate(${Math.sin(t*5+n)*(1+s.energy*(1+5*f))} 0)`));
+  el.pops.forEach(p=>p.setAttribute('transform',`translate(0 ${-s.open*20*big}) rotate(${beat*5} 160 80)`));
+  if(el.belly){const y=+el.belly.dataset.y,z=1+s.open*.16;el.belly.setAttribute('transform',`translate(${160*(1-z)} ${y*(1-z)-s.open*5}) scale(${z})`)}
+  if(el.brow)el.brow.setAttribute('transform',`translate(0 ${-s.open*7*big})`);
+  el.tent.forEach((p,n)=>{const d=n?1:-1,x=160+d*50,a=Math.sin(t*1.7+n*2)*(7+14*f);p.setAttribute('d',`M${x} 190Q${x+d*46} ${236+a} ${x+d*66} ${206+a}T${x+d*(100+a*.4)} ${188-a}`)});
+  mouth(s.open);
+ }
+ tick(.02,0);
+ return{kind,svg,get force(){return s.force},hands:()=>s.h.flat(),tick,gesture,close(){watch?.disconnect();svg.remove()}};
+}
+// Compares speech with the same person's usual loudness, so microphone distance does not matter.
+function meter(){
+ let floor=-60,usual=0,env=0,heard=0,force=0;
+ return(dt,db)=>{const ease=r=>1-Math.exp(-dt*r);
+  floor+=(db-floor)*ease(db<floor?4:.05);
+  if(db<floor+12||db<-55)return force*=1-ease(.8);
+  if(!heard)env=usual=db;heard+=dt;env+=(db-env)*ease(3);
+  usual+=(env-usual)*Math.max(ease(force>.2?.02:.06),heard<3?Math.min(1,dt/heard):0);
+  return force=Math.max(0,Math.min(1,(env-usual-3.5)/5))}}
+const api={meter,calm:false,create,kinds:['girl','boy','max','lera','punk','rustam','dude','rosa','oleg','sailor','ded','fox','cat','cuke','boot','avo','toast','dump','loo','eyeb','loaf','brain','robot','octo','ghost','cactus'],names:Object.fromEntries(Object.entries(K).map(([a,b])=>[a,b.name]))};
+return api;
+})();
+</script>
+<script>
 const params = new URLSearchParams(location.search);
 let pathSlug = (location.pathname.split('/join/')[1] || '').split('/')[0];
 if (!pathSlug) {
@@ -1188,7 +1654,9 @@ function roomAccessDenied(code) {
 // Every room request carries the room token.
 async function api(action, payload, method = 'POST', keepalive = false) {
   if (!(await ensureRoomToken())) return null;
-  const opts = { method, keepalive, headers: { Authorization: 'Bearer ' + roomToken } };
+  // A request started on a network that has gone must not hold up the next one.
+  const limit = method === 'GET' && AbortSignal.timeout ? AbortSignal.timeout(8000) : undefined;
+  const opts = { method, keepalive, signal: limit, headers: { Authorization: 'Bearer ' + roomToken } };
   if (payload !== undefined) { opts.headers['Content-Type'] = 'application/json'; opts.body = JSON.stringify(payload); }
   let r = await fetch(apiPath(action), opts).catch(() => null);
   if (r && r.status === 401) {
@@ -1222,10 +1690,6 @@ const callingName = params.get('callingName') || '';
 let preMicMuted = false, preCamOff = startAudioOnly, micMuted = false, camOff = startAudioOnly;
 let pttActive = false;
 let localStream = null, screenStream = null, facingMode = 'user';
-if (startAudioOnly) {
-  const preCamBtn = document.getElementById('preCamBtn');
-  if (preCamBtn) preCamBtn.classList.add('off');
-}
 let joined = false, isWaiting = false;
 let pollTimer = null, secTimer = null, elapsed = 0;
 let hostPeerId = undefined, waitingRoomEnabled = false;
@@ -1241,61 +1705,418 @@ new ResizeObserver(() => {
 }).observe(topbar);
 
 const byId = id => document.getElementById(id);
-const characters = Array.from('🐶🐱🐭🐹🐰🦊🐻🐼🐨🐯🦁🐮🐷🐸🐵🐔🐧🐦🐤🦆🦅🦉🦇🐺🐗🐴🦄🐝🐛🦋🐌🐞🐜🦗🕷🦂🐢🐍🦎🦖🦕🐙🦑🦐🦞🦀🐡🐠🐟🐬🐳🐋🦈🐊🐅🐆🦓🦍🦧🐘🦛🦏🐪🐫🦒🦘🦬🐃🐂🐄🐎🐖🐏🐑🦙🐐🦌🐕🐩🐈🐓🦃🦚🦜🦢🦩🕊🐇🦝🦨🦡🦫🦦🦥🐁🐀🐿🦔🐉🤖');
-let avatar = 1 + Math.floor(Math.random()*characters.length), selectedAvatar = avatar;
+// avatar: a character's id, or '' for initials. offMode: what replaces the camera.
+let avatar = Avatars.kinds[Math.floor(Math.random()*Avatars.kinds.length)], selectedAvatar = avatar, offMode = 'live';
 try {
-  const saved = localStorage.getItem('com42.avatar');
-  if (saved !== null && validAvatar(Number(saved))) avatar = Number(saved);
+  const saved = localStorage.getItem('com42.persona');
+  if (saved !== null && validAvatar(saved)) avatar = saved;
 } catch {}
-function validAvatar(index) { return Number.isInteger(index) && index >= 0 && index <= characters.length; }
-function face(index,name) { return characters[index-1] || initialsFor(name); }
+Avatars.calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
+function validAvatar(kind) { return kind === '' || Object.hasOwn(Avatars.names,kind); }
+function setFace(box, kind, name) {
+  const key = kind || 'text:'+initialsFor(name);
+  if (box.dataset.face === key) return;
+  box.dataset.face = key;
+  box.life?.close(); box.life = null;
+  box.replaceChildren();
+  if (kind) box.life = Avatars.create(kind,box); else box.textContent = initialsFor(name);
+}
+// One tile: a still icon for the black screen and, in avatar mode, the moving character.
+function setPersona(tile, kind, mode, name) {
+  setFace(tile.querySelector('.avatar-circle'),kind,name);
+  const box = tile.querySelector('.live-box'), live = !!kind && mode === 'live';
+  tile.classList.toggle('live-avatar',live);
+  if (live) setFace(box,kind,name);
+  else { box.life?.close(); box.life = null; delete box.dataset.face; }
+}
 function setAvatarLabels() {
-  byId('lobbyAvatar').textContent = face(avatar,byId('nameInput').value || 'Гость');
-  byId('myAvatar').textContent = byId('localInitials').textContent = face(avatar,myName);
+  setFace(byId('lobbyAvatar'),avatar,byId('nameInput').value || 'Гость');
+  setFace(byId('myAvatar'),avatar,myName);
+  setPersona(byId('localTile'),avatar,offMode,myName);
+}
+function sendPersona(entry) { sendControl(entry,'persona:'+avatar+':'+offMode); }
+function showMyPersona() {
+  setAvatarLabels();
+  for (const entry of peers.values()) sendPersona(entry);
+  if (joined) { applyLocalMediaState(); layoutStage(); }
 }
 function closeSheet(id) {
   byId(id).classList.add('hidden');
+  if (id === 'avatarDialog') closeAvatarGrid();
+  if (id === 'sceneDialog') byId('scenePreview').srcObject = null;
   if (joined && !stageRoot.classList.contains('clean')) wakeHud();
 }
 function openAvatar() {
   selectedAvatar = avatar;
   const grid = byId('avatarGrid');
-  grid.replaceChildren();
-  for (let i=0; i<=characters.length; i++) {
-    const btn = document.createElement('button');
-    btn.textContent = face(i, joined ? myName : byId('nameInput').value || 'Гость');
-    btn.setAttribute('aria-pressed',String(i===avatar));
+  closeAvatarGrid();
+  for (const kind of [...Avatars.kinds,'']) {
+    const btn = document.createElement('button'), pic = document.createElement('span'), name = document.createElement('b');
+    pic.className='pic'; name.textContent=kind ? Avatars.names[kind] : 'Инициалы';
+    btn.dataset.kind=kind; btn.append(pic,name);
+    btn.setAttribute('aria-pressed',String(kind===avatar));
     btn.onclick = () => {
-      grid.children[selectedAvatar].setAttribute('aria-pressed','false');
+      grid.querySelector('[aria-pressed=true]')?.setAttribute('aria-pressed','false');
       btn.setAttribute('aria-pressed','true');
-      selectedAvatar=i;
+      selectedAvatar=kind;
+      pic.life?.gesture('wave',1.6);
     };
     grid.appendChild(btn);
+    setFace(pic,kind,joined ? myName : byId('nameInput').value || 'Гость');
   }
   byId('avatarDialog').classList.remove('hidden');
-  grid.children[avatar].scrollIntoView({block:'nearest'});
+  grid.querySelector('[aria-pressed=true]').scrollIntoView({block:'nearest'});
+  animateFaces();
+}
+function closeAvatarGrid() {
+  for (const pic of byId('avatarGrid').querySelectorAll('.pic')) pic.life?.close();
+  byId('avatarGrid').replaceChildren();
 }
 function chooseAvatar() {
   avatar=selectedAvatar;
   if (byId('keepAvatar').checked) {
-    try { localStorage.setItem('com42.avatar',String(avatar)); } catch { showToast('Аватар действует только до закрытия страницы'); }
+    try { localStorage.setItem('com42.persona',avatar); } catch { showToast('Аватар действует только до закрытия страницы'); }
   }
-  setAvatarLabels();
-  for (const entry of peers.values()) sendControl(entry,'avatar:'+avatar);
+  showMyPersona();
   closeSheet('avatarDialog');
 }
+
+// Characters move only while they are on screen. The mouth follows the sound that
+// each listener already receives, so nothing extra is sent.
+let faceFrame = 0, faceTime = 0;
+function mouthLevel(tile) {
+  const p = tile.id === 'localTile' ? null : [...peers.values()].find(x=>x.tileEl===tile);
+  const analyser = p ? p.analyser : tile.id === 'localTile' ? localAnalyser : null, data = p ? p.audioData : localAudioData;
+  if (!analyser || !data || tile.classList.contains('is-muted') || p?.com42Hidden || p?.interrupted) return [0,-60];
+  analyser.getByteTimeDomainData(data);
+  let sum = 0;
+  for (const v of data) sum += ((v-128)/128)**2;
+  const rms = Math.sqrt(sum/data.length);
+  return [Math.min(1,Math.max(0,(rms*5.2-.08)*1.7)),(p ? p.force || 0 : myForce)/4];
+}
+// Clean voice levels loud and quiet speech, so each speaker reports a raised voice
+// from the plain microphone: one short message when it changes, 0 calm to 4 loud.
+let myForce = 0, forceMeter = null;
+function meterVoice(track) {
+  clearInterval(forceMeter?.timer); forceMeter?.source.disconnect(); forceMeter = null; myForce = 0;
+  const ac = track && ensureAudioCtx();
+  if (!ac) return;
+  const an = ac.createAnalyser(), source = ac.createMediaStreamSource(new MediaStream([track])), data = new Float32Array(an.fftSize = 2048), read = Avatars.meter();
+  source.connect(an);
+  let last = performance.now();
+  const timer = setInterval(()=>{
+    const now = performance.now(), dt = Math.min(1,(now-last)/1000); last = now;
+    let force = 0;
+    if (track.enabled) {
+      an.getFloatTimeDomainData(data);
+      let sum = 0; for (const v of data) sum += v*v;
+      force = read(dt,10*Math.log10(sum/data.length+1e-9));
+    }
+    const step = camOff && offMode === 'live' && avatar ? Math.round(force*4) : 0;
+    if (step === myForce) return;
+    myForce = step;
+    for (const entry of peers.values()) sendControl(entry,'force:'+step);
+  },120);
+  forceMeter = { timer, source };
+}
+function animateFaces() { if (!faceFrame) { faceTime = 0; faceFrame = requestAnimationFrame(moveFaces); } }
+function moveFaces(now) {
+  faceFrame = 0;
+  const jobs = [];
+  if (joined && !isWaiting) for (const tile of tileGrid.querySelectorAll('.tile.cam-off.live-avatar:not(.offstage)')) {
+    const life = tile.querySelector('.live-box').life;
+    if (life && tile.style.display!=='none') jobs.push([life,tile]);
+  }
+  const face = byId('speakerFace'), who = byId(byId('speakerPreview').dataset.tile);
+  if (face.life && who && !byId('speakerPreview').hidden && face.classList.contains('live')) jobs.push([face.life,who]);
+  const choosing = !byId('avatarDialog').classList.contains('hidden');
+  if (!jobs.length && !choosing) return;
+  faceFrame = requestAnimationFrame(moveFaces);
+  // Thirty pictures a second are enough, and a crowd leaves the computer free for the call.
+  if (now-faceTime < (jobs.length>4 ? 45 : 30)) return;
+  const dt = faceTime ? (now-faceTime)/1000 : .03;
+  faceTime = now;
+  for (const [life,tile] of jobs) life.tick(dt,...mouthLevel(tile));
+  if (choosing) for (const btn of byId('avatarGrid').children) {
+    const t = now/1000, talk = btn.dataset.kind===selectedAvatar && t%4<2.6 ? Math.max(0,Math.sin(t*15)*.45+.3*Math.sin(t*6.3)+.2) : 0;
+    btn.firstChild.life?.tick(dt,talk);
+  }
+}
+// Canvas pictures for the recording and the voice-only stage.
+const pictures = new Map();
+function pictureOf(key, svg, fresh) {
+  let p = pictures.get(key);
+  if (!p) pictures.set(key,p={ready:null,busy:false,at:0});
+  if (!p.busy && (!p.ready || (fresh && performance.now()-p.at>110))) {
+    p.busy = true; p.at = performance.now();
+    const copy = svg.cloneNode(true), img = new Image();
+    copy.setAttribute('xmlns','http://www.w3.org/2000/svg'); copy.setAttribute('width',640); copy.setAttribute('height',480);
+    copy.setAttribute('viewBox','0 0 320 240');
+    img.onload = () => { p.ready = img; p.busy = false; }; img.onerror = () => { p.busy = false; };
+    img.src = 'data:image/svg+xml;charset=utf-8,'+encodeURIComponent(new XMLSerializer().serializeToString(copy));
+  }
+  return p.ready;
+}
+function iconOf(tile) {
+  const life = tile?.querySelector('.avatar-circle').life;
+  return life ? pictureOf(life.kind,life.svg,false) : null;
+}
+function drawIcon(ctx, img, x, y, radius) {
+  ctx.save(); ctx.beginPath(); ctx.arc(x,y,radius,0,Math.PI*2); ctx.clip();
+  ctx.drawImage(img,80,0,480,480,x-radius,y-radius,radius*2,radius*2);
+  ctx.restore();
+}
+
+// === Another background behind the person ===
+// scene.js finds the person in its own worker. Until the first finished frame the others see
+// a plain cover, and a failure turns the camera off: the real room is never sent by accident.
+const sceneGroups = {
+  'Дом':{ 'sofa':'Диван у окна', 'fireplace':'Гостиная с камином', 'lounge':'Лаунж', 'bluesofa':'Голубой диван', 'whitekitchen':'Светлая кухня', 'kitchen':'Кухня', 'dining':'Обеденный стол', 'studio':'Комната с рабочим столом', 'garden':'Дом с садом', 'evening':'Вечер у огня', 'den':'Домашний кабинет', 'study':'Кабинет с книгами', 'library':'Старая библиотека', 'books':'Книжная стена', 'shelves':'Полки с книгами', 'brick':'Кирпичная стена' },
+  'Офис':{ 'desk':'Стол у окна', 'cityoffice':'Кабинет с видом', 'bright':'Светлый офис', 'openspace':'Опенспейс', 'meeting':'Переговорная', 'attic':'Мансарда', 'conference':'Большая переговорная', 'loft':'Лофт с диванами', 'leather':'Кожаные диваны', 'corner':'Уголок у окна', 'glass':'Стеклянный офис', 'eveningoffice':'Вечерний офис' },
+  'Пляж и море':{ 'palms':'Пальмы', 'umbrellas':'Пляж с зонтиками', 'whitesand':'Белый песок', 'paradise':'Райский пляж', 'lagoon':'Лагуна', 'surf':'Прибой', 'bluesea':'Голубое море', 'bay':'Бухта на закате', 'palmsunset':'Пальма на закате', 'goldenshore':'Золотой берег', 'dawn':'Рассвет у моря' },
+  'Город':{ 'evening-city':'Вечерний город', 'newyork':'Ночной Нью-Йорк' }
+};
+const scenes = Object.assign({},...Object.values(sceneGroups));
+const sceneURL = (id,small) => '/scene/photos/1/'+id+(small ? '-s' : '')+'.jpg';
+let backdrop = '', lastBackdrop = '', ownPicture = '', scene = null;
+try {
+  ownPicture = localStorage.getItem('com42.scene.picture') || '';
+  const known = localStorage.getItem('com42.scene.last');
+  if (validBackdrop(known)) lastBackdrop = known;
+  // A new call starts with the camera. Coming back to the same call after a lost connection or
+  // a closed page keeps what was on; leaving on purpose forgets it.
+  const call = JSON.parse(localStorage.getItem('com42.call') || 'null');
+  const last = !startAudioOnly && call?.room === room && Date.now()-call.at < 600000 ? call.mode : '';
+  if (last === 'scene') backdrop = lastBackdrop;
+  if (last === 'live' || last === 'black') { offMode = last; preCamOff = true; }
+} catch {}
+function validBackdrop(id) { return id === 'blur' || id === 'mist' || (id === 'own' ? !!ownPicture : Object.hasOwn(scenes,id || '')); }
+function setBackdrop(id) {
+  backdrop = id;
+  if (id) lastBackdrop = id;
+  try { if (id) localStorage.setItem('com42.scene.last',id); } catch {}
+  redressCamera();
+}
+async function sendBackdrop(s) {
+  const id = backdrop;
+  if (id === 'blur' || id === 'mist') { s.worker.postMessage({ backdrop: { kind:'blur', level: id === 'mist' ? 2 : 1 } }); return; }
+  const img = new Image();
+  img.src = id === 'own' ? ownPicture : sceneURL(id);
+  await img.decode();
+  if (scene !== s || backdrop !== id) return;
+  const c = document.createElement('canvas'), x = c.getContext('2d'); c.width = 1280; c.height = 720;
+  const k = Math.max(1280/img.width,720/img.height);
+  x.drawImage(img,(1280-img.width*k)/2,(720-img.height*k)/2,img.width*k,img.height*k);
+  const bitmap = await createImageBitmap(c);
+  if (scene === s && backdrop === id) s.worker.postMessage({ backdrop: { kind:'picture', bitmap } },[bitmap]);
+}
+// Takes the camera's track and returns the one to show and send.
+function dressCamera(raw) {
+  closeScene(true);
+  if (!backdrop) return raw;
+  const s = scene = { raw, busy:0, size:1, slow:0, video:document.createElement('video'), canvas:document.createElement('canvas') };
+  const size = raw.getSettings(), ctx = s.canvas.getContext('2d',{alpha:false});
+  s.canvas.width = size.width || 1280; s.canvas.height = size.height || 720;
+  const cover = () => { const g = ctx.createLinearGradient(0,0,0,s.canvas.height); g.addColorStop(0,'#3a3a48'); g.addColorStop(1,'#1b1b22'); ctx.fillStyle = g; ctx.fillRect(0,0,s.canvas.width,s.canvas.height); };
+  cover();
+  Object.assign(s.video,{ muted:true, playsInline:true, autoplay:true, srcObject:new MediaStream([raw]) });
+  s.video.style.cssText = 'position:fixed;left:0;top:0;width:2px;height:2px;opacity:0;pointer-events:none';
+  document.body.append(s.video); s.video.play().catch(()=>{});
+  const track = s.track = s.canvas.captureStream(24).getVideoTracks()[0], stop = track.stop.bind(track);
+  track.stop = () => { if (scene === s) closeScene(true); stop(); };
+  try { s.worker = new Worker('/scene/1/scene.js',{ type:'module' }); } catch (e) { queueMicrotask(()=>failScene(s,e.message)); return track; }
+  s.worker.onerror = e => failScene(s,e.message);
+  s.worker.onmessage = async ({ data }) => {
+    if (scene !== s) { data.result?.close(); return; }
+    if (data.error) return failScene(s,data.error);
+    if (data.ready) { s.ready = true; clearTimeout(s.timer); await sendBackdrop(s).catch(e=>failScene(s,e.message)); s.go = true; return; }
+    if (data.result) {
+      s.busy = 0;
+      if (s.canvas.width !== data.result.width || s.canvas.height !== data.result.height) { s.canvas.width = data.result.width; s.canvas.height = data.result.height; }
+      ctx.drawImage(data.result,0,0); data.result.close();
+      s.frames = (s.frames||0)+1; s.ms = data.ms;
+      // A slow computer gets a smaller picture before it gets a jerky one.
+      s.slow = Math.max(0,s.slow+(data.ms > 36 ? 1 : -.5));
+      if (s.slow > 40 && s.size > .5) { s.size = s.size === 1 ? .67 : .5; s.slow = 0; }
+      return;
+    }
+    if (!data.tick) return;
+    const now = performance.now();
+    if (!s.go) { cover(); return; }
+    if (s.busy) { if (now-s.busy > 8000) failScene(s,'timeout'); return; }
+    const w = s.video.videoWidth, h = s.video.videoHeight;
+    if (s.video.readyState < 2 || !w) return;
+    s.busy = now;
+    try {
+      const k = Math.min(s.size,1280/w), W = Math.round(w*k/2)*2, H = Math.round(h*k/2)*2;
+      const frame = await (W === w && H === h ? createImageBitmap(s.video) : createImageBitmap(s.video,{ resizeWidth:W, resizeHeight:H }));
+      if (scene === s) s.worker.postMessage({ frame },[frame]); else frame.close();
+    } catch { s.busy = 0; }
+  };
+  s.timer = setTimeout(()=>failScene(s,'load'),40000);
+  s.worker.postMessage({ start:true });
+  return track;
+}
+function closeScene(stopCamera) {
+  const s = scene; if (!s) return;
+  scene = null;
+  clearTimeout(s.timer); s.worker?.terminate(); s.video.srcObject = null; s.video.remove();
+  if (stopCamera) s.raw.stop();
+}
+async function failScene(s,why) {
+  if (scene !== s) return;
+  console.warn('COM42: background unavailable',why);
+  showToast('Не получилось сменить фон. Камера выключена');
+  if (!byId('sceneDialog').classList.contains('hidden')) closeSheet('sceneDialog');
+  if (camOff) closeScene(true); else await toggleCam();
+}
+// The same camera with another background, or without one.
+function redressCamera() {
+  const now = localStream?.getVideoTracks()[0];
+  if (!now || camOff) return;
+  if (scene && backdrop) { if (scene.go) { const s = scene; sendBackdrop(s).catch(e=>failScene(s,e.message)); } return; }
+  const raw = scene ? scene.raw : now;
+  if (scene) closeScene(false);
+  useCamera(backdrop ? dressCamera(raw) : raw);
+  if (now !== raw) now.stop();
+}
+function useCamera(track) {
+  for (const old of localStream.getVideoTracks()) localStream.removeTrack(old);
+  localStream.addTrack(track);
+  track.enabled = !camOff;
+  const lv = byId('localVideo');
+  lv.srcObject = localStream; lv.classList.toggle('mirrored',facingMode === 'user'); lv.play().catch(()=>{});
+  if (!byId('sceneDialog').classList.contains('hidden')) showScenePreview();
+  for (const entry of peers.values()) if (entry.dual || !screenStream) entry.cameraSender?.replaceTrack(track).then(()=>applyViews(entry)).catch(()=>showToast('Не удалось сменить камеру'));
+}
+function showScenePreview() {
+  const v = byId('scenePreview'), track = !camOff && scene?.track;
+  v.hidden = !track;
+  v.style.transform = facingMode === 'user' ? '' : 'none';
+  v.srcObject = track ? new MediaStream([track]) : null;
+  if (track) v.play().catch(()=>{});
+}
+function openScenes() {
+  const add = (grid,id,name,picture,sign) => {
+    const btn = document.createElement('button'), pic = document.createElement('span'), b = document.createElement('b');
+    pic.className = 'pic'; b.textContent = name; btn.dataset.scene = id; btn.append(pic,b);
+    if (picture) pic.style.backgroundImage = 'url("'+picture+'")'; else if (sign) pic.textContent = sign;
+    btn.setAttribute('aria-pressed',String(id === backdrop));
+    btn.onclick = () => { if (id === 'file') byId('sceneFile').click(); else chooseScene(id); };
+    grid.append(btn); return pic;
+  };
+  const mine = byId('sceneBlur'), grid = byId('sceneGrid');
+  mine.replaceChildren(); grid.replaceChildren();
+  // The same room twice shows the difference between the two strengths.
+  add(mine,'blur','Размыть слабо',sceneURL('sofa',true)).classList.add('soft');
+  add(mine,'mist','Размыть сильно',sceneURL('sofa',true)).classList.add('strong');
+  if (ownPicture) add(grid,'own','Моя картинка',ownPicture);
+  add(grid,'file',ownPicture ? 'Другая картинка' : 'Своя картинка','','＋');
+  for (const [title,group] of Object.entries(sceneGroups)) {
+    const h = document.createElement('h4'); h.textContent = title; grid.append(h);
+    for (const id of Object.keys(group)) add(grid,id,group[id],sceneURL(id,true));
+  }
+  byId('sceneDialog').classList.remove('hidden');
+  showScenePreview();
+}
+function chooseScene(id) {
+  setBackdrop(id);
+  rememberMode();
+  for (const b of byId('sceneDialog').querySelectorAll('[data-scene]')) b.setAttribute('aria-pressed',String(b.dataset.scene === id));
+}
+byId('sceneFile').onchange = async e => {
+  const file = e.target.files[0]; e.target.value = '';
+  if (!file) return;
+  const url = URL.createObjectURL(file);
+  try {
+    const img = new Image(); img.src = url; await img.decode();
+    const c = document.createElement('canvas'), k = Math.min(1,1280/Math.min(img.width,img.height*16/9));
+    c.width = Math.round(img.width*k); c.height = Math.round(img.height*k);
+    c.getContext('2d').drawImage(img,0,0,c.width,c.height);
+    ownPicture = c.toDataURL('image/jpeg',.82);
+    try { localStorage.setItem('com42.scene.picture',ownPicture); } catch { showToast('Картинка действует только до закрытия страницы'); }
+    chooseScene('own'); openScenes();
+  } catch { showToast('Не удалось открыть картинку'); }
+  finally { URL.revokeObjectURL(url); }
+};
+
+// === Camera, avatar or black screen ===
+function camMode() { return camOff ? offMode : backdrop ? 'scene' : 'camera'; }
+function setOffMode(mode) {
+  offMode = mode;
+}
+function rememberMode() { try { if (joined) localStorage.setItem('com42.call',JSON.stringify({ room, mode:camMode(), at:Date.now() })); } catch {} }
+setInterval(rememberMode,20000);
+window.addEventListener('pagehide',rememberMode);
+async function setCamMode(mode) {
+  closeCamMenu();
+  if (mode === 'camera' || mode === 'scene') {
+    const first = mode === 'scene' && !lastBackdrop;
+    setBackdrop(mode === 'scene' ? lastBackdrop || 'blur' : '');
+    if (camOff) await toggleCam();
+    if (first && !camOff) openScenes();
+    return;
+  }
+  setOffMode(mode);
+  if (!camOff) await toggleCam();
+  if (mode === 'live' && !avatar) openAvatar();
+  showMyPersona();
+}
+function setPreMode(mode) {
+  preCamOff = mode !== 'camera' && mode !== 'scene';
+  if (preCamOff) setOffMode(mode);
+  else setBackdrop(mode === 'scene' ? lastBackdrop || 'blur' : '');
+  if (mode === 'scene') openScenes();
+  showPreMode();
+  setAvatarLabels();
+}
+function showPreMode() {
+  const mode = preCamOff ? offMode : backdrop ? 'scene' : 'camera';
+  for (const b of byId('preMode').children) b.setAttribute('aria-checked',String(b.dataset.mode===mode));
+}
+function toggleCamMenu() {
+  const menu = byId('camMenu'), btn = byId('camBtn');
+  if (!menu.hidden) return closeCamMenu();
+  closeViewMenu();
+  const items = [['camera','Камера','M3 8.500A2.500 2.500 0 0 1 5.500 6h8A2.500 2.500 0 0 1 16 8.500v7a2.500 2.500 0 0 1-2.500 2.500h-8A2.500 2.500 0 0 1 3 15.500zM16 10l5-3v10l-5-3z'],
+    ['scene','Камера с другим фоном','M3 5h18v14H3zM8 19c0-3 1.500-5 4-5s4 2 4 5M12 8a2.500 2.500 0 1 0 0 5 2.500 2.500 0 0 0 0-5'],
+    ['live','Аватар говорит за меня','M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M8.500 14.500a4 4 0 0 0 7 0zM9 9.500v.5M15 9.500v.5'],
+    ['black','Чёрный экран','M4 5h16v14H4zM12 10a2 2 0 1 0 0 4 2 2 0 0 0 0-4']];
+  menu.innerHTML = items.map(([id,text,d])=>`<button role="menuitemradio" data-cam="${id}" aria-checked="${camMode()===id}"><svg class="ico" viewBox="0 0 24 24"><path d="${d}"/></svg>${text}</button>`).join('')+
+    '<hr><button role="menuitem" data-cam="pick">Сменить персонажа</button><button role="menuitem" data-cam="scenes">Выбрать фон</button>';
+  menu.hidden = false;
+  const dock = menu.parentElement.getBoundingClientRect(), b = btn.getBoundingClientRect(), half = menu.offsetWidth/2, stage = stageRoot.getBoundingClientRect();
+  menu.style.left = Math.max(stage.left+10+half,Math.min(stage.right-10-half,b.left+b.width/2))-dock.left+'px';
+  btn.setAttribute('aria-expanded','true');
+  wakeHud();
+}
+function closeCamMenu() {
+  if (byId('camMenu').hidden) return;
+  byId('camMenu').hidden = true;
+  byId('camBtn').setAttribute('aria-expanded','false');
+  wakeHud();
+}
+byId('camMenu').addEventListener('click',e=>{
+  const id = e.target.closest('[data-cam]')?.dataset.cam;
+  if (id === 'pick') { closeCamMenu(); openAvatar(); }
+  else if (id === 'scenes') { if (camMode() !== 'scene') { lastBackdrop ||= 'blur'; setCamMode('scene').then(()=>{ if (!camOff) openScenes(); }); } else { closeCamMenu(); openScenes(); } }
+  else if (id) setCamMode(id);
+});
+
 function openTools() {
   byId('moreDialog').classList.remove('hidden');
   byId('menuCount').textContent=byId('peerCount').textContent;
   byId('moreShare').disabled=!navigator.mediaDevices?.getDisplayMedia;
   byId('moreShare').textContent=screenStream?'Сменить экран':'Показ экрана';
   byId('moreDraw').disabled=byId('drawBtn').disabled;
+  byId('voiceToggle').textContent='Чистый голос: '+(voiceWanted()?'включён':'выключен');
   byId('myPip').disabled=peers.size!==1;
   byId('myPip').textContent=selfPipHidden?'Показать себя':'Скрыть себя';
   byId('toolsHint').textContent='Коснитесь видео, чтобы скрыть или вернуть кнопки.'+
     (byId('moreShare').disabled?' Этот браузер позволяет смотреть чужой экран, но не передавать свой.':'');
 }
 byId('nameInput').addEventListener('input',setAvatarLabels);
+showPreMode();
 setAvatarLabels();
 
 
@@ -1308,8 +2129,12 @@ const videoLevels = {
   tile:  [384,12,155000],
   grid:  [512,15,300000],
   full:  [1280,24,1700000],
-  slides:[1920,18,2800000]
+  slides:[1920,18,2800000],
+  // Shared text stays full size on a weak link: fewer frames instead of a smaller picture.
+  slidesSlow:[1920,6,900000],
+  slidesStill:[1920,2,350000]
 };
+const voiceRates=[64000,32000,20000,12000];
 function sendControl(entry, text) {
   if (entry.channel?.readyState!=='open') return false;
   try { entry.channel.send(text); return true; } catch { return false; }
@@ -1319,18 +2144,20 @@ function cameraLevel(count,focused,selected) {
   return count<=2?'full':count<=4?'grid':count<=9?'tile':count<=25?'small':'tiny';
 }
 function requestViews() {
-  const focused = document.querySelector('#videoGrid .is-focused');
-  const expanded = presentation.classList.contains('expanded') && !presentation.hidden;
+  const expanded = screenIsMain();
   const visible = [...peers.values()].filter(e=>!e.com42Hidden && !e.away);
-  const speaker = expanded && !byId('speakerPreview').hidden && !stageRoot.classList.contains('clean') ? speakerVideo.srcObject : null;
+  const speaker = expanded && !view.full && !byId('speakerPreview').hidden ? speakerVideo.srcObject : null;
   const hidden = document.hidden || document.body.classList.contains('call-hidden');
   for (const [id,entry] of peers) {
     const skip = entry.com42Hidden || entry.away || (hidden && !capture);
-    const level = skip ? 'off' : expanded ? (speaker && entry.videoEl.srcObject===speaker?'tile':entry.videoEl.videoWidth?'off':'tiny')
-      : cameraLevel(visible.length+1,!!focused,entry.tileEl===focused);
-    const screen = !skip && id===presentingId ? (expanded?'slides':'tile') : 'off';
-    const view = 'view:'+level+':'+screen;
-    if (entry.requestedView!==view && sendControl(entry,view)) entry.requestedView=view;
+    const c=entry.tileEl.classList;
+    const level = skip ? 'off' : speaker && entry.videoEl.srcObject===speaker ? 'tile'
+      : c.contains('offstage') ? (entry.videoEl.videoWidth?'off':'tiny')
+      : c.contains('is-focused') || c.contains('fullbleed') ? 'full' : c.contains('strip') || c.contains('pip') ? 'tile'
+      : cameraLevel(Math.min(9,visible.length+1),false,false);
+    const screen = !skip && id===presentingId && (!view.full || view.full==='screen') ? (expanded?'slides':'tile') : 'off';
+    const wanted = 'view:'+level+':'+screen;
+    if (entry.requestedView!==wanted && sendControl(entry,wanted)) entry.requestedView=wanted;
   }
 }
 // Local per-listener policy. WebRTC retains congestion control below these
@@ -1348,7 +2175,12 @@ function adjustLink(entry,stats) {
     rtt=Math.max(rtt,report.roundTripTime||0);
   }
   const pair=stats.get(selected);
+  // The bandwidth estimate follows what is being sent, so a quiet call always looks
+  // narrow. Trust it only while the traffic really presses against it.
+  let sending=0;
   if (pair) {
+    if (entry.sentAt && pair.timestamp>entry.sentAt) sending=(pair.bytesSent-entry.sentBytes)*8000/(pair.timestamp-entry.sentAt);
+    entry.sentAt=pair.timestamp; entry.sentBytes=pair.bytesSent;
     rtt=pair.currentRoundTripTime??rtt;
     if (pair.availableOutgoingBitrate>0) capacity=pair.availableOutgoingBitrate;
   }
@@ -1358,7 +2190,7 @@ function adjustLink(entry,stats) {
   // upward even when a reduced stream has limited the estimate itself.
   const probe=entry.pressure && entry.samples%24>=19;
   entry.samples=(entry.samples||0)+1;
-  if (entry.samples<6 || probe) capacity=Infinity;
+  if (entry.samples<6 || probe || sending<capacity*(entry.pressure?.5:.75)) capacity=Infinity;
   const goal=entry.interrupted || entry.recovery || loss>=.20 || jitter>.15 || rtt>1.2 ? 3 :
     loss>=.09 || jitter>.08 || rtt>.65 || capacity<160000 ? 2 :
     loss>=.035 || jitter>.04 || rtt>.35 || capacity<500000 ? 1 : 0;
@@ -1374,22 +2206,27 @@ function adjustLink(entry,stats) {
 function limitedVideo(level,pressure,display) {
   if (!pressure || level==='off') return level;
   if (pressure===3) return 'off';
-  const cap=display ? (pressure===2?'small':'grid') : (pressure===2?'tiny':'tile');
+  const cap=display ? (pressure===2?'slidesStill':'slidesSlow') : (pressure===2?'tiny':'tile');
   return videoLevels[level][2]>videoLevels[cap][2]?cap:level;
 }
 
+// People are told only about trouble they can notice: it must be serious and last.
+const LINK_TROUBLE_MS=6000;
 let speechGraph=null, speechModule=null, linkTimer=null, speechUnavailable=false;
 function showLinkState() {
   let text='', severity=0;
   for (const e of peers.values()) {
     if (e.com42Hidden) continue;
-    const s=e.recovery ? (e.recovery.playing?5:6) : e.hearingReplay?4:e.pressure||0;
+    if ((e.pressure||0)<2) e.troubleSince=0; else e.troubleSince||=performance.now();
+    const lasting=e.troubleSince && performance.now()-e.troubleSince>=LINK_TROUBLE_MS;
+    const s=e.recovery ? (e.recovery.playing?5:6) : e.hearingReplay?4:lasting?e.pressure:0;
     if (s<=severity) continue;
     severity=s;
-    text=['','Слабая связь · Снизили качество видео','Слабая связь · Приоритет голоса',
+    text=['','','Слабая связь · Приоритет голоса',
       'Нестабильная связь · Видео на паузе','Догоняем разговор…',
       'Передаём задержанную речь…','Связь прервалась · Сохраняем до 8 секунд речи'][s];
   }
+  if (relayLost) { text='Нет связи · Переподключаемся…'; severity=3; }
   const banner=byId('linkBanner');
   if (byId('linkStatus').textContent!==text) byId('linkStatus').textContent=text;
   banner.classList.toggle('hidden',!severity);
@@ -1539,10 +2376,11 @@ function monitorLinks() {
     if (!joined) return;
     prepareSpeech();
     for (const [id,entry] of peers) sampleLink(id,entry);
+    showLinkState();
   },500);
 }
 
-async function tuneSender(sender, level, audioRate=32000) {
+async function tuneSender(sender, level, audioRate=voiceRates[0]) {
   if (!sender?.track || !sender.setParameters) return;
   const params = sender.getParameters();
   if (!params.encodings?.length) return;
@@ -1584,7 +2422,7 @@ function applyViews(entry) {
         const camera = !entry.dual && screenStream ? 'slides' : entry.cameraView || cameraLevel(peers.size+1,false,false);
         const pressure=entry.pressure||0;
         const updates=await Promise.allSettled([
-          tuneSender(entry.micSender,'audio',[32000,24000,18000,12000][pressure]),
+          tuneSender(entry.micSender,'audio',voiceRates[pressure]),
           tuneSender(entry.cameraSender,limitedVideo(camera,pressure,!entry.dual && screenStream)),
           tuneSender(entry.screenSender,limitedVideo(entry.screenView||'slides',pressure,true))]);
         if (updates.some(u=>u.status==='rejected')) console.warn('COM42: sender quality controls unavailable');
@@ -1602,10 +2440,15 @@ function controlMessage(id,entry,text) {
       entry.hearingReplay=value==='replay';
       showLinkState();
     }
-  } else if (kind==='avatar' && validAvatar(Number(value))) {
-    entry.avatar=Number(value);
-    entry.tileEl.querySelector('.avatar-circle').textContent=face(entry.avatar,entry.name);
-  } else if (kind==='view' && Object.hasOwn(videoLevels,value) && value!=='slides' && ['off','tile','slides'].includes(extra)) {
+  } else if (kind==='force') {
+    entry.force=Math.max(0,Math.min(4,Number(value) || 0));
+  } else if (kind==='persona' && validAvatar(value) && ['live','black'].includes(extra)) {
+    entry.avatar=value; entry.offMode=extra;
+    setPersona(entry.tileEl,value,extra,entry.name);
+    if (presentingId) refreshSpeaker();
+    updateAcousticStageVisibility();
+    animateFaces();
+  } else if (kind==='view' && Object.hasOwn(videoLevels,value) && !value.startsWith('slides') && ['off','tile','slides'].includes(extra)) {
     if (value===entry.cameraView && extra===entry.screenView) return;
     entry.cameraView=value;
     entry.screenView=extra;
@@ -1722,26 +2565,35 @@ function recordingRosterChanged() {
 function paintRecording(c) {
   const ctx=c.ctx;
   ctx.fillStyle='#111218'; ctx.fillRect(0,0,1280,720);
-  const draw=(v,x,y,w,h,label)=>{
+  const draw=(v,x,y,w,h,label,tile)=>{
+    const life=!v && tile?.classList.contains('live-avatar') && tile.querySelector('.live-box').life;
+    const picture=life ? pictureOf(tile.id,life.svg,true) : !v && tile ? iconOf(tile) : null;
     if (v?.readyState>=2 && v.videoWidth && v.srcObject?.getVideoTracks()[0]?.enabled) {
       const scale=Math.min(w/v.videoWidth,h/v.videoHeight), dw=v.videoWidth*scale, dh=v.videoHeight*scale;
       ctx.drawImage(v,x+(w-dw)/2,y+(h-dh)/2,dw,dh);
-    } else {
+    } else if (picture && life) {
+      const scale=Math.min(w/640,h/480);
+      ctx.drawImage(picture,x+(w-640*scale)/2,y+(h-480*scale)/2,640*scale,480*scale);
+    } else if (picture) drawIcon(ctx,picture,x+w/2,y+h/2,Math.min(w,h)*.16);
+    else {
       ctx.fillStyle='#cccaff';ctx.font='52px system-ui'; ctx.textAlign='center';
       ctx.fillText(label,x+w/2,y+h/2+15,w);
     }
   };
-  const cameras=[{video:camOff?null:byId('localVideo'),label:face(avatar,myName),tile:byId('localTile')},
-    ...c.members.map(e=>({video:e.tileEl.classList.contains('cam-off')?null:e.videoEl,label:face(e.avatar,e.name),tile:e.tileEl}))];
+  const cameras=[{video:camOff?null:byId('localVideo'),label:initialsFor(myName),tile:byId('localTile')},
+    ...c.members.map(e=>({video:e.tileEl.classList.contains('cam-off')?null:e.videoEl,label:initialsFor(e.name),tile:e.tileEl}))];
   if (presentingId && !presentation.hidden) {
     draw(screenVideo,0,0,1280,720,'COM42');
-    if (!byId('speakerPreview').hidden) draw(speakerVideo,1030,570,232,132,'');
+    if (!byId('speakerPreview').hidden) {
+      const who=cameras.find(x=>x.tile.id===byId('speakerPreview').dataset.tile);
+      draw(speakerVideo.srcObject?speakerVideo:null,1030,570,232,132,who?.label||'',who?.tile);
+    }
     if ((drawMode || latestStrokes.length) && canvas.width && canvas.height) ctx.drawImage(canvas,0,0,1280,720);
   } else {
     const focus=cameras.find(x=>x.tile.classList.contains('is-focused'));
     const list=focus?[focus]:cameras;
     const cols=Math.ceil(Math.sqrt(list.length)),w=1280/cols,h=720/Math.ceil(list.length/cols);
-    list.forEach((item,i)=>draw(item.video,i%cols*w,Math.floor(i/cols)*h,w,h,item.label));
+    list.forEach((item,i)=>draw(item.video,i%cols*w,Math.floor(i/cols)*h,w,h,item.label,item.tile));
   }
   const tracks=[localStream,...c.members.map(e=>e.audioEl.srcObject)].map(s=>s?.getAudioTracks()[0]).filter(t=>t?.readyState==='live');
   for (const [track,node] of c.nodes) if (!tracks.includes(track)) { node.disconnect(); c.nodes.delete(track); }
@@ -1849,10 +2701,11 @@ window.com42FinishRecording=stopRecording;
 
 // === Cinema-First Auto-Hide HUD Logic ===
 function canAutoHideHud() {
+  if (!byId('viewMenu').hidden || !byId('camMenu').hidden) return false;
   if (!joined || isWaiting) return false;
-  if (drawMode || (matchMedia('(hover:hover)').matches && (hudHovering || presentation.matches(':hover')))) return false;
+  if (drawMode || (matchMedia('(hover:hover)').matches && (hudHovering))) return false;
   if (!document.getElementById('chatPanel').classList.contains('hidden')) return false;
-  for (const id of ['lobby', 'waitingModal', 'leaveModal', 'endedModal', 'shareModal','moreDialog','avatarDialog','recordDialog']) {
+  for (const id of ['lobby', 'waitingModal', 'leaveModal', 'endedModal', 'shareModal','moreDialog','avatarDialog','sceneDialog','recordDialog']) {
     if (!document.getElementById(id).classList.contains('hidden')) return false;
   }
   return true;
@@ -1861,7 +2714,7 @@ function canAutoHideHud() {
 function wakeHud() {
   const clean=stageRoot.classList.contains('clean');
   stageRoot.classList.remove('hud-idle','clean');
-  if (clean) requestViews();
+  if (clean) { if (view.full) leaveFull(); requestViews(); }
   clearTimeout(hudTimer);
   if (canAutoHideHud()) {
     hudTimer = setTimeout(() => {
@@ -1878,30 +2731,31 @@ function cleanView() {
   stageRoot.classList.add('hud-idle','clean');
   requestViews();
 }
-function toggleHudTap() {
-  if (stageRoot.classList.contains('hud-idle')) wakeHud();
-  else cleanView();
-}
+// A mouse on a shaky table must not bring the controls back: only a deliberate move counts.
+let pointerRest=null;
 stageRoot.addEventListener('pointermove',e=>{
-  if (e.pointerType==='mouse' && !stageRoot.classList.contains('clean')) wakeHud();
+  if (e.pointerType!=='mouse' || stageRoot.classList.contains('clean')) return;
+  const now=performance.now();
+  if (!pointerRest || Math.hypot(e.clientX-pointerRest.x,e.clientY-pointerRest.y)>=24) {
+    pointerRest={x:e.clientX,y:e.clientY,t:now}; wakeHud();
+  } else if (now-pointerRest.t>400) pointerRest={x:e.clientX,y:e.clientY,t:now};
 },{passive:true});
 stageRoot.addEventListener('focusin',e=>{
   if (e.target.matches(':focus-visible') && stageRoot.classList.contains('hud-idle')) wakeHud();
 });
 byId('hudDock').addEventListener('pointerenter',e=>{ if (e.pointerType==='mouse') {hudHovering=true; wakeHud();} });
 byId('hudDock').addEventListener('pointerleave',e=>{ if (e.pointerType==='mouse') {hudHovering=false; if(!stageRoot.classList.contains('clean'))wakeHud();} });
-let tapPending;
 stageRoot.addEventListener('click',e=>{
+  if (!e.target.closest('#viewMenu,#viewBtn,#viewActions')) closeViewMenu();
+  if (!e.target.closest('#camMenu,#camBtn')) closeCamMenu();
   if (drawMode || e.target.closest('button,.topbar,.stage-banners,.hud-dock-wrap,.share-tools,.draw-bar')) return;
-  if (tapPending) {
-    clearTimeout(tapPending);tapPending=null;
-    toggleFullscreen(); return;
-  }
-  const tile=e.target.closest('.grid.multi:not(.focused) .tile');
-  if (tile && tile.clientWidth<=150 && !stageRoot.classList.contains('hud-idle')) {toggleTileExpand(tile.id); return;}
-  if (touchView() || stageRoot.classList.contains('clean')) {
-    tapPending=setTimeout(()=>{tapPending=null;toggleHudTap();},240);
-  } else wakeHud();
+  if (stageRoot.classList.contains('clean')) { wakeHud(); return; }
+  if (touchView() && stageRoot.classList.contains('hud-idle')) { wakeHud(); return; }
+  const tile=e.target.closest('.tile');
+  if (!tile || tile.dataset.justDragged) return;
+  if (tile.classList.contains('pip')) { view.duoSwap=!view.duoSwap; delete tile.dataset.dragged; layoutStage(); }
+  else if (tileGrid.classList.contains('has-remote')) toggleTileExpand(tile.id);
+  else wakeHud();
 });
 
 
@@ -1911,12 +2765,14 @@ window.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') { e.preventDefault(); restoreCallView(); }
     return;
   }
-  for(const id of ['avatarDialog','recordDialog','moreDialog']) {
+  for(const id of ['avatarDialog','sceneDialog','recordDialog','moreDialog']) {
     if (!byId(id).classList.contains('hidden')) {
       if (e.key==='Escape') { if(id==='recordDialog') (byId('recordCancel').hidden?byId('recordOk'):byId('recordCancel')).click(); else closeSheet(id); }
       return;
     }
   }
+  if (e.key==='Escape' && !byId('viewMenu').hidden) {closeViewMenu();return;}
+  if (e.key==='Escape' && !byId('camMenu').hidden) {closeCamMenu();return;}
   if (e.key==='Escape' && stageRoot.classList.contains('clean')) {wakeHud();return;}
   if (!joined || isWaiting) return;
   if (['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName)) return;
@@ -1951,34 +2807,36 @@ window.addEventListener('keyup', (e) => {
 // Draggable self PiP (works with mouse & touch!)
 (() => {
   const pip = document.getElementById('localTile');
-  let dragging = false, sx = 0, sy = 0, ox = 0, oy = 0;
+  let dragging = false, moved = false, sx = 0, sy = 0, ox = 0, oy = 0;
   pip.addEventListener('pointerdown', (e) => {
-    if (!document.getElementById('videoGrid').classList.contains('has-remote') || document.getElementById('videoGrid').classList.contains('multi')) return;
+    if (!pip.classList.contains('pip')) return;
     if (e.target.closest('button')) return;
-    dragging = true;
+    dragging = true; moved = false;
     pip.classList.add('show-pip-x');
     const r = pip.getBoundingClientRect();
     const pr = stageRoot.getBoundingClientRect();
     sx = e.clientX; sy = e.clientY;
     ox = r.left - pr.left; oy = r.top - pr.top;
-    pip.style.right = 'auto'; pip.style.bottom = 'auto';
-    pip.style.left = ox + 'px'; pip.style.top = oy + 'px';
     pip.setPointerCapture(e.pointerId);
   });
   pip.addEventListener('pointermove', (e) => {
-    if (!dragging) return;
+    if (!dragging || (!moved && Math.hypot(e.clientX-sx,e.clientY-sy)<6)) return;
+    moved = true; pip.dataset.dragged = '1'; pip.classList.add('dragging');
     const pr = stageRoot.getBoundingClientRect();
     const nx = Math.max(8, Math.min(pr.width - pip.offsetWidth - 8, ox + (e.clientX - sx)));
     const ny = Math.max(8, Math.min(pr.height - pip.offsetHeight - 8, oy + (e.clientY - sy)));
     pip.style.left = nx + 'px'; pip.style.top = ny + 'px';
   });
-  pip.addEventListener('pointerup', () => { dragging = false; });
+  pip.addEventListener('pointerup', () => {
+    dragging = false; pip.classList.remove('dragging');
+    if (moved) { pip.dataset.justDragged = '1'; setTimeout(() => delete pip.dataset.justDragged, 0); }
+  });
 })();
 
 function hideSelfPip(hidden) {
   selfPipHidden = hidden;
   document.getElementById('localTile').classList.toggle('pip-hidden', hidden);
-  document.getElementById('pipRestoreBtn').classList.toggle('show', hidden && peers.size > 0);
+  layoutStage();
 }
 
 function initialsFor(name) {
@@ -1993,7 +2851,6 @@ function showToast(text) {
   clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.add('hidden'), 2800);
 }
 function togglePreMic() { preMicMuted = !preMicMuted; document.getElementById('preMicBtn').classList.toggle('off', preMicMuted); }
-function togglePreCam() { preCamOff = !preCamOff; document.getElementById('preCamBtn').classList.toggle('off', preCamOff); }
 
 function syncMyStatus(patch) {
   if (!joined || isWaiting) return;
@@ -2044,6 +2901,13 @@ function takeoverActiveSharer() {
   if (sharer) takeoverScreen(sharer.peerId);
 }
 
+function pickPerson(id) {
+  const tile=id===myPeerId ? byId('localTile') : peers.get(id)?.tileEl;
+  if (tile) setBig(tile.id);
+  if (touchView()) closeSidePanel();
+}
+
+let listHtml = '';
 function renderParticipants() {
   const mod = canModerate();
   const banner = document.getElementById('roleBanner');
@@ -2063,6 +2927,8 @@ function renderParticipants() {
 
   document.getElementById('wrToggleRow').classList.toggle('hidden', !mod);
   document.getElementById('wrSwitch').classList.toggle('on', waitingRoomEnabled);
+  document.getElementById('drawToggleRow').classList.toggle('hidden', hostPeerId !== myPeerId);
+  document.getElementById('drawSwitch').classList.toggle('on', !drawLocked);
 
   const kb = document.getElementById('knockBanner');
   const waitDot = document.getElementById('waitDot');
@@ -2104,18 +2970,21 @@ function renderParticipants() {
       isHost ? '<span class="tag host">Хозяин</span>' : '',
       isMe ? '<span class="tag">Вы</span>' : '',
       p.sharingScreen ? '<span class="tag share">Экран</span>' : '',
-      p.micMuted ? '<span class="tag muted">Без звука</span>' : ''
+      p.micMuted ? '<span class="tag muted">Без звука</span>' : '',
+      p.canDraw === false ? '<span class="tag muted">Не рисует</span>' : ''
     ].filter(Boolean).join('');
     const actions = (!isMe && mod) ? `
       <div class="peer-actions">
         <button class="act-btn" onclick="moderatePeer('${escapeHtml(p.peerId)}','force_mute')">Выкл. звук</button>
         <button class="act-btn ${p.sharingScreen ? 'primary' : ''}" onclick="takeoverScreen('${escapeHtml(p.peerId)}')">Перехватить экран</button>
         <button class="act-btn danger" onclick="moderatePeer('${escapeHtml(p.peerId)}','kick')">Отключить</button>
+        ${p.isHost || (drawLocked && hostPeerId) ? '' : `<button class="act-btn" onclick="moderatePeer('${escapeHtml(p.peerId)}','${p.canDraw === false ? 'draw_on' : 'draw_off'}')">${p.canDraw === false ? 'Разрешить рисовать' : 'Запретить рисовать'}</button>`}
         ${amHost && !p.isHost ? `<button class="act-btn danger" onclick="banPeer('${escapeHtml(p.peerId)}')">Заблокировать</button>` : ''}
       </div>` : '';
-    return `<div class="peer-row"><div class="peer-top"><span class="peer-name">${escapeHtml(p.name)}</span><div class="peer-tags">${tags}</div></div>${actions}</div>`;
+    return `<div class="peer-row"><div class="peer-top"><button class="peer-name pick" title="Показать крупно" onclick="pickPerson('${escapeHtml(p.peerId)}')">${escapeHtml(p.name)}</button><div class="peer-tags">${tags}</div></div>${actions}</div>`;
   }).join('');
-  listEl.innerHTML = html;
+  // Rebuilding the list on every poll would swallow a click in progress.
+  if (html !== listHtml) listEl.innerHTML = listHtml = html;
 
   const sharer = latestPeers.find(p => p.peerId !== myPeerId && p.sharingScreen);
   const sBanner = document.getElementById('shareBanner');
@@ -2140,6 +3009,11 @@ async function loadIceConfig() {
 }
 
 async function acquireCamera(facing, audioOnlyMode = false) {
+  const stream = await openCamera(facing, audioOnlyMode), raw = stream?.getVideoTracks()[0];
+  if (raw && backdrop) { stream.removeTrack(raw); stream.addTrack(dressCamera(raw)); }
+  return stream;
+}
+async function openCamera(facing, audioOnlyMode = false) {
   if (audioOnlyMode) {
     try {
       return await navigator.mediaDevices.getUserMedia({
@@ -2158,7 +3032,7 @@ async function acquireCamera(facing, audioOnlyMode = false) {
     if (error.name==='OverconstrainedError') {
       try { return await navigator.mediaDevices.getUserMedia({video:true,audio:true}); } catch {}
     }
-    return acquireCamera(facing,true);
+    return openCamera(facing,true);
   }
 }
 
@@ -2168,15 +3042,20 @@ function applyLocalMediaState() {
   if (localStream) {
     const at = localStream.getAudioTracks()[0];
     if (at) at.enabled = effectiveUnmuted;
+    if (rawMic) rawMic.enabled = effectiveUnmuted;
     const vt = localStream.getVideoTracks()[0];
     if (vt) vt.enabled = !camOff;
   }
   const mb = document.getElementById('micBtn');
   mb.classList.toggle('off', micMuted && !pttActive);
   mb.classList.toggle('ptt-live', pttActive);
-  document.getElementById('camBtn').classList.toggle('off', camOff);
+  const mbCam = document.getElementById('camBtn');
+  mbCam.classList.toggle('off', camOff);
   document.getElementById('localTile').classList.toggle('is-muted', micMuted && !pttActive);
   document.getElementById('localTile').classList.toggle('cam-off', camOff);
+  mbCam.classList.toggle('live', camOff && offMode === 'live' && !!avatar);
+  rememberMode();
+  animateFaces();
   if (presentingId) refreshSpeaker();
   document.getElementById('mutedCorner').classList.toggle('active', micMuted && !pttActive);
   updateAcousticStageVisibility();
@@ -2210,6 +3089,8 @@ async function joinCall() {
   applyLocalMediaState();
 
   joined = true;
+  rememberMode();
+  startVoice();
   const r = await api('join', { peerId: myPeerId, sender: myName, micMuted, camOff }).catch(() => null);
 
   if (r && r.ok) {
@@ -2248,26 +3129,10 @@ async function cancelWaiting() {
 }
 
 function updateGridMode() {
-  const grid = document.getElementById('videoGrid');
-  const previous = grid.className;
-  const visible = grid.querySelectorAll('.remote').length;
-  if (!grid.querySelector('.is-focused') || !visible) {
-    grid.classList.remove('focused');
-    grid.querySelector('.is-focused')?.classList.remove('is-focused');
-  }
-  grid.classList.toggle('has-remote', visible > 0);
-  grid.classList.toggle('multi', visible >= 2);
-  grid.classList.toggle('dense', visible >= 16);
-  const count = visible + 1 + (presentingId ? 1 : 0);
-  const cols = Math.ceil(Math.sqrt(count));
-  grid.style.setProperty('--cols', cols);
-  grid.style.setProperty('--rows', Math.ceil(count / cols));
-  if (previous !== grid.className) {
-    const pip = document.getElementById('localTile');
-    for (const key of ['left','top','right','bottom']) pip.style.removeProperty(key);
-    wakeHud();
-  }
-  document.getElementById('pipRestoreBtn').classList.toggle('show', selfPipHidden && visible === 1);
+  const visible = tileGrid.querySelectorAll('.remote').length;
+  tileGrid.classList.toggle('has-remote', visible > 0);
+  tileGrid.classList.toggle('multi', visible >= 2);
+  layoutStage();
 }
 
 function removePeer(id) {
@@ -2300,7 +3165,7 @@ function bindCallChannel(id, entry, channel) {
   };
   const connected=()=>{
     if (peers.get(id)!==entry) return;
-    sendControl(entry,'avatar:'+avatar);
+    sendPersona(entry);
     entry.requestedView=null;
     requestViews();
     applyViews(entry);
@@ -2352,11 +3217,11 @@ function createPeerEntry(remoteId, remoteName) {
 
   const ph = document.createElement('div');
   ph.className = 'cam-placeholder';
-  ph.innerHTML = `<div class="avatar-circle">${escapeHtml(initialsFor(remoteName))}</div><span style="font-size:12px;color:var(--muted);">Камера выключена</span>`;
+  ph.innerHTML = `<div class="avatar-circle">${escapeHtml(initialsFor(remoteName))}</div><span style="font-size:12px;color:var(--muted);">Камера выключена</span><div class="live-box"></div>`;
 
   const labelEl = document.createElement('div');
   labelEl.className = 'label';
-  labelEl.innerHTML = `<span class="muted-pill"><svg class="ico-sm" viewBox="0 0 24 24"><path d="M9 5a3 3 0 0 1 6 0v5M5 11a7 7 0 0 0 11 5.7M12 18v3M3 3l18 18"/></svg></span><span class="label-name">${escapeHtml(remoteName || 'Участник')}</span>`;
+  labelEl.innerHTML = `<span class="muted-pill"><svg class="ico-sm" viewBox="0 0 24 24"><path d="M9 5a3 3 0 0 1 6 0v5M5 11a7 7 0 0 0 11 5.7M12 18v3M3 3l18 18"/></svg></span><span class="cam-pill" title="Камера выключена"><svg class="ico-sm" viewBox="0 0 24 24"><path d="M10 6h5a2 2 0 0 1 2 2v3l4-3v9M17 17H5a2 2 0 0 1-2-2V8a2 2 0 0 1 1-1.700M3 3l18 18"/></svg></span><span class="label-name">${escapeHtml(remoteName || 'Участник')}</span>`;
 
   const badgeEl = document.createElement('div');
   badgeEl.className = 'conn-badge';
@@ -2364,7 +3229,7 @@ function createPeerEntry(remoteId, remoteName) {
 
   const expandBtn = document.createElement('button');
   expandBtn.className = 'tile-expand';
-  expandBtn.title = 'На весь экран';
+  expandBtn.title = 'Увеличить';
   expandBtn.innerHTML = '<svg class="ico" viewBox="0 0 24 24"><path d="M8 3H5a2 2 0 0 0-2 2v3M21 8V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3M16 21h3a2 2 0 0 0 2-2v-3"/></svg>';
   expandBtn.onclick = (e) => { e.stopPropagation(); toggleTileExpand(tileId); };
 
@@ -2431,25 +3296,82 @@ function createPeerEntry(remoteId, remoteName) {
     tileEl.classList.toggle('interrupted', entry.interrupted);
     refreshPresentation();
     if (entry.interrupted) recordingRosterChanged();
-    if (st === 'disconnected') {
+    if (st === 'connected' || st === 'completed') {
+      badgeEl.classList.add('hidden'); clearTimeout(entry.iceTimer); entry.iceTimer = null; entry.iceTries = 0;
+    } else if (entry.interrupted) {
       badgeEl.textContent = 'Восстанавливаем связь…';
       badgeEl.classList.remove('hidden');
-      return;
-    }
-    if (st === 'connected' || st === 'completed') { badgeEl.classList.add('hidden'); entry.iceRestarted = false; }
-    else if (st === 'failed' && !entry.iceRestarted && myPeerId < remoteId) {
-      entry.iceRestarted = true;
-      badgeEl.textContent = 'Переподключение…'; badgeEl.classList.remove('hidden');
-      try {
-        const offer = await pc.createOffer({ iceRestart: true });
-        await pc.setLocalDescription(offer);
-        await sendSignal(remoteId, 'offer', JSON.stringify(pc.localDescription));
-      } catch (_) {}
-    } else if (st === 'failed') {
-      badgeEl.textContent = 'Нет соединения (проверьте сеть)'; badgeEl.classList.remove('hidden');
+      if (!entry.iceTimer) restartIceSoon(remoteId, entry);
     }
   };
   return entry;
+}
+
+// Keep trying for as long as the relay says the person is in the call. One side leads;
+// the other steps in only if the first attempts bring nothing.
+function restartIceSoon(id, entry) {
+  const tries = entry.iceTries || 0;
+  const wait = Math.min(12000, 2500 + tries * 2000) + (myPeerId < id ? 0 : 6000);
+  entry.iceTimer = setTimeout(() => { entry.iceTimer = null; restartIce(id, entry); }, wait);
+}
+async function restartIce(id, entry) {
+  if (!joined || peers.get(id) !== entry || !entry.interrupted) return;
+  clearTimeout(entry.iceTimer);
+  entry.iceTries = (entry.iceTries || 0) + 1;
+  restartIceSoon(id, entry);
+  if (navigator.onLine === false || relayLost || entry.makingOffer) return;
+  try {
+    entry.makingOffer = true;
+    if (entry.pc.signalingState === 'have-local-offer') await entry.pc.setLocalDescription({ type: 'rollback' });
+    if (entry.pc.signalingState !== 'stable') return;
+    await entry.pc.setLocalDescription(await entry.pc.createOffer({ iceRestart: true }));
+    await sendSignal(id, 'offer', JSON.stringify(entry.pc.localDescription));
+  } catch (error) { console.warn('COM42: ICE restart failed', error.name); }
+  finally { entry.makingOffer = false; }
+}
+window.addEventListener('online', () => {
+  if (!joined) return;
+  clearTimeout(pollTimer); pollLoop();
+  for (const [id, entry] of peers) if (entry.interrupted && myPeerId < id) restartIce(id, entry);
+});
+
+// The relay forgets a computer it has not heard from for 12 seconds. When the network
+// is back, enter the same call again with the devices and the shared screen kept on.
+let relayLost = false, relayFails = 0, lastRelay = 0, rejoinTries = 0, rejoining = false;
+function noteRelay(ok) {
+  if (ok) { relayFails = 0; lastRelay = performance.now(); } else relayFails++;
+  const lost = relayFails >= 2 && performance.now() - lastRelay > 4000;
+  if (lost === relayLost) return;
+  relayLost = lost;
+  if (!lost) for (const [id, entry] of peers) if (entry.interrupted && myPeerId < id) restartIce(id, entry);
+  showLinkState();
+}
+async function rejoinCall() {
+  if (!joined || rejoining) return;
+  rejoining = true;
+  recordingRosterChanged();
+  for (const [id, entry] of [...peers]) { peers.delete(id); closePeer(entry); }
+  departed.clear(); latestPeers = [];
+  const session = myPeerId = newPeerId();
+  let data = null;
+  try {
+    const r = await api('join', { peerId: session, sender: myName, micMuted, camOff }).catch(() => null);
+    if (r?.ok) data = await r.json().catch(() => null);
+  } finally { rejoining = false; }
+  if (!joined || session !== myPeerId) return;
+  if (data) {
+    rejoinTries = 0;
+    if (typeof data.isHost === 'boolean') amHost = data.isHost;
+    if (data.status === 'waiting') { isWaiting = true; showWaitingScreen(data.hostPresent); }
+    else {
+      showToast('Связь восстановлена');
+      if (screenStream) reportShare(true);
+    }
+    pollLoop();
+  } else {
+    refreshStage();
+    pollTimer = setTimeout(rejoinCall, Math.min(10000, 1000 * 2 ** rejoinTries++));
+  }
 }
 
 // On the answering side reuse the transceivers created by setRemoteDescription.
@@ -2544,7 +3466,6 @@ async function checkPresence(p, serverTime) {
   } else entry.previousPackets = undefined;
   if (away === !!entry.away) return;
   entry.away = away;
-  entry.tileEl.classList.remove('is-focused');
   if (away) entry.tileEl.remove();
   else document.getElementById('videoGrid').appendChild(entry.tileEl);
 }
@@ -2569,7 +3490,7 @@ async function syncPeers(remoteList, waitingList, serverHostId, wrEnabled) {
     const entry = createPeerEntry(p.peerId, p.name);
     entry.tileEl.querySelector('.label-name').textContent = p.name + (hostPeerId === p.peerId ? ' • Хозяин' : '');
     entry.tileEl.classList.toggle('is-muted', !!p.micMuted);
-    if (entry.name!==p.name && !entry.avatar) entry.tileEl.querySelector('.avatar-circle').textContent=initialsFor(p.name);
+    if (!entry.avatar) setFace(entry.tileEl.querySelector('.avatar-circle'),'',p.name);
     entry.name = p.name;
     entry.tileEl.classList.toggle('is-screen', !!p.sharingScreen && !entry.dual);
     entry.tileEl.classList.toggle('cam-off', !!p.camOff && (entry.dual || !p.sharingScreen));
@@ -2611,9 +3532,12 @@ function closePeer(entry) {
     clearSpeech();
   }
   if (entry.channel) entry.channel.onopen = entry.channel.onmessage = entry.channel.onclose = null;
+  clearTimeout(entry.iceTimer);
   entry.pc.ontrack = entry.pc.oniceconnectionstatechange = entry.pc.onicecandidate = null;
   entry.pc.close();
   entry.audioEl.srcObject = entry.videoEl.srcObject = null;
+  for (const box of entry.tileEl.querySelectorAll('.avatar-circle,.live-box')) box.life?.close();
+  pictures.delete(entry.tileEl.id);
   entry.tileEl.remove();
 }
 
@@ -2640,9 +3564,107 @@ function unlockAllAudio() {
   for (const entry of peers.values()) if (entry.playBlocked) playRemoteAudio(entry);
 }
 
+// === Clean voice ===
+// microphone -> click repair -> RNNoise -> tone and level -> everyone.
+// The plain microphone is sent first and returns at once if anything here fails.
+let rawMic = null, voice = null, voiceBroken = false;
+function voiceWanted() { try { return localStorage.getItem('com42.voice') !== 'off'; } catch { return true; } }
+async function swapMic(next) {
+  const old = localStream?.getAudioTracks()[0];
+  if (!next || !old || old === next) return;
+  clearSpeech();
+  next.enabled = old.enabled;
+  localStream.removeTrack(old); localStream.addTrack(next);
+  attachLocalAnalyser(new MediaStream([next]));
+  await Promise.all([...peers.values()].map(e => e.recovery ? null : e.micSender?.replaceTrack(next).catch(() => {})));
+  for (const entry of peers.values()) applyViews(entry);
+}
+async function startVoice() {
+  const mic = rawMic;
+  if (voice || voiceBroken || !voiceWanted() || !joined || mic?.readyState !== 'live' || typeof AudioWorkletNode === 'undefined') return;
+  const v = voice = { mic, strikes: 0 };
+  try {
+    v.ac = new AudioContext({ sampleRate: 48000, latencyHint: 'interactive' });
+    v.ac.resume().catch(() => {});
+    const url = URL.createObjectURL(new Blob([byId('voiceProcessor').textContent], { type: 'text/javascript' }));
+    const simd = WebAssembly.validate(new Uint8Array([0,97,115,109,1,0,0,0,1,5,1,96,0,1,123,3,2,1,0,10,10,1,8,0,65,0,253,15,253,98,11]));
+    const [wasm] = await Promise.all([
+      simd ? fetch('/voice/1/rnnoise.wasm').then(r => r.ok ? r.arrayBuffer() : null).catch(() => null) : null,
+      v.ac.audioWorklet.addModule(url).finally(() => URL.revokeObjectURL(url)),
+      simd ? v.ac.audioWorklet.addModule('/voice/1/rnnoise.js').catch(() => { v.light = true; }) : null
+    ]);
+    if (voice !== v) return;
+    const mono = { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1], channelCount: 1, channelCountMode: 'explicit' };
+    v.source = v.ac.createMediaStreamSource(new MediaStream([mic]));
+    v.repair = new AudioWorkletNode(v.ac, 'com42-declick', mono);
+    v.studio = new AudioWorkletNode(v.ac, 'com42-voice', { ...mono, numberOfInputs: 2 });
+    v.out = v.ac.createMediaStreamDestination();
+    v.out.channelCount = 1;
+    v.source.connect(v.repair); v.repair.connect(v.studio, 0, 1); v.studio.connect(v.out);
+    if (wasm && !v.light) {
+      v.clean = new AudioWorkletNode(v.ac, '@sapphi-red/web-noise-suppressor/rnnoise', { ...mono, processorOptions: { maxChannels: 1, wasmBinary: wasm } });
+      v.clean.onprocessorerror = () => lightVoice(v);
+      v.repair.connect(v.clean); v.clean.connect(v.studio, 0, 0);
+    } else lightVoice(v);
+    v.repair.onprocessorerror = v.studio.onprocessorerror = () => failVoice(v, 'processor');
+    v.studio.port.onmessage = ({ data }) => {
+      if (voice !== v) return;
+      if (data === 'light') { v.light = true; v.clean?.disconnect(); }
+      else if (data === 'ready') { v.ready = true; v.track = v.out.stream.getAudioTracks()[0]; swapMic(v.track); }
+    };
+    v.timer = setInterval(() => checkVoice(v), 1000);
+  } catch (error) { failVoice(v, error.name); }
+}
+function lightVoice(v) { v.light = true; v.studio?.port.postMessage('light'); }
+// An overloaded computer lets the audio clock fall behind. Drop RNNoise first, then the
+// whole chain. A clock stopped by the system only pauses it.
+function checkVoice(v) {
+  if (voice !== v) return;
+  const now = performance.now(), clock = v.ac.currentTime;
+  const pace = v.seen ? (clock - v.clock) * 1000 / (now - v.seen) : 1;
+  v.seen = now; v.clock = clock;
+  if (v.ac.state !== 'running') {
+    v.seen = 0; v.strikes = 0;
+    if (v.ready && localStream?.getAudioTracks()[0] === v.track) swapMic(v.mic);
+    v.ac.resume().catch(() => {});
+    return;
+  }
+  if (v.ready && localStream?.getAudioTracks()[0] === v.mic) swapMic(v.track);
+  v.strikes = pace < .93 ? v.strikes + 1 : 0;
+  if (v.strikes < 3) return;
+  v.strikes = 0;
+  if (v.light) failVoice(v, 'overload'); else lightVoice(v);
+}
+function failVoice(v, reason) {
+  if (voice !== v) return;
+  voiceBroken = true;
+  console.warn('COM42: voice processing unavailable', reason);
+  stopVoice();
+}
+function stopVoice() {
+  const v = voice;
+  if (!v) return;
+  voice = null;
+  clearInterval(v.timer);
+  const back = v.track && localStream?.getAudioTracks()[0] === v.track ? swapMic(v.mic) : Promise.resolve();
+  back.finally(() => {
+    v.studio?.port.postMessage('close'); v.clean?.port.postMessage('destroy');
+    v.source?.disconnect(); v.track?.stop(); v.ac?.close().catch(() => {});
+  });
+}
+function toggleVoice() {
+  const on = !voiceWanted();
+  try { localStorage.setItem('com42.voice', on ? 'on' : 'off'); } catch {}
+  if (on) { voiceBroken = false; startVoice(); } else stopVoice();
+  showToast(on ? 'Чистый голос включён' : 'Чистый голос выключен, микрофон без обработки');
+}
+
 function watchMic(track) {
+  rawMic = track;
+  try { meterVoice(track); } catch {}
   track.onended = () => {
-    if (!joined || !localStream?.getTracks().includes(track)) return;
+    if (!joined || rawMic !== track) return;
+    stopVoice();
     micMuted = true;
     pttActive = false;
     applyLocalMediaState();
@@ -2662,6 +3684,7 @@ async function retryMic() {
     if (!mic) { showToast('Нет доступа к микрофону'); return; }
     mic.enabled = false;
     if (!joined || localStream !== id) { mic.stop(); return; }
+    stopVoice();
     clearSpeech();
     try {
       await Promise.all([...peers.values()].map(p => p.micSender?.replaceTrack(mic)));
@@ -2676,6 +3699,8 @@ async function retryMic() {
     micMuted = false;
     applyLocalMediaState();
     syncMyStatus({ micMuted });
+    voiceBroken = false;
+    startVoice();
   } finally { requestingMic = false; }
 }
 
@@ -2694,7 +3719,7 @@ async function toggleCam() {
           video: { facingMode, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate:{ideal:24,max:30} },
           audio: false
         });
-        const vTrack = camStream.getVideoTracks()[0];
+        const vTrack = dressCamera(camStream.getVideoTracks()[0]);
         if (!localStream) localStream = new MediaStream();
         localStream.addTrack(vTrack);
         const lv = document.getElementById('localVideo');
@@ -2731,8 +3756,8 @@ async function switchCamera() {
   try {
     const newStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode:nextFacing, width:{ideal:1280},height:{ideal:720},frameRate:{ideal:24,max:30} }, audio: false });
     facingMode=nextFacing;
-    const newTrack = newStream.getVideoTracks()[0];
     const oldTrack = localStream.getVideoTracks()[0];
+    const newTrack = dressCamera(newStream.getVideoTracks()[0]);
     if (oldTrack) { localStream.removeTrack(oldTrack); oldTrack.stop(); }
     localStream.addTrack(newTrack);
     newTrack.enabled = !camOff;
@@ -2744,18 +3769,239 @@ async function switchCamera() {
   } catch (_) {showToast('Камера недоступна');}
 }
 
-function toggleTileExpand(tileId) {
-  const grid = document.getElementById('videoGrid');
-  const tile = document.getElementById(tileId);
-  if (!tile) return;
-  const already = tile.classList.contains('is-focused');
-  grid.querySelectorAll('.tile').forEach(t => t.classList.remove('is-focused'));
-  if (already) grid.classList.remove('focused');
-  else { tile.classList.add('is-focused'); grid.classList.add('focused'); }
-  for (const key of ['left','top','right','bottom']) document.getElementById('localTile').style.removeProperty(key);
-  requestViews(); wakeHud();
-  setTimeout(resizeCanvas, 60);
+// === Layouts ===
+// mode: auto (two people: one fills the window), grid, big. During a presentation
+// "share" picks the strip of people or only the speaker's window, and "camera" is the
+// person who took the screen's place. Everything here affects this viewer only.
+const view = { mode:'auto', big:null, share:'strip', camera:null, full:null, follow:false, duoSwap:false, ownFull:false };
+const seating = { grid:[], strip:[] };
+let speakerTile = null;
+const tileGrid = document.getElementById('videoGrid'), moreTiles = document.getElementById('moreTiles');
+function stageTiles() { return [...tileGrid.querySelectorAll('.tile')].filter(t=>t.style.display!=='none'); }
+function isSpeaking(tile) { return !!tile && tile===speakerTile; }
+// People keep their seats. Someone hidden who starts to speak takes the seat of the
+// person silent the longest, so the picture does not jump.
+function seat(key, tiles, cap) {
+  let seats = seating[key].filter(t=>tiles.includes(t)).slice(0,cap);
+  for (const t of tiles) if (seats.length<cap && !seats.includes(t)) seats.push(t);
+  if (speakerTile && tiles.includes(speakerTile) && !seats.includes(speakerTile) && seats.length) {
+    let quiet = -1;
+    seats.forEach((t,i)=>{ if (t.id!=='localTile' && (quiet<0 || (t.spokeAt||0)<(seats[quiet].spokeAt||0))) quiet=i; });
+    seats[quiet<0?0:quiet] = speakerTile;
+  }
+  return seating[key] = seats;
 }
+function screenIsMain() { return !!presentingId && presentation.classList.contains('expanded'); }
+function layoutStage() {
+  const W=stageRoot.clientWidth, H=stageRoot.clientHeight;
+  if (W<50 || H<50) return;
+  const tiles=stageTiles(), local=byId('localTile'), people=tiles.length;
+  const phone=W<=720, wide=W>H, gap=8, edge=10;
+  if (view.big && !tiles.includes(byId(view.big))) { view.big=null; if (view.mode==='big' && !view.follow) view.mode='auto'; }
+  if (view.camera && (!presentingId || !tiles.includes(byId(view.camera)))) view.camera=null;
+  if (view.full && (view.full==='screen' ? !presentingId : !tiles.includes(byId(view.full)))) { leaveFull(); return; }
+  const screenMain=screenIsMain();
+  const focused=!screenMain && (!!view.camera || view.mode==='big');
+  const duo=people===2 && !screenMain && !focused && view.mode==='auto';
+  let main=null;
+  if (focused) {
+    main=byId(view.camera || (view.follow && speakerTile?.id) || view.big);
+    if (!main || !tiles.includes(main)) main=tiles.find(t=>t!==local) || local;
+  }
+  const top=topbar.offsetTop+topbar.offsetHeight+8;
+  const dock=byId('hudDock');
+  const bottom=Math.min(H-60,Math.max(top+60,H-(H-dock.offsetTop)-8));
+  const place=new Map();
+  let extra=null, slot=null, main_=null;
+  const alone=people===1 && !presentingId;
+  const ownShare=!!screenStream;
+  const slotted=!!presentingId && !screenMain && !duo && !alone && !(ownShare && phone);
+  if (view.full) {
+    if (view.full!=='screen') place.set(byId(view.full),[0,0,W,H,'fullbleed']);
+  } else if (alone) place.set(local,[0,0,W,H,'fullbleed']);
+  else if (duo) {
+    const remote=tiles.find(t=>t!==local), large=view.duoSwap?local:remote, small=view.duoSwap?remote:local;
+    place.set(large,[0,0,W,H,'fullbleed']);
+    const w=phone&&!wide?Math.min(W*.28,120):188, h=phone&&!wide?Math.min(H*.31,150):118;
+    place.set(small,phone&&!wide?[W-w-12,top,w,h,'pip']:[W-w-18,bottom-h,w,h,'pip']);
+  } else if (screenMain || focused) {
+    const talk=screenMain && view.share==='talk';
+    const others=tiles.filter(t=>t!==main);
+    if (talk) main_=[edge,top,W-edge*2,bottom-top];
+    else if (W>=560 && wide) {
+      const w=Math.max(120,Math.min(184,W*.17)), h=Math.round(w*.565), x=W-w-edge;
+      main_=[edge,top,x-edge-gap,bottom-top];
+      let y=top;
+      if (slotted) { const sh=ownShare?h+118:h; slot=[x,y,w,sh]; y+=sh+gap; }
+      const fit=Math.max(1,Math.floor((bottom-y+gap)/(h+gap)));
+      const over=others.length>fit, seats=seat('strip',others,over?Math.max(1,fit-1):fit);
+      seats.forEach((t,i)=>place.set(t,[x,y+i*(h+gap),w,h,'strip framed']));
+      if (others.length>seats.length && fit>1) extra=[x,y+seats.length*(h+gap),w,h,others.length-seats.length];
+    } else {
+      const w=Math.min(96,(W-edge*2-gap*3)/4), h=Math.min(118,(bottom-top)*.24), y=bottom-h;
+      main_=[edge,top,W-edge*2,y-top-gap];
+      let x=edge;
+      if (slotted) { slot=[x,y,w,h]; x+=w+gap; }
+      const fit=Math.max(1,Math.floor((W-edge-x+gap)/(w+gap)));
+      const over=others.length>fit, seats=seat('strip',others,over?Math.max(1,fit-1):fit);
+      seats.forEach((t,i)=>place.set(t,[x+i*(w+gap),y,w,h,'strip framed']));
+      if (others.length>seats.length && fit>1) extra=[x+seats.length*(w+gap),y,w,h,others.length-seats.length];
+    }
+    if (main) place.set(main,[...main_,'framed is-focused']);
+  } else {
+    const cap=(phone&&!wide?8:9)-(slotted?1:0), over=people>cap;
+    const seats=seat('grid',tiles,over?cap-1:cap);
+    const cells=seats.length+(over?1:0)+(slotted?1:0);
+    const cols=phone&&!wide ? (cells<3?1:2) : Math.ceil(Math.sqrt(cells)), rows=Math.ceil(cells/cols);
+    const w=(W-edge*2-gap*(cols-1))/cols, h=(bottom-top-gap*(rows-1))/rows;
+    const cell=i=>{ const row=Math.floor(i/cols), used=Math.min(cols,cells-row*cols);
+      return [edge+(cols-used)*(w+gap)/2+(i%cols)*(w+gap),top+row*(h+gap),w,h]; };
+    seats.forEach((t,i)=>place.set(t,[...cell(i),'framed']));
+    let i=seats.length;
+    if (over) extra=[...cell(i++),people-seats.length];
+    if (slotted) slot=cell(i);
+  }
+  for (const t of tiles) {
+    const p=place.get(t);
+    t.classList.toggle('offstage',!p);
+    for (const c of ['framed','strip','pip','is-focused','fullbleed']) t.classList.toggle(c,!!p && p[4].split(' ').includes(c));
+    if (!p) continue;
+    const dragged=t.dataset.dragged && p[4]==='pip';
+    if (!dragged) { delete t.dataset.dragged; t.style.left=p[0]+'px'; t.style.top=p[1]+'px'; }
+    t.style.right=t.style.bottom='auto';
+    t.style.width=p[2]+'px'; t.style.height=p[3]+'px';
+  }
+  tileGrid.classList.toggle('focused',focused);
+  tileGrid.classList.toggle('corner-top',duo && phone && !wide);
+  stageRoot.classList.toggle('full-view',!!view.full);
+  moreTiles.hidden=!extra;
+  if (extra) {
+    Object.assign(moreTiles.style,{left:extra[0]+'px',top:extra[1]+'px',width:extra[2]+'px',height:extra[3]+'px'});
+    moreTiles.textContent='Ещё '+extra[4];
+  }
+  presentation.classList.toggle('slot',!!slot);
+  const box=screenMain ? main_ : slot;
+  if (box) ['--px','--py','--pw','--ph'].forEach((k,i)=>presentation.style.setProperty(k,box[i]+'px'));
+  byId('pipRestoreBtn').classList.toggle('show',selfPipHidden && duo);
+  requestViews();
+  resizeCanvas();
+}
+// A resized window is followed at once; only a change of view is animated.
+let settleTimer;
+new ResizeObserver(()=>{
+  tileGrid.classList.add('instant');
+  layoutStage();
+  clearTimeout(settleTimer);
+  settleTimer=setTimeout(()=>tileGrid.classList.remove('instant'),120);
+}).observe(stageRoot);
+
+function setBig(tileId) {
+  view.full=null;
+  if (presentingId) { view.camera=tileId; expandPresentation(false); }
+  else { view.mode='big'; view.big=tileId; view.follow=false; layoutStage(); }
+  wakeHud();
+}
+function toggleTileExpand(tileId) {
+  const tile=byId(tileId);
+  if (!tile) return;
+  if (tile.classList.contains('is-focused') || tile.classList.contains('fullbleed')) goFull(tileId);
+  else setBig(tileId);
+}
+function showCameras() { view.camera=null; expandPresentation(false); }
+function screenClick() {
+  if (drawMode) return;
+  if (stageRoot.classList.contains('clean')) return wakeHud();
+  if (touchView() && stageRoot.classList.contains('hud-idle')) return wakeHud();
+  if (presentation.classList.contains('expanded')) goFull('screen');
+  else { view.camera=null; expandPresentation(true); }
+}
+function speakerClick() { const id=byId('speakerPreview').dataset.tile; if (id) setBig(id); }
+async function goFull(id) {
+  view.full=id;
+  const native=document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen;
+  const already=fullState();
+  layoutStage(); cleanView();
+  if (native && !already) {
+    view.ownFull=true;
+    try { await native.call(document.documentElement); } catch { view.ownFull=false; }
+  }
+}
+function leaveFull() {
+  if (!view.full) return;
+  view.full=null;
+  if (view.ownFull && (document.fullscreenElement || document.webkitFullscreenElement)) {
+    try { Promise.resolve((document.exitFullscreen || document.webkitExitFullscreen).call(document)).catch(()=>{}); } catch {}
+  }
+  view.ownFull=false;
+  layoutStage(); wakeHud();
+}
+function setView(name) {
+  closeViewMenu();
+  if (name==='full') return goFull(screenIsMain() ? 'screen' : tileGrid.querySelector('.is-focused,.fullbleed.remote')?.id || stageTiles().find(t=>t.id!=='localTile')?.id || 'localTile');
+  if (name==='follow') {
+    view.follow=!view.follow;
+    if (view.follow && !presentingId) { view.mode='big'; view.big=speakerTile?.id || view.big; }
+  } else if (name==='strip' || name==='talk') { view.share=name; view.camera=null; expandPresentation(true); }
+  else {
+    view.follow=false; view.mode=name; view.duoSwap=false;
+    if (name==='big') view.big ||= speakerTile?.id || stageTiles().find(t=>t.id!=='localTile')?.id || 'localTile';
+    if (presentingId) { view.camera=name==='big'?view.big:null; expandPresentation(false); }
+  }
+  layoutStage(); wakeHud();
+}
+function toggleViewMenu() {
+  const menu=byId('viewMenu');
+  if (!menu.hidden) return closeViewMenu();
+  closeCamMenu();
+  const items=[];
+  if (presentingId) items.push(['strip','Экран и лента участников'],['talk','Экран и окошко говорящего']);
+  if (stageTiles().length===2 && !presentingId) items.push(['auto','Вдвоём: собеседник крупно']);
+  items.push(['grid','Сетка, всем поровну'],['big','Один крупно и лента'],
+    ['full',screenIsMain()?'Экран на весь экран':'Один на весь экран']);
+  const current=screenIsMain()?view.share:view.camera?'big':view.mode==='auto'&&stageTiles().length!==2?'grid':view.mode;
+  menu.innerHTML=items.map(([id,text])=>`<button role="menuitemradio" data-view="${id}" aria-checked="${current===id}">${text}</button>`).join('')+
+    (presentingId?'':`<hr><button role="menuitemcheckbox" data-view="follow" aria-checked="${view.follow}">Следить за говорящим</button>`);
+  menu.hidden=false;
+  byId('viewBtn').setAttribute('aria-expanded','true');
+  wakeHud();
+}
+function closeViewMenu() {
+  if (byId('viewMenu').hidden) return;
+  byId('viewMenu').hidden=true;
+  byId('viewBtn').setAttribute('aria-expanded','false');
+  wakeHud();
+}
+byId('viewMenu').addEventListener('click',e=>{ const b=e.target.closest('[data-view]'); if (b) setView(b.dataset.view); });
+
+// Who is speaking: louder than the rest for a moment, then held through short pauses.
+let speakingTicks=0, candidateTile=null;
+setInterval(()=>{
+  if (!joined || isWaiting) { speakerTile=null; return; }
+  const now=performance.now();
+  let loud=.13, tile=null;
+  for (const p of latestPeers) {
+    const e=peers.get(p.peerId);
+    if (!e || e.com42Hidden || p.micMuted || e.away) continue;
+    const level=measureEnergy(e.analyser,e.audioData);
+    if (level>loud) { loud=level; tile=e.tileEl; }
+  }
+  if (!micMuted || pttActive) {
+    const level=measureEnergy(localAnalyser,localAudioData);
+    if (level>loud*1.15) { loud=level; tile=byId('localTile'); }
+  }
+  if (tile) tile.spokeAt=now;
+  document.querySelectorAll('.tile.talking').forEach(t=>{ if (now-(t.spokeAt||0)>900) t.classList.remove('talking'); });
+  byId('speakerPreview').classList.toggle('talking',!!speakerTile && now-(speakerTile.spokeAt||0)<900);
+  speakingTicks=tile && tile===candidateTile ? speakingTicks+1 : 0;
+  candidateTile=tile;
+  if (speakingTicks<2 || !tile) return;
+  if (tile!==speakerTile && now-(speakerTile?.spokeAt||0)<700 && speakerTile?.isConnected) return;
+  tile.classList.add('talking');
+  if (tile===speakerTile) return;
+  speakerTile=tile;
+  if (presentingId) refreshSpeaker();
+  layoutStage();
+},200);
 
 function fullState() {
   return !!(document.fullscreenElement || document.webkitFullscreenElement || stageRoot.classList.contains('page-full'));
@@ -2763,6 +4009,7 @@ function fullState() {
 function updateFullButton() {
   byId('mobileFull').textContent=fullState()?'Свернуть':'На весь экран';
   byId('fsBtn').title=fullState()?'Выйти из полноэкранного режима (F)':'На весь экран (F)';
+  if (view.full) { if (view.ownFull && !fullState()) { view.ownFull=false; leaveFull(); } return; }
   wakeHud();
 }
 document.addEventListener('fullscreenchange',updateFullButton);
@@ -2770,9 +4017,6 @@ document.addEventListener('webkitfullscreenchange',updateFullButton);
 async function toggleFullscreen() {
   const root=document.documentElement;
   if (stageRoot.classList.contains('page-full')) {
-    const tile=stageRoot.dataset.expandedTile;
-    if (tile && byId(tile)?.classList.contains('is-focused')) toggleTileExpand(tile);
-    delete stageRoot.dataset.expandedTile;
     stageRoot.classList.remove('page-full'); updateFullButton(); return;
   }
   if (document.fullscreenElement || document.webkitFullscreenElement) {
@@ -2785,10 +4029,6 @@ async function toggleFullscreen() {
   } catch {}
   // Keep the whole call and its audio in the same DOM on browsers without element fullscreen.
   stageRoot.classList.add('page-full');
-  if (document.querySelectorAll('.grid.multi .tile.remote').length && !presentation.classList.contains('expanded') && !document.querySelector('.is-focused')) {
-    stageRoot.dataset.expandedTile=document.querySelector('.grid.multi .tile.remote').id;
-    toggleTileExpand(stageRoot.dataset.expandedTile);
-  }
   updateFullButton();
   showToast('На весь экран вкладки. Коснитесь видео, чтобы вернуть кнопки.');
   cleanView();
@@ -2861,25 +4101,39 @@ function sourceLabel(track) {
 }
 
 function expandPresentation(expand) {
+  if (expand) view.camera=null;
   presentation.classList.toggle('expanded', expand && !presentation.hidden);
-  document.getElementById('screenPreview').tabIndex = expand ? -1 : 0;
-  document.getElementById('swapView').hidden = !expand;
+  document.getElementById('screenPreview').title = expand ? 'На весь экран' : 'Развернуть показ';
+  document.getElementById('swapView').hidden = document.getElementById('fullScreenShare').hidden = !expand;
   refreshSpeaker();
+  layoutStage();
   syncAnnotationTarget();
-  requestViews();
   wakeHud();
 }
 
 function refreshSpeaker() {
-  const local = presentingId === myPeerId;
-  const speaker = local
-    ? latestPeers.find(p => p.peerId !== myPeerId && !p.camOff && !peers.get(p.peerId)?.com42Hidden && !peers.get(p.peerId)?.interrupted)
-    : latestPeers.find(p => p.peerId === presentingId && !p.camOff);
-  const camera = speaker ? peers.get(speaker.peerId)?.videoEl.srcObject : local && !camOff ? localStream : null;
-  const show = !!camera && presentation.classList.contains('expanded');
-  document.getElementById('speakerPreview').hidden = !show;
-  speakerVideo.classList.toggle('mirrored', camera === localStream && facingMode === 'user');
-  bindPreview(speakerVideo, show ? camera : null);
+  const usable = p => p && !peers.get(p.peerId)?.com42Hidden && !peers.get(p.peerId)?.interrupted;
+  const others = latestPeers.filter(p => p.peerId !== myPeerId && usable(p));
+  // The window follows the voice. Before anyone speaks, show the presenter, or the guest to the presenter.
+  const speaking = others.find(p => peers.get(p.peerId)?.tileEl === speakerTile);
+  const speaker = speaking || others.find(p => p.peerId === presentingId) || others.find(p => !p.camOff) || others[0];
+  const entry = speaker && peers.get(speaker.peerId);
+  const preview = document.getElementById('speakerPreview');
+  const show = !!entry && view.share==='talk' && presentation.classList.contains('expanded');
+  preview.hidden = !show;
+  if (show) {
+    preview.dataset.tile = entry.tileEl.id;
+    document.getElementById('speakerName').textContent = speaker.name;
+    const box = byId('speakerFace'), live = speaker.camOff && entry.tileEl.classList.contains('live-avatar');
+    box.classList.toggle('live',live);
+    if (live) setFace(box,entry.avatar,speaker.name);
+    else {
+      box.life?.close(); box.life = null; delete box.dataset.face; box.replaceChildren();
+      if (speaker.camOff) { const icon = document.createElement('span'); icon.className = 'icon'; box.append(icon); setFace(icon,entry.avatar,speaker.name); }
+    }
+    animateFaces();
+  }
+  bindPreview(speakerVideo, show && !speaker.camOff ? entry.videoEl.srcObject : null);
 }
 
 function remotePresenters() {
@@ -2937,11 +4191,11 @@ function releaseCapture(stream) {
   for (const track of stream?.getTracks() || []) { track.onended = null; track.stop(); }
 }
 
-function reportShare(active) {
+function reportShare(active, newSource) {
   const peerId = myPeerId;
   shareStatus = shareStatus.then(async () => {
     if (!joined || peerId !== myPeerId) return;
-    const res = await api('status', { peerId, sharingScreen: active }).catch(() => null);
+    const res = await api('status', { peerId, sharingScreen: active, newSource }).catch(() => null);
     if (!res?.ok && active && peerId === myPeerId && screenStream) {
       stopScreenShare();
       showToast('Не удалось начать показ. Проверьте соединение.');
@@ -2971,7 +4225,7 @@ function stopScreenShare() {
   sendDisplay(null).catch(() => showToast('Не удалось вернуть видео. Переключите камеру.'));
   document.getElementById('scrBtn').classList.remove('active');
   reportShare(false);
-  clearAnnotations();
+  wipeStrokes();
   refreshPresentation();
   applyLocalMediaState();
 }
@@ -3012,9 +4266,9 @@ async function startScreenShare(surface) {
     candidate = null;
     releaseCapture(previous);
     track.onended = () => { if (screenStream?.getVideoTracks()[0] === track) stopScreenShare(); };
-    if (previous) clearAnnotations();
+    if (previous) wipeStrokes();
     document.getElementById('scrBtn').classList.add('active');
-    reportShare(true);
+    reportShare(true, !!previous);
     refreshPresentation();
     applyLocalMediaState();
     wakeHud();
@@ -3032,8 +4286,9 @@ async function startScreenShare(surface) {
 
 const canvas = document.getElementById('annotateCanvas');
 const ctx = canvas.getContext('2d');
-let drawMode = false, isDrawing = false, drawColor = '#ef4444', lastPt = null, renderedStrokeCount = 0;
-let latestStrokes = [];
+let drawMode = false, isDrawing = false, drawColor = '#ef4444', lastPt = null;
+let erasing = false, drawLocked = false, latestStrokes = [], strokeKey = '', pollCount = 0;
+const sentStrokes = new Map(), erasedStrokes = new Set(); // shown at once, until the relay's list agrees
 
 function getSharedScreenTile() {
   if (presentingId) return document.getElementById('screenPreview');
@@ -3050,11 +4305,23 @@ function redrawAllStrokes() {
   ctx.clearRect(0, 0, canvas.width, canvas.height);
   for (const s of latestStrokes) drawSegment(s);
 }
+// Lines are common and have no owner, so any of them may disappear at any time.
+function receiveStrokes(list, asked) {
+  const ids = new Set(list.map(s => s.id));
+  for (const id of erasedStrokes) if (!ids.has(id)) erasedStrokes.delete(id);
+  for (const [id, s] of sentStrokes) if (ids.has(id) || asked > s.acked) sentStrokes.delete(id);
+  latestStrokes = list.filter(s => !erasedStrokes.has(s.id)).concat([...sentStrokes.values()]);
+  const key = latestStrokes.length + ':' + latestStrokes.map(s => s.id).join();
+  if (key !== strokeKey) { strokeKey = key; redrawAllStrokes(); }
+}
+function mayDraw() { return latestPeers.find(p => p.peerId === myPeerId)?.canDraw !== false; }
+function drawRefused(r) { if (r?.status === 403) { showToast('Рисование для вас отключено'); return true; } }
 
 function syncAnnotationTarget() {
   const target = getSharedScreenTile();
   const drawBtn = document.getElementById('drawBtn');
-  if (drawBtn) drawBtn.style.opacity = target ? '' : '0.38';
+  if (drawBtn) drawBtn.style.opacity = target && mayDraw() ? '' : '0.38';
+  if (drawMode && target && !mayDraw()) { showToast('Организатор отключил вам рисование'); toggleDraw(); return; }
   if (!target) {
     if (drawMode) {
       drawMode = false;
@@ -3073,13 +4340,20 @@ function syncAnnotationTarget() {
   redrawAllStrokes();
 }
 
+// The canvas covers the picture itself, not the black bars around it: a mark must
+// sit on the same word in every window size.
 function resizeCanvas() {
-  const rect = canvas.getBoundingClientRect();
-  if (rect.width < 2 || rect.height < 2) return;
-  canvas.width = Math.max(1, Math.round(rect.width));
-  canvas.height = Math.max(1, Math.round(rect.height));
+  const box = canvas.parentElement, video = box?.querySelector('video');
+  const W = box?.clientWidth || 0, H = box?.clientHeight || 0;
+  if (canvas.style.display === 'none' || W < 2 || H < 2) return;
+  const ratio = video?.videoWidth ? video.videoWidth / video.videoHeight : W / H;
+  const w = Math.min(W, H * ratio), h = w / ratio;
+  Object.assign(canvas.style, { left: (W - w) / 2 + 'px', top: (H - h) / 2 + 'px', width: w + 'px', height: h + 'px' });
+  const cw = Math.max(1, Math.round(w)), ch = Math.max(1, Math.round(h));
+  if (canvas.width !== cw || canvas.height !== ch) { canvas.width = cw; canvas.height = ch; }
   redrawAllStrokes();
 }
+screenVideo.addEventListener('resize', resizeCanvas);
 window.addEventListener('resize', resizeCanvas);
 setTimeout(syncAnnotationTarget, 200);
 
@@ -3088,7 +4362,9 @@ function toggleDraw() {
     showToast('Рисовать можно только поверх расшаренного экрана');
     return;
   }
+  if (!drawMode && !mayDraw()) { showToast('Организатор отключил вам рисование'); return; }
   if (!drawMode && presentingId) expandPresentation(true);
+  if (drawMode) setEraser(false);
   drawMode = !drawMode;
   syncAnnotationTarget();
   canvas.classList.toggle('drawing', drawMode);
@@ -3097,31 +4373,81 @@ function toggleDraw() {
   wakeHud();
 }
 function setDrawColor(hex, el) {
+  setEraser(false);
   drawColor = hex;
   document.querySelectorAll('.swatch').forEach(s => s.classList.remove('sel'));
   if (el) el.classList.add('sel');
 }
+function setEraser(on) {
+  erasing = on;
+  byId('eraserBtn').setAttribute('aria-pressed', on);
+  canvas.classList.toggle('erasing', on);
+}
+let eraseQueue = [], eraseTimer = null;
+function eraseAlong(a, b) {
+  const W = canvas.width, H = canvas.height, reach = 14;
+  const steps = Math.max(1, Math.ceil(Math.hypot((b.x - a.x) * W, (b.y - a.y) * H) / 6));
+  const hit = latestStrokes.filter(s => {
+    const x1 = s.x1 * W, y1 = s.y1 * H, dx = s.x2 * W - x1, dy = s.y2 * H - y1, len = dx * dx + dy * dy;
+    for (let i = 0; i <= steps; i++) {
+      const px = (a.x + (b.x - a.x) * i / steps) * W, py = (a.y + (b.y - a.y) * i / steps) * H;
+      const t = len ? Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / len)) : 0;
+      if (Math.hypot(px - x1 - t * dx, py - y1 - t * dy) < reach) return true;
+    }
+    return false;
+  }).map(s => s.id);
+  if (!hit.length) return;
+  dropStrokes(hit);
+  eraseQueue.push(...hit);
+  eraseTimer ||= setTimeout(async () => {
+    const ids = eraseQueue; eraseQueue = []; eraseTimer = null;
+    const r = await annotate({ erase: ids });
+    if (!r?.ok) { ids.forEach(id => erasedStrokes.delete(id)); strokeKey = ''; drawRefused(r); }
+  }, 120);
+}
+function dropStrokes(ids) {
+  for (const id of ids) { erasedStrokes.add(id); sentStrokes.delete(id); }
+  latestStrokes = latestStrokes.filter(s => !erasedStrokes.has(s.id));
+  strokeKey = '';
+  redrawAllStrokes();
+}
+// One at a time: an erase must not overtake the line it removes.
+let annotateChain = Promise.resolve();
+function annotate(body) { return annotateChain = annotateChain.then(() => api('annotate', body)).catch(() => null); }
 function drawSegment(s) {
   ctx.strokeStyle = s.color || '#ef4444'; ctx.lineWidth = s.width || 3.5; ctx.lineCap = 'round';
   ctx.beginPath(); ctx.moveTo(s.x1 * canvas.width, s.y1 * canvas.height); ctx.lineTo(s.x2 * canvas.width, s.y2 * canvas.height); ctx.stroke();
 }
+function canvasPoint(e) {
+  const r = canvas.getBoundingClientRect();
+  return { x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height };
+}
 canvas.addEventListener('pointerdown', (e) => {
   if (!drawMode) return; isDrawing = true;
-  const r = canvas.getBoundingClientRect();
-  lastPt = { x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height };
+  lastPt = canvasPoint(e);
+  if (erasing) eraseAlong(lastPt, lastPt);
 });
 canvas.addEventListener('pointermove', (e) => {
   if (!isDrawing || !lastPt) return;
-  const r = canvas.getBoundingClientRect();
-  const pt = { x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height };
-  const stroke = { id: String(Date.now() + Math.random()), x1: lastPt.x, y1: lastPt.y, x2: pt.x, y2: pt.y, color: drawColor, width: 3.5 };
-  drawSegment(stroke); lastPt = pt;
-  api('annotate', { stroke }).catch(() => {});
+  const pt = canvasPoint(e), from = lastPt;
+  if (Math.hypot((pt.x - from.x) * canvas.width, (pt.y - from.y) * canvas.height) < 3) return;
+  lastPt = pt;
+  if (erasing) return eraseAlong(from, pt);
+  const stroke = { id: String(Date.now() + Math.random()), x1: from.x, y1: from.y, x2: pt.x, y2: pt.y, color: drawColor, width: 3.5, acked: Infinity };
+  sentStrokes.set(stroke.id, stroke); latestStrokes.push(stroke); drawSegment(stroke);
+  const { acked, ...body } = stroke;
+  annotate({ stroke: body }).then(r => {
+    if (r?.ok) { stroke.acked = pollCount; return; }
+    sentStrokes.delete(stroke.id); strokeKey = ''; drawRefused(r);
+  });
 });
 window.addEventListener('pointerup', () => { isDrawing = false; lastPt = null; });
-function clearAnnotations() {
-  ctx.clearRect(0, 0, canvas.width, canvas.height); renderedStrokeCount = 0;
-  api('annotate', { clear: true }).catch(() => {});
+window.addEventListener('pointercancel', () => { isDrawing = false; lastPt = null; });
+function wipeStrokes() { dropStrokes(latestStrokes.map(s => s.id)); }
+async function clearAnnotations() {
+  wipeStrokes();
+  const r = await annotate({ clear: true });
+  if (!r?.ok) { erasedStrokes.clear(); strokeKey = ''; drawRefused(r); }
 }
 
 function copyLink() {
@@ -3209,7 +4535,10 @@ function finishCleanup(showEnded, title, desc) {
   if (!saving && byId('saveRecording').hidden) closeSheet('recordDialog');
   stageRoot.classList.remove('clean','page-full');
   restoreCallView();
-  joined = false; isWaiting = false; clearTimeout(pollTimer); clearInterval(secTimer); clearTimeout(hudTimer); secTimer = null;
+  leaveFull(); closeViewMenu(); closeCamMenu(); pictures.clear();
+  Object.assign(view,{mode:'auto',big:null,camera:null,follow:false,duoSwap:false});
+  relayLost = false; relayFails = rejoinTries = 0;
+  joined = false; isWaiting = false; try { localStorage.removeItem('com42.call'); } catch {} clearTimeout(pollTimer); clearInterval(secTimer); clearTimeout(hudTimer); secTimer = null;
   if (acousticAnimId) { cancelAnimationFrame(acousticAnimId); acousticAnimId = null; }
   const acEl = document.getElementById('acousticStage'); if (acEl) acEl.classList.add('hidden');
   stageRoot.classList.remove('hud-idle');
@@ -3227,6 +4556,7 @@ function finishCleanup(showEnded, title, desc) {
   shareGeneration++;
   releaseCapture(screenStream);
   screenStream = null;
+  stopVoice(); meterVoice(null); rawMic?.stop(); rawMic = null; voiceBroken = false;
   if (localStream) { localStream.getTracks().forEach(t => t.stop()); localStream = null; }
   hideSelfPip(false);
   refreshPresentation();
@@ -3260,14 +4590,17 @@ function renderChat(notify) {
   }
 }
 
+let pollRun = 0;
 async function pollLoop() {
-  if (!joined) return;
-  const session = myPeerId;
+  if (!joined || rejoining) return;
+  const session = myPeerId, run = ++pollRun, asked = ++pollCount;
   try {
     const r = await api('poll?peerId=' + encodeURIComponent(myPeerId), undefined, 'GET');
+    if (session !== myPeerId || !joined || run !== pollRun) return;
+    noteRelay(!!r && r.status < 500);
     if (r && r.ok) {
       const data = await r.json();
-      if (session !== myPeerId || !joined) return;
+      if (session !== myPeerId || !joined || run !== pollRun) return;
       if (data.status === 'rejected') { finishCleanup(true, 'Вход отклонён', 'Хозяин встречи отклонил ваш запрос на вход.'); return; }
       if (data.status === 'waiting') { isWaiting = true; showWaitingScreen(data.hostPresent); }
       else {
@@ -3281,6 +4614,11 @@ async function pollLoop() {
           await handleSignal(sig).catch(() => {});
         }
         if (!joined || session !== myPeerId) return;
+        if (data.status === 'removed') {
+          if (data.ended) finishCleanup(true, 'Звонок завершён', 'Организатор завершил конференцию для всех.');
+          else rejoinCall();
+          return;
+        }
         if (typeof data.isHost === 'boolean') amHost = data.isHost;
         await syncPeers(data.peers || [], data.waiting || [], data.hostPeerId, data.waitingRoom);
         const msgs = data.messages || [];
@@ -3289,20 +4627,12 @@ async function pollLoop() {
         if (fresh.length) { fresh.forEach(id => ackedIds.add(id)); api('ack', { messageIds: fresh, status: 'read' }).catch(() => {}); }
         const hadPrev = chatLog.size > 0;
         if (rememberChat(msgs)) renderChat(hadPrev);
-        const strokes = data.strokes || [];
-        latestStrokes = strokes;
-        if (strokes.length === 0 && renderedStrokeCount > 0) { ctx.clearRect(0, 0, canvas.width, canvas.height); renderedStrokeCount = 0; }
-        else if (strokes.length > renderedStrokeCount) {
-          syncAnnotationTarget();
-          if (getSharedScreenTile()) {
-            for (let i = renderedStrokeCount; i < strokes.length; i++) drawSegment(strokes[i]);
-          }
-          renderedStrokeCount = strokes.length;
-        }
+        drawLocked = !!data.drawLocked;
+        receiveStrokes(data.strokes || [], asked);
       }
     }
   } catch (_) {}
-  if (joined && session === myPeerId) pollTimer = setTimeout(pollLoop, isWaiting ? 600 : (peers.size === 0 ? 500 : 650));
+  if (joined && session === myPeerId && run === pollRun && !rejoining) pollTimer = setTimeout(pollLoop, isWaiting ? 600 : (peers.size === 0 ? 500 : 650));
 }
 
 function leaveOnClose() {
@@ -3335,7 +4665,7 @@ function systemText(m) {
 function escapeHtml(s) { return String(s).replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c])); }
 
 // === Seamless Acoustic Stage Engine (Web Audio Analyser + 3D Stereo Panning + Silk Wave) ===
-let audioCtx = null, localAnalyser = null, localAudioData = null;
+let audioCtx = null, localSource = null, localAnalyser = null, localAudioData = null;
 let acousticAnimId = null, acousticTime = 0, localEnergy = 0.05;
 const spatialPositions = new Map(); // peerId -> { x, y }
 let draggingPeerId = null;
@@ -3354,9 +4684,10 @@ function attachLocalAnalyser(stream) {
   try {
     if (!stream || !stream.getAudioTracks().length) return;
     const ac = ensureAudioCtx(); if (!ac) return;
-    const src = ac.createMediaStreamSource(stream);
+    localSource?.disconnect();
+    const src = localSource = ac.createMediaStreamSource(stream);
     localAnalyser = ac.createAnalyser();
-    localAnalyser.fftSize = 256;
+    localAnalyser.fftSize = 1024;
     src.connect(localAnalyser);
     localAudioData = new Uint8Array(localAnalyser.frequencyBinCount);
   } catch (_) {}
@@ -3368,7 +4699,7 @@ function attachRemoteAnalyser(entry, stream) {
     const ac = ensureAudioCtx(); if (!ac) return;
     const src = ac.createMediaStreamSource(stream);
     const analyser = ac.createAnalyser();
-    analyser.fftSize = 256;
+    analyser.fftSize = 1024;
     entry.analyser = analyser;
     entry.audioData = new Uint8Array(analyser.frequencyBinCount);
     src.connect(analyser);
@@ -3389,9 +4720,9 @@ function measureEnergy(analyser, buf) {
 
 function isAcousticMode() {
   if (!joined || isWaiting) return false;
-  if (screenStream || !camOff) return false;
+  if (screenStream || !camOff || byId('localTile').classList.contains('live-avatar')) return false;
   for (const p of latestPeers) {
-    if (p.peerId !== myPeerId && (!p.camOff || p.sharingScreen)) return false;
+    if (p.peerId !== myPeerId && (!p.camOff || p.sharingScreen || peers.get(p.peerId)?.tileEl.classList.contains('live-avatar'))) return false;
   }
   return true;
 }
@@ -3418,7 +4749,7 @@ function resizeAcousticCanvas() {
 }
 window.addEventListener('resize', resizeAcousticCanvas);
 
-function drawAcousticOrb(cctx, x, y, baseR, energy, color, initials, label, sublabel) {
+function drawAcousticOrb(cctx, x, y, baseR, energy, color, initials, label, sublabel, icon) {
   for (let r = 3; r >= 1; r--) {
     const rad = baseR + r * (13 + energy * 28) + Math.sin(acousticTime * 2.4 + r) * 3;
     cctx.beginPath(); cctx.arc(x, y, rad, 0, Math.PI * 2);
@@ -3439,7 +4770,7 @@ function drawAcousticOrb(cctx, x, y, baseR, energy, color, initials, label, subl
   cctx.fillStyle = '#FFFFFF';
   cctx.font = '600 15px -apple-system, BlinkMacSystemFont, sans-serif';
   cctx.textAlign = 'center'; cctx.textBaseline = 'middle';
-  cctx.fillText(initials, x, y);
+  if (icon) drawIcon(cctx, icon, x, y, baseR + energy * 4 - 2); else cctx.fillText(initials, x, y);
 
   cctx.fillStyle = 'rgba(244,246,250,0.92)';
   cctx.font = '500 13px -apple-system, BlinkMacSystemFont, sans-serif';
@@ -3500,10 +4831,10 @@ function startAcousticLoop() {
         cctx.strokeStyle = grad; cctx.lineWidth = s === 0 ? 2.4 : 1.3; cctx.stroke();
       }
 
-      drawAcousticOrb(cctx, leftX, cy, 36, peerE, '#38BDF8', face(peerEntry?.avatar,peerName), peerName,
-        hasRemote ? (peerE > 0.16 ? 'говорит…' : 'в эфире') : (callingName ? 'вызов…' : 'подключите по ссылке'));
-      drawAcousticOrb(cctx, rightX, cy, 36, localEnergy, '#34D399', face(avatar,myName), myName + ' (Вы)',
-        pttActive ? 'рация (Space)' : (micMuted ? 'выкл · держи Space' : (localEnergy > 0.16 ? 'говорите…' : 'в эфире')));
+      drawAcousticOrb(cctx, leftX, cy, 36, peerE, '#38BDF8', initialsFor(peerName), peerName,
+        hasRemote ? (peerE > 0.16 ? 'говорит…' : 'в эфире') : (callingName ? 'вызов…' : 'подключите по ссылке'), iconOf(peerEntry?.tileEl));
+      drawAcousticOrb(cctx, rightX, cy, 36, localEnergy, '#34D399', initialsFor(myName), myName + ' (Вы)',
+        pttActive ? 'рация (Space)' : (micMuted ? 'выкл · держи Space' : (localEnergy > 0.16 ? 'говорите…' : 'в эфире')), iconOf(byId('localTile')));
     } else {
       const cx = w * 0.5, cy = h * 0.49;
       const rx = Math.min(w * 0.34, 280), ry = Math.min(h * 0.28, 150);
@@ -3541,7 +4872,7 @@ function startAcousticLoop() {
         const panPct = Math.round((pos.x - 0.5) * 200);
         const sub = item.isMe ? (micMuted && !pttActive ? 'выкл' : 'в эфире')
           : (Math.abs(panPct) < 8 ? 'Центр' : (panPct < 0 ? `L ${Math.abs(panPct)}%` : `R ${panPct}%`));
-        drawAcousticOrb(cctx, nx, ny, 28, e, col, face(item.isMe?avatar:item.entry.avatar,item.name), item.name, sub);
+        drawAcousticOrb(cctx, nx, ny, 28, e, col, initialsFor(item.name), item.name, sub, iconOf(item.isMe?byId('localTile'):item.entry.tileEl));
       });
     }
     acousticAnimId = requestAnimationFrame(frame);

@@ -9,6 +9,10 @@
       "custom_domain": true
     }
   ],
+  // Background replacement files for the call page; _headers there keeps them from contacting other sites.
+  "assets": {
+    "directory": "../../web/com42-guest/assets"
+  },
   "durable_objects": {
     "bindings": [
       {

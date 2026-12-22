@@ -12,6 +12,8 @@ async function endpoint(host) {
   page.setDefaultTimeout(8500);
   page.on('pageerror',e=>errors.push(e.message));
   page.on('console',m=>{if(m.type()==='warning') console.log(m.text().slice(0,100))});
+  // These tones are noise to the voice filter; com42-voice.mjs covers it.
+  await page.addInitScript(()=>localStorage.setItem('com42.voice','off'));
   await page.addInitScript(host=>{
     const media=async ({audio,video})=>{
       const stream=new MediaStream();
@@ -110,7 +112,7 @@ try {
   await a.waitForFunction(()=>{
     const e=[...peers.values()][0];
     return e.micSender.track===localStream.getAudioTracks()[0] && e.cameraSender.getParameters().encodings[0].active &&
-      e.micSender.getParameters().encodings[0].maxBitrate===32000;
+      e.micSender.getParameters().encodings[0].maxBitrate===64000;
   },null,{timeout:16000});
   await b.waitForFunction(async ()=>{
     const e=[...peers.values()][0];
@@ -124,9 +126,14 @@ try {
   await a.waitForFunction(()=>[...peers.values()][0].recovery);
   await a.evaluate(()=>toggleMic());
   assert(await a.evaluate(()=>!speechGraph && ![...peers.values()][0].recovery && micMuted));
+  // Packets sent just before muting are lost with the network; only the delayed speech could still arrive.
+  await a.waitForTimeout(150);
   await a.loss(0);
   await b.waitForTimeout(1300);
-  await a.evaluate(()=>{tone(450);toggleMic()});
+  // Unmuting lets through the last 40 ms of live sound, so the old tone ends before that.
+  await a.evaluate(()=>tone(450));
+  await a.waitForTimeout(150);
+  await a.evaluate(()=>toggleMic());
   await b.waitForFunction(()=>hz===450);
   assert(!await b.evaluate(()=>events.some(e=>e.state[0]===2100)));
   await a.evaluate(()=>executeLeave(true));

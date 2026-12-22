@@ -311,9 +311,41 @@ Focus belongs to the viewer. Request live video sized for the grid, full detail 
 
 Weak connections use the stage status area. Keep the microphone usable while reducing video. Distinguish waiting for connectivity, sending delayed speech and hearing delayed speech. Show **Пропустить** while local speech is queued or catching up. Muting discards queued microphone audio. Reuse the existing voice track sender for an affected listener so that delayed and current speech cannot play over each other.
 
+### COM42 call views (2026-12-22, local, not deployed)
+
+Approved sketch: `design/com42/call-layouts.html`. `layoutStage()` in `web/com42-guest/index.html` places every tile and the presentation, so a change of view moves the same video. Do not place tiles with CSS grid rules.
+
+- Two people: the other fills the window, the small window swaps them. Three and more: equal tiles, the last row centred, nine places on a computer and eight on a phone, the last one becomes **Ещё N**.
+- Large and strip: the strip is on the right on a wide stage and below on a phone. The presentation uses the same places and never lies under the dock.
+- Seats are stable. Only a hidden person who speaks takes a seat, from the one silent the longest. A green frame marks the voice.
+- Full view shows one person or the screen without controls, names or strip. Click or Esc returns to the previous view.
+- Animate a change of view, follow a window resize at once.
+- Controls return after a deliberate move of 24 px, not from jitter, and rest during a presentation too. Only the presenter keeps the stop button.
+- The connection notice appears for serious trouble that lasts 6 s, or at once when speech is delayed or the relay is unreachable.
+- Marks are placed on the picture, not on the bars around it. Drawing rights cover drawing and erasing together.
+
+- A tile without video shows a crossed camera beside the name, next to the crossed microphone.
+
+### COM42 live avatars (2026-12-22, local, not published)
+
+- 26 characters: people of different ages, animals and objects. Sample `design/com42/live-avatars.html`; engine `design/com42/live-avatars.js`, copied into the call page.
+- Three modes on the camera button and in the lobby: camera, live character filling the tile, black screen with the same character as a small still icon.
+- The listener's page draws the character. The mouth follows the received sound. No video is sent.
+- Calm speech moves the mouth and eyes and leaves the arms almost still. Gestures grow with a raised voice, judged on the speaker's computer from the plain microphone against that person's usual loudness, because clean voice levels the sound.
+- Crossed microphone and camera icons stay on other people's tiles while the controls rest; clean view hides them.
+- With reduced motion set in the system there are no gestures; the mouth and blinking remain.
+
+### COM42 background (2026-12-22, local, not published)
+
+- Fourth camera mode. The picker has two groups: **Свой фон** (**Размыть слабо**, **Размыть сильно**) first, then **Чужой фон**: the person's own picture, then photographs under **Дом**, **Офис**, **Пляж и море** and **Город**. Photographs are bright, believable places that could be the person's real room, office or holiday; no gloomy mountains or forests. No drawn or joke scenes here; characters cover that.
+- The picker shows the live result above the choices while the camera is on. **Готово** stays visible on low screens.
+- The outline is soft. The old room's colour is removed at the edge, the new room lends a little light and tone, and photographs are slightly out of focus.
+- Before the first finished frame others see a plain cover. A failure turns the camera off instead of showing the room.
+- A new call starts with the camera. The last character and background are preselected. The mode returns only in the same call.
+
 ### COM42 screen sharing (2026-12-21)
 
-The presenter keeps the camera stage and a live source card with the local source name, switch, stop and hide controls. The viewer starts with the shared image fitted to the stage and the speaker camera in the corner. Swap these views without changing the transmitted tracks. Fullscreen includes the picker, leave modal and chat. Remove focus when its owner leaves. A hidden browser call keeps its media active and identifies itself in the tab title. Restore on return to the tab, click or Escape.
+The presenter keeps the camera stage and a live source card with the local source name, switch, stop and hide controls. The viewer starts with the shared image and a strip of people; the speaker's window in the corner is the other view. Swap these views without changing the transmitted tracks. Fullscreen includes the picker, leave modal and chat. Remove focus when its owner leaves. A hidden browser call keeps its media active and identifies itself in the tab title. Restore on return to the tab, click or Escape.
 
 ## Web kit and app layout (`web/src/shell`, `web/src/apps`, `web/src/shared`) — added 2026-12-03
 

@@ -16,6 +16,8 @@ async function client(mac) {
   const page = await browser.newPage({ viewport: mac ? {width:766,height:585} : {width:360,height:740}, isMobile: !mac, hasTouch: !mac });
   page.setDefaultTimeout(10000);
   page.on('pageerror', e => errors.push(e.message));
+  // These tones are noise to the voice filter; com42-voice.mjs covers it.
+  await page.addInitScript(()=>localStorage.setItem('com42.voice','off'));
   await page.addInitScript(mac => {
     window.events = [];
     if (mac) window.webkit = {messageHandlers:{com42:{postMessage: m => events.push(m)}}};
@@ -99,6 +101,12 @@ async function sound(page, expected, video = true) {
   assert.fail(JSON.stringify({expected,start,s,errors}));
 }
 
+// The controls rest in a call; a deliberate mouse move brings them back.
+async function wake(page) {
+  await page.mouse.move(180,250); await page.mouse.move(280,300,{steps:3});
+  await page.waitForFunction(()=>!stageRoot.classList.contains('hud-idle'));
+}
+
 async function bounds(page, selector) {
   const bad = await page.locator(selector).evaluateAll(nodes => nodes.filter(n => {
     const b = n.getBoundingClientRect();
@@ -146,12 +154,15 @@ try {
   await host.evaluate(()=>{[...peers.values()][0].com42Hidden = true});
   assert.equal((await host.evaluate(stats)).muted,true);
   await host.evaluate(()=>{[...peers.values()][0].com42Hidden = false});
+  await wake(host);
   await host.click('#chatToggleBtn');
   for (const width of [721,766,890,940,1024,1440]) {
     await host.setViewportSize({width,height:585});
+    await host.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));  // the layout follows in the next frame
     await bounds(host,'.control-strip button, #collapseCapsuleBtn, .top-pill, .remote .tile-expand');
   }
   await host.setViewportSize({width:766,height:585});
+  await wake(host);
   await host.click('#collapseCapsuleBtn');
   assert.equal(await host.evaluate(()=>events.at(-1).type),'collapse_capsule');
   await host.setViewportSize({width:1,height:1});
@@ -163,12 +174,16 @@ try {
   await host.evaluate(()=>window.com42ToggleMic());
   await host.setViewportSize({width:766,height:585});
   await sound(guest,750);
-  await guest.click('#camBtn');
-  await host.click('#camBtn');
+  await wake(guest);
+  await guest.click('#camBtn'); await guest.click('#camMenu [data-cam=black]');
+  await wake(host);
+  await host.click('#camBtn'); await host.click('#camMenu [data-cam=black]');
   await guest.waitForFunction(()=>isAcousticMode());
   await Promise.all([sound(host,1500,false),sound(guest,750,false)]);
-  await host.click('#camBtn');
-  await guest.click('#camBtn');
+  await wake(host);
+  await host.click('#camBtn'); await host.click('#camMenu [data-cam=camera]');
+  await wake(guest);
+  await guest.click('#camBtn'); await guest.click('#camMenu [data-cam=camera]');
   await both();
   await guest.evaluate(()=>executeLeave(false));
   await host.waitForFunction(()=>peers.size===0);
@@ -184,6 +199,7 @@ try {
   await guest.evaluate(()=>{window.blockPlay=false; window.denyAudio=false});
   await guest.click('#audioUnlockBanner button');
   await sound(guest,750);
+  await wake(guest);
   await guest.click('#micBtn');
   await sound(host,1500,false);
   assert.deepEqual(errors,[]);

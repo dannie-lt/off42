@@ -44,6 +44,8 @@ async function peer(i) {
   const page=await browser.newPage({viewport:phone?{width:360,height:740}:{width:1120,height:720},isMobile:phone,hasTouch:phone});
   page.setDefaultTimeout(9000);
   page.on('pageerror',e=>errors.push(e.message));
+  // These tones are noise to the voice filter; com42-voice.mjs covers it.
+  await page.addInitScript(()=>localStorage.setItem('com42.voice','off'));
   await page.addInitScript(fixtures,i);
   await page.goto(url+(i?'?name=Peer'+i:'?autojoin=1&name=Host#hk='+randomUUID()));
   return page;
@@ -77,23 +79,23 @@ try {
   const host=await peer(0),phone=await peer(1);
   await host.waitForFunction(()=>joined&&amHost);
   await phone.tap('#pickAvatar');
-  assert.equal(await phone.locator('#avatarGrid button').count(),101);
-  await phone.locator('#avatarGrid button').nth(6).tap();
+  assert.equal(await phone.locator('#avatarGrid button').count(),27);
+  await phone.locator('#avatarGrid [data-kind=fox]').tap();
   await phone.tap('#applyAvatar');
   await phone.reload();
-  assert.equal(await phone.textContent('#lobbyAvatar'),'🦊');
+  assert.equal(await phone.evaluate(()=>byId('lobbyAvatar').life.kind),'fox');
   await phone.tap('#pickAvatar');
-  await phone.locator('#avatarGrid button').nth(10).tap();
+  await phone.locator('#avatarGrid [data-kind=avo]').tap();
   await phone.uncheck('#keepAvatar');
   await phone.tap('#applyAvatar');
-  assert.equal(await phone.evaluate(()=>localStorage.getItem('com42.avatar')),'6');
+  assert.equal(await phone.evaluate(()=>localStorage.getItem('com42.persona')),'fox');
   await connect(host,phone);
   const hostId=await host.evaluate(()=>myPeerId),phoneId=await phone.evaluate(()=>myPeerId);
-  await host.waitForFunction(id=>peers.get(id)?.avatar===10,phoneId);
-  await click(phone,'camBtn');
-  await host.waitForSelector('.remote.cam-off .avatar-circle');
-  assert.equal(await host.textContent('.remote .avatar-circle'),'🐯');
-  await click(phone,'camBtn');
+  await host.waitForFunction(id=>peers.get(id)?.avatar==='avo',phoneId);
+  await click(phone,'camBtn'); await phone.tap('#camMenu [data-cam=black]');
+  await host.waitForSelector('.remote.cam-off .avatar-circle svg');
+  assert.equal(await host.evaluate(()=>document.querySelector('.remote .avatar-circle').life.kind),'avo');
+  await click(phone,'camBtn'); await phone.tap('#camMenu [data-cam=camera]');
   await phone.waitForFunction(id=>peers.get(id)?.videoEl.videoWidth===1280,hostId);
   // Check decoded incoming sound at each endpoint, separately from the recording mix.
   for (const [page,id,hz] of [[phone,hostId,500],[host,phoneId,1000]]) {
@@ -130,7 +132,7 @@ try {
   assert(tiny.frames>1 && tiny.width===160 && tiny.kbps<small.kbps);
   console.log('100-person preset on a real connection',tiny);
   await third.evaluate(id=>{peers.get(id).requestedView=null;requestViews()},hostId);
-  assert.equal(await host.evaluate(id=>peers.get(id).micSender.getParameters().encodings[0].maxBitrate,phoneId),32000);
+  assert.equal(await host.evaluate(id=>peers.get(id).micSender.getParameters().encodings[0].maxBitrate,phoneId),64000);
   await phone.evaluate(()=>wakeHud());
   await phone.tap('#cleanBtn');
   await phone.waitForTimeout(340);
@@ -156,8 +158,16 @@ try {
   await phone.setViewportSize({width:390,height:760});
   await click(phone,'moreBtn');await shot(phone,'tools');
   await phone.locator('#moreDialog header button').tap();
+  // A second press on the large person fills the display, a tap returns.
   await phone.evaluate(()=>wakeHud());
   await phone.tap('#tile-'+hostId+' .tile-expand');
+  await phone.waitForFunction(()=>view.full && stageRoot.classList.contains('clean'));
+  await phone.waitForTimeout(400);
+  assert.deepEqual(await phone.evaluate(id=>{const r=byId('tile-'+id).getBoundingClientRect();return [r.left,r.top,r.width-innerWidth,r.height-innerHeight]},hostId),[0,0,0,0]);
+  await phone.touchscreen.tap(150,300);
+  await phone.waitForFunction(()=>!view.full && document.querySelector('.grid.focused'));
+  await phone.evaluate(()=>setView('grid'));
+  await phone.waitForFunction(()=>!document.querySelector('.grid.focused'));
   await third.evaluate(()=>executeLeave(false));
   await host.waitForFunction(()=>peers.size===1);
   await click(host,'recordBtn');await host.click('#recordOk');
@@ -202,7 +212,7 @@ try {
     for (let i=1;i<100;i++) {
       const t=document.createElement('div');t.id='fake-'+i;t.className='tile remote cam-off';
       t.innerHTML='<div class="cam-placeholder"><div class="avatar-circle"></div></div>';
-      t.querySelector('.avatar-circle').textContent=face(i,'Test');
+      t.querySelector('.avatar-circle').textContent='Т';
       grid.append(t);
     }
     updateGridMode();
@@ -212,8 +222,11 @@ try {
     await layout.waitForTimeout(200);
     assert(await layout.evaluate(()=>{
       const dock=byId('hudDock').getBoundingClientRect();
-      return document.querySelectorAll('#videoGrid .tile').length===100 &&
-        [...document.querySelectorAll('#videoGrid .tile')].every(el=>{
+      const shown=[...document.querySelectorAll('#videoGrid .tile:not(.offstage)')];
+      const more=byId('moreTiles');
+      return document.querySelectorAll('#videoGrid .tile').length===100 && !more.hidden &&
+        shown.length>=7 && shown.length<=8 && shown.length+Number(more.textContent.match(/\d+/)[0])===100 &&
+        [...shown,more].every(el=>{
           const r=el.getBoundingClientRect();
           return r.width>12&&r.height>12&&r.top>=0&&r.left>=0&&r.right<=innerWidth&&r.bottom<=dock.top+1;
         });

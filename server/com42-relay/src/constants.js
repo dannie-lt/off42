@@ -45,6 +45,8 @@ export const ONLINE_WINDOW = 45 * SECOND;
 export const IN_CALL_TTL = 60 * SECOND;
 export const PEER_STALE = 12 * SECOND;
 export const WAITING_STALE = 15 * SECOND;
+/** An admitted participant whose connection was lost may return without a new approval. */
+export const REJOIN_WINDOW = 10 * MINUTE;
 
 // --- Limits ---
 export const MAX_MESSAGE_CHARS = 4000;

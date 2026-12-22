@@ -13,12 +13,13 @@ const priv = (k, kid, alg) => JSON.stringify({ ...k.privateKey.export({ format: 
 const JWKS = { keys: [pub(rsa, "rsa-1", "RS256"), pub(ec, "ec-1", "ES256")] };
 export const ISSUER = "https://login.dannie.cc/realms/projects";
 
-// The call page is imported by the Worker as text (wrangler "Text" rule); Vite needs the same.
+// The Worker imports the call page and voice files as text and data (wrangler rules); Vite needs the same.
 const htmlAsText = {
   name: "html-as-text",
   enforce: "pre",
   load(id) {
-    if (id.endsWith(".html")) return `export default ${JSON.stringify(readFileSync(id, "utf8"))};`;
+    if (id.endsWith(".html") || id.endsWith(".txt")) return `export default ${JSON.stringify(readFileSync(id, "utf8"))};`;
+    if (id.endsWith(".bin")) return `export default Uint8Array.from(atob("${readFileSync(id, "base64")}"), c => c.charCodeAt(0)).buffer;`;
   },
 };
 
