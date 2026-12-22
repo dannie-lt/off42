@@ -311,7 +311,7 @@ Focus belongs to the viewer. Request live video sized for the grid, full detail 
 
 Weak connections use the stage status area. Keep the microphone usable while reducing video. Distinguish waiting for connectivity, sending delayed speech and hearing delayed speech. Show **Пропустить** while local speech is queued or catching up. Muting discards queued microphone audio. Reuse the existing voice track sender for an affected listener so that delayed and current speech cannot play over each other.
 
-### COM42 entering and interrupted calls (2026-12-22, local, not deployed)
+### COM42 entering and interrupted calls (2026-12-22)
 
 - In a browser the entry screen is always shown, with its button focused; `autojoin=1` skips it only inside an OFF42 app.
 - No microphone or camera stays on beyond what the controls show: push-to-talk ends with the window's focus, a late camera
@@ -319,7 +319,7 @@ Weak connections use the stage status area. Keep the microphone usable while red
 - Trouble with the server alone changes nothing in the picture: tiles, sound and the host stay. "Связь восстановлена" is
   shown only after a connection was really rebuilt.
 
-### COM42 call views (2026-12-22, local, not deployed)
+### COM42 call views (2026-12-22)
 
 Approved sketch: `design/com42/call-layouts.html`. `layoutStage()` in `web/com42-guest/index.html` places every tile and the presentation, so a change of view moves the same video. Do not place tiles with CSS grid rules.
 
@@ -351,7 +351,7 @@ Approved sketch: `design/com42/call-layouts.html`. `layoutStage()` in `web/com42
 - Before the first finished frame others see a plain cover. A failure turns the camera off instead of showing the room.
 - A new call starts with the camera. The last character and background are preselected. The mode returns only in the same call.
 
-### COM42 page language (2026-12-22, local, not deployed)
+### COM42 page language (2026-12-22)
 
 The language list stands under the title on the entry screen and at the end of **Ещё**. Languages are named in themselves. In Arabic only dialogs and the chat run right to left; the picture and the call controls keep their places. Phrases are keyed by the Russian text in `web/com42-guest/assets/lang/1/`; `web/test/com42-language.mjs` fails when one is missing.
 
