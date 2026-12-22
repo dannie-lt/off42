@@ -37,23 +37,29 @@ async function share(name, net, check) {
     const began = Date.now();
     await guest.waitForFunction(()=>screenVideo.videoWidth>0,null,{timeout:30000});
     console.log(name+', first picture after',((Date.now()-began)/1000).toFixed(1),'s');
-    const measure = async seconds => {
-      const read = ()=>host.evaluate(async()=>{ const e=[...peers.values()][0]; for (const s of (await e.screenSender.getStats()).values()) if (s.type==='outbound-rtp') return {bytes:s.bytesSent+s.headerBytesSent,frames:s.framesEncoded,width:s.frameWidth,qp:s.qpSum,codec:s.codecId,pressure:e.pressure||0}; });
-      const a = await read(); await host.waitForTimeout(seconds*1000); const b = await read();
-      return {kbps:Math.round((b.bytes-a.bytes)*8/1000/seconds),fps:+((b.frames-a.frames)/seconds).toFixed(1),width:b.width,qp:Math.round((b.qp-a.qp)/Math.max(1,b.frames-a.frames)),pressure:b.pressure,seen:await guest.evaluate(()=>screenVideo.videoWidth)};
-    };
+    // "picture" counts only what is sent together with frames. Between them the browser checks the link: ten packets
+    // every five seconds, which its statistics also put on the video's account.
+    const measure = async seconds => ({...await host.evaluate(async seconds=>{
+      const e=[...peers.values()][0], read=async()=>{ for (const s of (await e.screenSender.getStats()).values()) if (s.type==='outbound-rtp') return s; };
+      const a=await read(), end=performance.now()+seconds*1000; let last=a, picture=0;
+      while (performance.now()<end) { await new Promise(d=>setTimeout(d,50)); const n=await read(); if (n.framesSent>last.framesSent) picture+=n.bytesSent-last.bytesSent; last=n; }
+      const frames=last.framesEncoded-a.framesEncoded;
+      return {picture:+(picture*8/1000/seconds).toFixed(1),kbps:Math.round((last.bytesSent+last.headerBytesSent-a.bytesSent-a.headerBytesSent)*8/1000/seconds),
+        fps:+(frames/seconds).toFixed(1),width:last.frameWidth,qp:Math.round((last.qpSum-a.qpSum)/Math.max(1,frames)),pressure:e.pressure||0};
+    },seconds),seen:await guest.evaluate(()=>screenVideo.videoWidth)});
     await check(host,measure,(what,m)=>console.log(name+', '+what,JSON.stringify(m)));
   } finally { await browser.close(); link.close(); }
 }
 await Promise.all([
   share('Good link',{},async(host,measure,log)=>{
-    await host.waitForTimeout(5000);
+    await host.waitForFunction(()=>{ const e=[...peers.values()][0]; return e.screenSeen && !e.screenPace; },null,{timeout:20000});
+    await host.waitForTimeout(4000);
     const moving = await measure(6); log('scrolling',moving);
     await host.evaluate(()=>{ scrolling=false; });
     await host.waitForTimeout(6000);
     const still = await measure(10); log('still',still);
     assert.ok(moving.width===1920 && moving.fps>=12);
-    assert.ok(still.width===1920 && still.kbps<=8,'a still screen is almost free');
+    assert.ok(still.width===1920 && still.picture<=3 && still.kbps<=25,'a still screen is almost free');
     await host.evaluate(()=>{ scrolling=true; });
     await host.waitForFunction(()=>![...peers.values()][0].screenStill,null,{timeout:2500});
     await host.waitForTimeout(500);
