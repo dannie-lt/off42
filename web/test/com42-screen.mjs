@@ -39,11 +39,12 @@ async function share(name, net, check) {
     console.log(name+', first picture after',((Date.now()-began)/1000).toFixed(1),'s');
     // "picture" counts only what is sent together with frames. Between them the browser checks the link: ten packets
     // every five seconds, which its statistics also put on the video's account. A check
-    // may fall into the same 50 ms as a frame, so such a step is left out here and stays in the total, kbps.
+    // may fall, whole or in part, into the same 50 ms as a frame, and a still frame is one packet: steps of three
+    // packets and more are left out here and stay in the total, kbps.
     const measure = async seconds => ({...await host.evaluate(async seconds=>{
       const e=[...peers.values()][0], read=async()=>{ for (const s of (await e.screenSender.getStats()).values()) if (s.type==='outbound-rtp') return s; };
       const a=await read(), end=performance.now()+seconds*1000; let last=a, picture=0;
-      while (performance.now()<end) { await new Promise(d=>setTimeout(d,50)); const n=await read(); if (n.framesSent>last.framesSent && n.packetsSent-last.packetsSent<10) picture+=n.bytesSent-last.bytesSent; last=n; }
+      while (performance.now()<end) { await new Promise(d=>setTimeout(d,50)); const n=await read(); if (n.framesSent>last.framesSent && n.packetsSent-last.packetsSent<3) picture+=n.bytesSent-last.bytesSent; last=n; }
       const frames=last.framesEncoded-a.framesEncoded;
       return {picture:+(picture*8/1000/seconds).toFixed(1),kbps:Math.round((last.bytesSent+last.headerBytesSent-a.bytesSent-a.headerBytesSent)*8/1000/seconds),
         fps:+(frames/seconds).toFixed(1),width:last.frameWidth,qp:Math.round((last.qpSum-a.qpSum)/Math.max(1,frames)),pressure:e.pressure||0};
@@ -51,10 +52,20 @@ async function share(name, net, check) {
     await check(host,measure,(what,m)=>console.log(name+', '+what,JSON.stringify(m)));
   } finally { await browser.close(); link.close(); }
 }
+// Full size and no lowered frame rate for so long without a break.
+const steady = async (host,ms,timeout) => {
+  await host.evaluate(()=>{ window.fullSince=0; });
+  await host.waitForFunction(ms=>{
+    const e=[...peers.values()][0], full=e.screenSeen && !e.screenPace && !e.screenPause && (e.screenShrink||1)===1;
+    if (!full) window.fullSince=0; else window.fullSince||=performance.now();
+    return window.fullSince && performance.now()-window.fullSince>ms;
+  },ms,{timeout});
+};
 // Alone first: three software encoders at once make the browser underestimate even a perfect link.
-await share('Good link',{},async(host,measure,log)=>{
+const part=process.argv[2];
+if (part!=='weak') await share('Good link',{},async(host,measure,log)=>{
     // The start is slower while the browser learns the link; within 20 s the full rate must come and stay.
-    await host.waitForFunction(()=>{ const e=[...peers.values()][0]; if (!e.screenSeen || e.screenPace) window.fullSince=0; else window.fullSince||=performance.now(); return window.fullSince && performance.now()-window.fullSince>7000; },null,{timeout:20000});
+    await steady(host,7000,20000);
     const moving = await measure(6); log('scrolling',moving);
     await host.evaluate(()=>{ scrolling=false; });
     await host.waitForTimeout(6000);
@@ -67,17 +78,16 @@ await share('Good link',{},async(host,measure,log)=>{
     const again = await measure(4); log('scrolling again',again);
     assert.ok(again.fps>=12,'movement is smooth again at once');
   });
-await Promise.all([
+if (part!=='good') await Promise.all([
   share('400 kbit/s',{rate:400000,delay:20},async(host,measure,log)=>{
     // The full picture is too large for the start, then the text comes back at its own size.
     await host.waitForTimeout(45000);
-    await host.waitForFunction(()=>{ const e=[...peers.values()][0]; return (e.screenShrink||1)===1 && !e.screenPause && e.screenSeen && !e.screenPace; },null,{timeout:80000});
+    await steady(host,3000,80000);
     const text = await measure(6); log('scrolling text',text);
     assert.ok(text.width===1920 && text.seen===1920 && text.qp<=110,'full size and sharp');
   }),
   share('700 kbit/s',{rate:700000,delay:20},async(host,measure,log)=>{
-    await host.waitForFunction(()=>{ const e=[...peers.values()][0]; return e.screenSeen && !e.screenPace && (e.screenShrink||1)===1; },null,{timeout:40000});
-    await host.waitForTimeout(3000);
+    await steady(host,5000,40000);
     const text = await measure(5); log('scrolling text',text);
     assert.ok(text.width===1920 && text.fps>=6 && text.qp<=110,'text is sharp');
     await host.evaluate(()=>{ busy=true; });
@@ -86,7 +96,7 @@ await Promise.all([
     assert.ok(weak.width===1920 && weak.seen===1920,'full size');
     assert.ok(weak.fps>=.5 && weak.fps<=8,'fewer frames instead of a blurred picture');
     await host.evaluate(()=>{ busy=false; });
-    await host.waitForFunction(()=>![...peers.values()][0].screenPace,null,{timeout:40000});
+    await steady(host,3000,40000);
     const back = await measure(4); log('text again',back);
     assert.ok(back.width===1920 && back.qp<=110);
   })

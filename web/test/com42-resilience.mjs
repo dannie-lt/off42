@@ -171,6 +171,8 @@ const parts = {
     const relay = async () => {
       const child = spawn('npx',['wrangler','dev','--local','--ip','127.0.0.1','--port',String(port),'--inspector-port','0','--env-file','.dev.vars.example','--persist-to',dir],
         {cwd:fileURLToPath(new URL('../../server/com42-relay',import.meta.url)),stdio:'ignore',detached:true});
+      // Another part may fail first and end the process: do not leave this relay on the port.
+      process.once('exit',()=>{ try { process.kill(-child.pid,'SIGTERM'); } catch {} });
       for (let i=0;i<60;i++) { if (await fetch(origin+'/api/health').then(r=>r.ok).catch(()=>false)) return child; await wait(500); }
       throw new Error('the relay did not start');
     };
