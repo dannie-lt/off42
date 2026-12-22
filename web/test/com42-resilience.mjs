@@ -14,7 +14,7 @@ const browser = await chromium.launch({args:['--use-fake-ui-for-media-stream','-
 const wait = ms => new Promise(done=>setTimeout(done,ms));
 
 async function open(url, app) {
-  const page = await (await browser.newContext({viewport:{width:900,height:640}})).newPage();
+  const page = await (await browser.newContext({locale:'ru-RU',viewport:{width:900,height:640}})).newPage();
   page.on('pageerror',e=>{ throw e; });
   await page.addInitScript(app=>{
     localStorage.setItem('com42.voice','off');

@@ -41,7 +41,7 @@ function fixtures(index) {
 }
 async function peer(i) {
   const phone=i===1;
-  const page=await browser.newPage({viewport:phone?{width:360,height:740}:{width:1120,height:720},isMobile:phone,hasTouch:phone});
+  const page=await browser.newPage({locale:'ru-RU',viewport:phone?{width:360,height:740}:{width:1120,height:720},isMobile:phone,hasTouch:phone});
   page.setDefaultTimeout(9000);
   page.on('pageerror',e=>errors.push(e.message));
   // These tones are noise to the voice filter; com42-voice.mjs covers it.

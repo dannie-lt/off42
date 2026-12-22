@@ -18,7 +18,7 @@ const room = 'http://127.0.0.1:8787/join/voice-' + randomUUID();
 const browser = await chromium.launch({args:['--use-fake-device-for-media-stream','--deny-permission-prompts','--autoplay-policy=no-user-gesture-required']});
 const errors = [];
 async function person(url, sample) {
-  const page = await (await browser.newContext({viewport:{width:900,height:640}})).newPage();
+  const page = await (await browser.newContext({locale:'ru-RU',viewport:{width:900,height:640}})).newPage();
   page.setDefaultTimeout(15000);
   page.on('pageerror',e=>errors.push(e.message));
   await page.addInitScript(()=>{ if (location.search.includes('autojoin=1')) window.Com42Android={post(){}}; }); // the app's bridge

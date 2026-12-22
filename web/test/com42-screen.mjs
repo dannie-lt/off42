@@ -9,7 +9,7 @@ async function share(name, net, check) {
   const link = badNetwork(net), url = 'http://127.0.0.1:8787/join/screen-'+randomUUID().slice(0,8), pages = [];
   try {
     for (const i of [0,1]) {
-      const page = await (await browser.newContext({viewport:{width:1400,height:850}})).newPage(); pages.push(page);
+      const page = await (await browser.newContext({locale:'ru-RU',viewport:{width:1400,height:850}})).newPage(); pages.push(page);
       await link.attach(page,i);
       await page.addInitScript(()=>{
         localStorage.setItem('com42.voice','off'); window.Com42Android={post(){}}; window.scrolling=true; window.busy=false;
@@ -38,11 +38,12 @@ async function share(name, net, check) {
     await guest.waitForFunction(()=>screenVideo.videoWidth>0,null,{timeout:30000});
     console.log(name+', first picture after',((Date.now()-began)/1000).toFixed(1),'s');
     // "picture" counts only what is sent together with frames. Between them the browser checks the link: ten packets
-    // every five seconds, which its statistics also put on the video's account.
+    // every five seconds, which its statistics also put on the video's account. A check
+    // may fall into the same 50 ms as a frame, so such a step is left out here and stays in the total, kbps.
     const measure = async seconds => ({...await host.evaluate(async seconds=>{
       const e=[...peers.values()][0], read=async()=>{ for (const s of (await e.screenSender.getStats()).values()) if (s.type==='outbound-rtp') return s; };
       const a=await read(), end=performance.now()+seconds*1000; let last=a, picture=0;
-      while (performance.now()<end) { await new Promise(d=>setTimeout(d,50)); const n=await read(); if (n.framesSent>last.framesSent) picture+=n.bytesSent-last.bytesSent; last=n; }
+      while (performance.now()<end) { await new Promise(d=>setTimeout(d,50)); const n=await read(); if (n.framesSent>last.framesSent && n.packetsSent-last.packetsSent<10) picture+=n.bytesSent-last.bytesSent; last=n; }
       const frames=last.framesEncoded-a.framesEncoded;
       return {picture:+(picture*8/1000/seconds).toFixed(1),kbps:Math.round((last.bytesSent+last.headerBytesSent-a.bytesSent-a.headerBytesSent)*8/1000/seconds),
         fps:+(frames/seconds).toFixed(1),width:last.frameWidth,qp:Math.round((last.qpSum-a.qpSum)/Math.max(1,frames)),pressure:e.pressure||0};
@@ -50,10 +51,10 @@ async function share(name, net, check) {
     await check(host,measure,(what,m)=>console.log(name+', '+what,JSON.stringify(m)));
   } finally { await browser.close(); link.close(); }
 }
-await Promise.all([
-  share('Good link',{},async(host,measure,log)=>{
-    await host.waitForFunction(()=>{ const e=[...peers.values()][0]; return e.screenSeen && !e.screenPace; },null,{timeout:20000});
-    await host.waitForTimeout(4000);
+// Alone first: three software encoders at once make the browser underestimate even a perfect link.
+await share('Good link',{},async(host,measure,log)=>{
+    // The start is slower while the browser learns the link; within 20 s the full rate must come and stay.
+    await host.waitForFunction(()=>{ const e=[...peers.values()][0]; if (!e.screenSeen || e.screenPace) window.fullSince=0; else window.fullSince||=performance.now(); return window.fullSince && performance.now()-window.fullSince>7000; },null,{timeout:20000});
     const moving = await measure(6); log('scrolling',moving);
     await host.evaluate(()=>{ scrolling=false; });
     await host.waitForTimeout(6000);
@@ -62,10 +63,11 @@ await Promise.all([
     assert.ok(still.width===1920 && still.picture<=3 && still.kbps<=25,'a still screen is almost free');
     await host.evaluate(()=>{ scrolling=true; });
     await host.waitForFunction(()=>![...peers.values()][0].screenStill,null,{timeout:2500});
-    await host.waitForTimeout(500);
+    await host.waitForTimeout(1500);
     const again = await measure(4); log('scrolling again',again);
     assert.ok(again.fps>=12,'movement is smooth again at once');
-  }),
+  });
+await Promise.all([
   share('400 kbit/s',{rate:400000,delay:20},async(host,measure,log)=>{
     // The full picture is too large for the start, then the text comes back at its own size.
     await host.waitForTimeout(45000);

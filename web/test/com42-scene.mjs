@@ -28,7 +28,7 @@ function devices() {
   };
 }
 async function person(index) {
-  const context = await browser.newContext({viewport:{width:1100,height:720}});
+  const context = await browser.newContext({locale:'ru-RU',viewport:{width:1100,height:720}});
   contexts.push(context);
   const page = await context.newPage();
   page.setDefaultTimeout(20000);

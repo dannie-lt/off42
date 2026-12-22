@@ -63,7 +63,7 @@ function fixtures(index) {
 }
 
 async function participant(index) {
-  const page = await browser.newPage({viewport: index===2 ? {width:390,height:760} : {width:1050,height:650}});
+  const page = await browser.newPage({locale:'ru-RU',viewport: index===2 ? {width:390,height:760} : {width:1050,height:650}});
   page.setDefaultTimeout(12000);
   page.on('pageerror',e=>errors.push(e.message));
   // These tones are noise to the voice filter; com42-voice.mjs covers it.

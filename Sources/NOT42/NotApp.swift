@@ -645,6 +645,17 @@ final class NoteStore: ObservableObject {
         savePrefs(); reload()
     }
 
+    /// Colours and pins that came with imported notes.
+    func mark(_ items: [(url: URL, tint: NoteTint, pinned: Bool)]) {
+        let marked = items.filter { $0.tint != .none || $0.pinned }
+        guard !marked.isEmpty else { return }
+        for it in marked {
+            if it.tint != .none { prefs.tints[it.url.lastPathComponent] = it.tint }
+            if it.pinned { prefs.pinned.insert(it.url.lastPathComponent) }
+        }
+        savePrefs(); reload()
+    }
+
     func setTint(_ note: NoteItem, tint: NoteTint) {
         prefs.tints[note.fileName] = tint
         savePrefs(); reload()
@@ -2695,6 +2706,7 @@ final class NotAppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidatio
     }
 
     @objc private func importNotes() { NotFiles.runImportPanel(wall: NotSelection.wallId) }
+    @objc private func importAppleNotes() { NotFiles.importAppleNotes() }
     @objc private func exportNoteMarkdown() { if let n = NotSelection.note { NotFiles.exportNote(n, as: .markdown) } }
     @objc private func exportNotePDF() { if let n = NotSelection.note { NotFiles.exportNote(n, as: .pdf) } }
     @objc private func exportNoteText() { if let n = NotSelection.note { NotFiles.exportNote(n, as: .text) } }
@@ -2749,6 +2761,7 @@ final class NotAppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidatio
         fileMenu.addItem(item(L("Group Cards"), .newGroup, "g", [.command, .option]))
         fileMenu.addItem(.separator())
         fileMenu.addItem(action(L("Import…"), #selector(importNotes), "i", [.command, .shift]))
+        fileMenu.addItem(action(L("Import from Apple Notes…"), #selector(importAppleNotes)))
         let exportNote = NSMenuItem(title: L("Export Note"), action: nil, keyEquivalent: "")
         let exportMenu = NSMenu(title: L("Export Note"))
         exportMenu.addItem(action(L("Markdown (.md)…"), #selector(exportNoteMarkdown)))

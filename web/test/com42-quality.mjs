@@ -17,7 +17,7 @@ async function run({name,net:options,sharp,width,holes}) {
   const net = badNetwork(options), url = 'http://127.0.0.1:8787/join/quality-'+randomUUID().slice(0,8), pages = [];
   try {
     for (const i of [0,1]) {
-      const page = await (await browser.newContext({viewport:{width:1280,height:760}})).newPage(); pages.push(page);
+      const page = await (await browser.newContext({locale:'ru-RU',viewport:{width:1280,height:760}})).newPage(); pages.push(page);
       await net.attach(page,i);
       await page.addInitScript(()=>{ localStorage.setItem('com42.voice','off'); window.Com42Android={post(){}}; });
       await page.goto(url+'?autojoin=1&name=P'+i+(i?'':'#hk='+randomUUID()));

@@ -573,9 +573,30 @@ struct CallWebView: NSViewRepresentable {
                 decisionHandler(.grant)
             }
         }
+        /// What the page is about to share: "monitor" for the whole screen, anything else for a window.
+        var shareSurface = ""
+
+        #if !APP_STORE
+        /// Without an answer WebKit offers windows only. The question has no public API, so the App Store variant leaves
+        /// it out and the page does not show "Entire screen" there. 0 refuses, 1 offers screens, 2 offers windows; the
+        /// system still asks the user which one.
+        @objc(_webView:requestDisplayCapturePermissionForOrigin:initiatedByFrame:withSystemAudio:decisionHandler:)
+        func webView(_ webView: WKWebView, requestDisplayCaptureFor origin: WKSecurityOrigin, initiatedByFrame frame: WKFrameInfo,
+                     withSystemAudio audio: Bool, decisionHandler: @escaping (Int) -> Void) {
+            guard frame.isMainFrame, origin.protocol == "https", origin.host == "com.off42.cc",
+                  origin.port == 0 || origin.port == 443 else { decisionHandler(0); return }
+            decisionHandler(shareSurface == "monitor" ? 1 : 2)
+        }
+        static let sharesScreens = true
+        #else
+        static let sharesScreens = false
+        #endif
+
         func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
             guard message.frameInfo.isMainFrame, message.webView === callMenu.webView,
                   let dict = message.body as? [String: Any], let type = dict["type"] as? String else { return }
+            // At once, not on the next turn: the question about the screen follows this message immediately.
+            if type == "share_source" { shareSurface = dict["surface"] as? String ?? ""; return }
             DispatchQueue.main.async {
                 guard self.callMenu.webView != nil else { return }
                 if type == "call_ended" {
@@ -614,7 +635,7 @@ struct CallWebView: NSViewRepresentable {
 
     static func installBearer(in ucc: WKUserContentController) {
         ucc.removeAllUserScripts()
-        ucc.addUserScript(WKUserScript(source: "window.COM42_MENU_BAR = true;", injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        ucc.addUserScript(WKUserScript(source: "window.COM42_MENU_BAR = true; window.COM42_SCREENS = \(Coordinator.sharesScreens);", injectionTime: .atDocumentStart, forMainFrameOnly: true))
         let acc = OFF42AccountStore.shared.account
         guard acc.isSignedIn, OFF42AccountStore.secondsLeft(acc.sessionToken) > 20,
               let js = bearerScript(acc.sessionToken) else { return }

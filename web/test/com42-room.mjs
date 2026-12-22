@@ -9,7 +9,7 @@ async function call(mode, check) {
   const url = 'http://127.0.0.1:8787/join/room-'+randomUUID().slice(0,8), pages = [], errors = [];
   try {
     for (const i of [0,1]) {
-      const page = await (await browser.newContext({viewport:{width:1000,height:680}})).newPage(); pages.push(page);
+      const page = await (await browser.newContext({locale:'ru-RU',viewport:{width:1000,height:680}})).newPage(); pages.push(page);
       page.on('pageerror',e=>errors.push(e.message));
       await page.addInitScript(({i,mode})=>{
         localStorage.setItem('com42.voice','off'); window.Com42Android={post(){}};

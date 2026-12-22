@@ -76,7 +76,7 @@ global `window.COM42_BEARER` (document-start user script); the page exchanges it
 `{"ok": true}`.
 
 ### `GET /api/ice[?room=<slug>]`  — account token, or room token with `room`
-`{"iceServers": [...], "turnEnabled": bool}` — Cloudflare TURN credentials (24 h) when configured, else STUN only.
+`{"iceServers": [...], "turnEnabled": bool}` — Cloudflare TURN credentials (12 h) when configured, else STUN only. At most 120 requests in 10 minutes from one address get TURN.
 
 ## Directory, presence and calls — account token only
 
@@ -125,7 +125,7 @@ Being admitted to the call opens the chat.
 | `POST ack` | recipients | `{"messageIds": [id, …] (≤ 500), "status": "delivered" \| "read"}` | `{"ok", "status", "purgedCount"}`. Ids the caller is not a recipient of are ignored. The message (and its file) is deleted once **every** intended recipient has acked at least `delivered`. |
 | `POST react` | members who can see the message | `{"messageId", "emoji" (≤ 16)}` | `{"ok", "reactions": {emoji: [name, …]}}` — toggles the caller's reaction. 404 `not_found`, 400 `bad_request`. |
 | `POST delete-msg` | the author or the host | `{"messageId"}` | `{"ok"}`; deletes message, file and receipt. 404 `not_found`, 403 `forbidden`. |
-| `POST file` | any member | `{"fileId"?: id, "fileName", "mimeType", "dataBase64"}` | `{"ok", "fileId", "sizeBytes"}`. ≤ 8 MiB decoded → else 413 `file_too_large`; 400 `empty_file`; reusing someone else's or an attached file id → 409 `id_taken`. Attach it with `send` within 24 h or it is deleted. |
+| `POST file` | any member | `{"fileId"?: id, "fileName", "mimeType", "dataBase64"}` | `{"ok", "fileId", "sizeBytes"}`. ≤ 8 MiB decoded → else 413 `file_too_large`; 413 `room_storage_full` when the room's files reach 512 MiB; 400 `empty_file`; reusing someone else's or an attached file id → 409 `id_taken`. Attach it with `send` within 24 h or it is deleted. |
 | `GET file/<fileId>` | the uploader and the message's recipients | — | `{"ok", "fileId", "fileName", "mimeType", "dataBase64"}`; anyone else 404 `not_found`. |
 | `GET poll?chatOnly=1` | any member | — | `{"ok", "status": "chat", "activeCallPeers", "messages": [Message \| SystemNote], "receipts": {id: "sent" \| "delivered" \| "read"} (the caller's own messages), "closed", "isHost"}` |
 
@@ -158,14 +158,14 @@ every action naming a peer as "own" (`peerId`, `from`, `actorId`) must be one of
 | Action | Body | Answer / rules |
 | --- | --- | --- |
 | `POST join` | `{"peerId", "sender"?: name, "micMuted"?, "camOff"?}` | `{"ok", "status": "admitted", "peers": [Peer], "waiting": [Waiting] (moderators), "hostPeerId", "isHost", "waitingRoom"}` or `{"ok", "status": "waiting", "hostPresent", "hostName", "waitingRoom"}`. Non-hosts wait while the waiting room is on or the host has not yet arrived. Joining again with the same `peerId` resumes the place in the call. A room whose guest creator registered no host key and has been away for 2 minutes gets the next person as host when the call is empty. 409 `peer_taken`, 400 `bad_peer`. |
-| `GET poll?peerId=<id>&ack=<n>` (alias `GET state`) | — | `ack` (optional): `n` of the last signal handled, 0 at first; signals are then repeated until confirmed. Without it they are sent once. `status` `admitted`: `{"peers", "lost": [peerId] (silent for 12-72 s, their media may still flow), "waiting", "hostPeerId", "isHost", "waitingRoom", "signals": [Signal], "messages", "strokes", "drawLocked", "closed"}`; `waiting`; `rejected`; `removed` (with pending `signals`; `ended` when the call was ended for everyone). An admitted person dropped without leaving may `join` again within 10 minutes without approval. Keeps the peer alive (dropped after 12 s without polls; waiting after 15 s). 403 `not_your_peer`. |
+| `GET poll?peerId=<id>&ack=<n>` (alias `GET state`) | — | `ack` (optional): `n` of the last signal handled, 0 at first; signals are then repeated until confirmed. `strokes` (optional): the `strokesRev` last seen; the drawing is sent only when it differs. Without it they are sent once. `status` `admitted`: `{"peers", "lost": [peerId] (silent for 12-72 s, their media may still flow), "waiting", "hostPeerId", "isHost", "waitingRoom", "signals": [Signal], "messages", "strokes", "drawLocked", "closed"}`; `waiting`; `rejected`; `removed` (with pending `signals`; `ended` when the call was ended for everyone). An admitted person dropped without leaving may `join` again within 10 minutes without approval. Keeps the peer alive (dropped after 12 s without polls; waiting after 15 s). 403 `not_your_peer`. |
 | `POST status` | `{"peerId", "sharingScreen"?, "micMuted"?, "camOff"?}` | `{"ok"}`; 403 `not_your_peer` |
 | `POST signal` | `{"id"?: string (a repeat with the same id is ignored), "from": ownPeerId, "to": peerId, "type": "offer" \| "answer" \| "ice" \| "reaction" \| "renew" (asks for a new offer), "payload": string (≤ 64000)}` | `{"ok"}`; 403 `not_your_peer`, 400 `bad_signal` |
 | `POST leave` | `{"peerId", "endForAll"?: bool}` | `{"ok", "hostPeerId"}`; `endForAll` only by the host (or anyone when the host is not in the call) |
 | `POST admit` | `{"actorId": ownPeerId, "targetId", "allow"?: bool (default true)}` or `{"actorId", "admitAll": true}` | `{"ok"}` / `{"ok", "admitted": n}`; 403 `host_only`, 404 `not_waiting` |
 | `POST waiting-room` | `{"actorId", "enabled": bool}` | `{"ok", "waitingRoom"}`; 403 `host_only` |
 | `POST moderate` | `{"actorId", "targetId", "action": "kick" \| "force_mute" \| "stop_share" \| "draw_off" \| "draw_on"}`, or for everyone but moderators `{"actorId", "action": "draw_lock" \| "draw_unlock"}` | `{"ok"}`; 403 `host_only` (nobody but the host may act on the host), 404 `not_found`, 400 `unknown_action` |
-| `POST annotate` | `{"stroke": {"id", "x1", "y1", "x2", "y2", "color", "width"}}` or `{"erase": [strokeId]}` or `{"clear": true}`. Strokes have no owner. | `{"ok"}`; 403 `not_in_call`, `draw_disabled`. The relay also clears strokes when a presenter's `status` turns `sharingScreen` off or carries `newSource: true`. |
+| `POST annotate` | `{"stroke": {"id", "x1", "y1", "x2", "y2", "color", "width"}}` or `{"strokes": [stroke]}` or `{"erase": [strokeId]}` or `{"clear": true}`. Strokes have no owner. | `{"ok"}`; 403 `not_in_call`, `draw_disabled`. The relay also clears strokes when a presenter's `status` turns `sharingScreen` off or carries `newSource: true`. |
 
 Call moderators (`admit`, `waiting-room`, `moderate`): the host's own peer; when the host is not in the call, any
 admitted peer (equal rights).

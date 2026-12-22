@@ -351,6 +351,10 @@ Approved sketch: `design/com42/call-layouts.html`. `layoutStage()` in `web/com42
 - Before the first finished frame others see a plain cover. A failure turns the camera off instead of showing the room.
 - A new call starts with the camera. The last character and background are preselected. The mode returns only in the same call.
 
+### COM42 page language (2026-12-22, local, not deployed)
+
+The language list stands under the title on the entry screen and at the end of **Ещё**. Languages are named in themselves. In Arabic only dialogs and the chat run right to left; the picture and the call controls keep their places. Phrases are keyed by the Russian text in `web/com42-guest/assets/lang/1/`; `web/test/com42-language.mjs` fails when one is missing.
+
 ### COM42 screen sharing (2026-12-21)
 
 The presenter keeps the camera stage and a live source card with the local source name, switch, stop and hide controls. The viewer starts with the shared image and a strip of people; the speaker's window in the corner is the other view. Swap these views without changing the transmitted tracks. Fullscreen includes the picker, leave modal and chat. Remove focus when its owner leaves. A hidden browser call keeps its media active and identifies itself in the tab title. Restore on return to the tab, click or Escape.

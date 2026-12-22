@@ -65,7 +65,7 @@ per 10 minutes per IP address and room.
 | Name | Kind | Purpose |
 | --- | --- | --- |
 | `ROOM_TOKEN_SECRET` | secret, required | HMAC key for room tokens (at least 32 characters, e.g. `openssl rand -base64 48`). Without it guests cannot join and room tokens are refused (503). Rotating it ends every guest's current room token (they get a new one by reopening the link; a guest organizer is recognised again by the host key). |
-| `CF_TURN_KEY_ID`, `CF_TURN_API_TOKEN` | secrets, optional | Cloudflare Realtime TURN key; `/api/ice` then returns TURN credentials (24 h) to callers with an account or a room token. Without them it returns STUN only. |
+| `CF_TURN_KEY_ID`, `CF_TURN_API_TOKEN` | secrets, optional | Cloudflare Realtime TURN key; `/api/ice` then returns TURN credentials (12 h) to callers with an account or a room token. Without them it returns STUN only. |
 | `OIDC_ISSUER` | var, optional | Defaults to `https://login.dannie.cc/realms/projects`. |
 | `OIDC_CLIENT_IDS` | var, optional | Comma-separated accepted `azp` values; default `off42`. |
 | `OIDC_JWKS_URL` | var, optional | Defaults to `<issuer>/protocol/openid-connect/certs`. |

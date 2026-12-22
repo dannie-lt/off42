@@ -16,6 +16,8 @@ struct ImportedNote: Equatable {
     var modified: Date?
     /// The folder (wall) it came from, relative to the imported folder ("" = the top).
     var group = ""
+    var tint = NoteTint.none
+    var pinned = false
 }
 
 enum AttachmentSource: Equatable {
@@ -441,6 +443,216 @@ enum NotExport {
     }
 }
 
+// MARK: - Google Keep (Google Takeout)
+
+enum NotKeepImport {
+    private struct Raw: Decodable {
+        struct Item: Decodable { var text: String?; var isChecked: Bool? }
+        struct Label: Decodable { var name: String? }
+        struct Link: Decodable { var url: String?; var title: String? }
+        struct File: Decodable { var filePath: String?; var mimetype: String? }
+        var title: String?, textContent: String?, color: String?
+        var listContent: [Item]?, labels: [Label]?, annotations: [Link]?, attachments: [File]?
+        var isPinned: Bool?, isArchived: Bool?, isTrashed: Bool?
+        var userEditedTimestampUsec: Double?, createdTimestampUsec: Double?
+    }
+
+    /// Every Keep note under a folder; empty when it is not a Takeout export. Other products in it are left alone.
+    /// Notes from Keep's trash are not brought back; archived ones get a wall of their own.
+    static func importFolder(_ root: URL, archive: String = L("Archive")) -> [ImportedNote] {
+        guard let walker = FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]) else { return [] }
+        var taken = Set<String>(), notes: [ImportedNote] = []
+        for u in walker.compactMap({ $0 as? URL }).filter({ $0.pathExtension.lowercased() == "json" }).sorted(by: { $0.path < $1.path }) {
+            guard let d = try? Data(contentsOf: u), let raw = try? JSONDecoder().decode(Raw.self, from: d),
+                  raw.userEditedTimestampUsec != nil, raw.textContent != nil || raw.listContent != nil || raw.title != nil,
+                  raw.isTrashed != true else { continue }
+            notes.append(convert(raw, file: u, archive: archive, takenNames: &taken))
+        }
+        return notes
+    }
+
+    private static func convert(_ raw: Raw, file: URL, archive: String, takenNames: inout Set<String>) -> ImportedNote {
+        let title = (raw.title ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        var parts: [String] = title.isEmpty ? [] : ["# " + title]
+        let text = (raw.textContent ?? "").replacingOccurrences(of: "\r\n", with: "\n").trimmingCharacters(in: .newlines)
+        if !text.isEmpty { parts.append(text) }
+        let list = (raw.listContent ?? []).map { "- [\($0.isChecked == true ? "x" : " ")] " + ($0.text ?? "").replacingOccurrences(of: "\n", with: " ") }
+        if !list.isEmpty { parts.append(list.joined(separator: "\n")) }
+        let links = (raw.annotations ?? []).compactMap { a -> String? in
+            guard let url = a.url, !url.isEmpty, !text.contains(url) else { return nil }
+            return a.title.map { $0.isEmpty ? url : "[\($0)](\(url))" } ?? url
+        }
+        if !links.isEmpty { parts.append(links.joined(separator: "\n")) }
+
+        var note = ImportedNote(stem: title.isEmpty ? firstWords(text.isEmpty ? raw.listContent?.first?.text ?? "" : text) : title, body: "")
+        for f in raw.attachments ?? [] {
+            guard let path = f.filePath, let source = find(path, beside: file) else { continue }
+            let name = freeName(source.lastPathComponent, taken: &takenNames)
+            note.attachments[name] = .file(source)
+            parts.append(markdownLink(name, image: (f.mimetype ?? "").hasPrefix("image/")))
+        }
+        let tags = (raw.labels ?? []).compactMap(\.name).filter { !$0.isEmpty }
+        if !tags.isEmpty { parts.append(tags.map { "#" + $0.replacingOccurrences(of: " ", with: "-") }.joined(separator: " ")) }
+        note.body = parts.joined(separator: "\n\n") + "\n"
+        note.modified = (raw.userEditedTimestampUsec ?? raw.createdTimestampUsec).map { Date(timeIntervalSince1970: $0 / 1_000_000) }
+        note.pinned = raw.isPinned == true
+        note.tint = tint(raw.color ?? "")
+        if raw.isArchived == true { note.group = archive }
+        return note
+    }
+
+    /// Takeout writes `photo.jpeg` in the note and `photo.jpg` on the disk. Only files next to the note are taken.
+    private static func find(_ path: String, beside file: URL) -> URL? {
+        let u = file.deletingLastPathComponent().appendingPathComponent((path as NSString).lastPathComponent)
+        let base = u.deletingPathExtension()
+        return ([u] + ["jpg", "jpeg", "png", "gif", "3gp", "m4a", "amr"].map { base.appendingPathExtension($0) })
+            .first { FileManager.default.fileExists(atPath: $0.path) }
+    }
+
+    private static func tint(_ color: String) -> NoteTint {
+        switch color.uppercased() {
+        case "RED", "PINK": return .rose
+        case "ORANGE", "YELLOW", "BROWN": return .amber
+        case "GREEN", "TEAL": return .mint
+        case "BLUE", "CERULEAN": return .sky
+        case "PURPLE": return .lavender
+        default: return .none
+        }
+    }
+
+    static func firstWords(_ s: String) -> String {
+        let line = s.split(separator: "\n").first.map(String.init)?.trimmingCharacters(in: .whitespaces) ?? ""
+        return line.isEmpty ? L("Note") : String(line.prefix(48))
+    }
+
+    static func freeName(_ name: String, taken: inout Set<String>) -> String {
+        let base = (name as NSString).deletingPathExtension, ext = (name as NSString).pathExtension
+        var free = name, i = 2
+        while taken.contains(free.lowercased()) { free = "\(base) \(i)" + (ext.isEmpty ? "" : ".\(ext)"); i += 1 }
+        taken.insert(free.lowercased())
+        return free
+    }
+
+    static func markdownLink(_ name: String, image: Bool) -> String {
+        "\(image ? "!" : "")[\(name)](attachments/\(name.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? name))"
+    }
+}
+
+// MARK: - Apple Notes (asked through the Notes app itself)
+
+enum NotAppleNotesImport {
+    struct Raw: Decodable {
+        struct File: Decodable { var name: String; var path: String }
+        var name: String, folder: String, html: String
+        var modified: Double?
+        var files: [File]
+    }
+    struct Answer: Decodable { var notes: [Raw]; var locked: Int }
+    enum Failure: Error { case notAllowed, failed }
+
+    /// The names of the folder with deleted notes: Notes has no other mark for it.
+    static let deletedFolders = ["Recently Deleted", "Недавно удаленные", "Недавно удалённые", "Zuletzt gelöscht", "Suppressions récentes",
+                                 "Eliminado", "Eliminadas", "Eliminados recientemente", "Eliminati di recente", "Eliminate di recente", "Apagados", "Apagadas recentemente", "Ostatnio usunięte",
+                                 "Son Silinenler", "Nemrég törölt", "最近削除した項目", "최근 삭제된 항목", "最近删除", "最近刪除", "ที่เพิ่งลบล่าสุด",
+                                 "Đã xóa gần đây", "Mục đã xóa gần đây", "Baru Dihapus", "Baru Saja Dihapus", "Baru Dipadam", "المحذوفة مؤخرًا"]
+
+    /// Reads only. Attachments are saved to the folder given as the first argument.
+    static let script = """
+    function run(argv) {
+      const app = Application('Notes'), dir = argv[0], skip = JSON.parse(argv[1]), seen = {}, out = { notes: [], locked: 0 };
+      const folders = app.folders();
+      for (const folder of folders) {
+        const title = folder.name();
+        if (skip.includes(title)) continue;
+        for (const note of folder.notes()) {
+          const id = note.id();
+          if (seen[id]) continue;
+          seen[id] = true;
+          if (note.passwordProtected()) { out.locked++; continue; }
+          const files = [];
+          try {
+            note.attachments().forEach((a, i) => {
+              try {
+                const name = a.name() || 'file', path = dir + '/' + out.notes.length + '-' + i;
+                app.save(a, { in: Path(path) });
+                files.push({ name, path });
+              } catch (e) {}
+            });
+          } catch (e) {}
+          out.notes.push({ name: note.name() || '', folder: title, html: note.body() || '', modified: note.modificationDate().getTime() / 1000, files });
+        }
+      }
+      return JSON.stringify(out);
+    }
+    """
+
+    /// macOS asks once whether NOT42 may control Notes; without that nothing is read. Takes a while: not for the main thread.
+    static func read(into dir: URL) throws -> Answer {
+        let p = Process(), out = Pipe(), err = Pipe()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+        let skip = String(decoding: try JSONEncoder().encode(deletedFolders), as: UTF8.self)
+        p.arguments = ["-l", "JavaScript", "-e", script, dir.path, skip]
+        p.standardOutput = out; p.standardError = err
+        try p.run()
+        let data = out.fileHandleForReading.readDataToEndOfFile()
+        let problem = String(decoding: err.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        p.waitUntilExit()
+        guard p.terminationStatus == 0 else { throw problem.contains("-1743") ? Failure.notAllowed : Failure.failed }
+        return try JSONDecoder().decode(Answer.self, from: data)
+    }
+
+    static func convert(_ raws: [Raw]) -> [ImportedNote] {
+        var taken = Set<String>()
+        return raws.map { raw in
+            let title = raw.name.trimmingCharacters(in: .whitespacesAndNewlines)
+            var note = ImportedNote(stem: title.isEmpty ? L("Note") : String(title.prefix(80)), body: "",
+                                    modified: raw.modified.map { Date(timeIntervalSince1970: $0) }, group: raw.folder)
+            // Pictures stand in the text itself as data: they become files.
+            var html = "", rest = raw.html[...], pictures = Set<Data>()
+            while let start = rest.range(of: "src=\"data:"), let end = rest[start.upperBound...].firstIndex(of: "\"") {
+                html += rest[..<start.lowerBound]
+                let value = rest[start.upperBound..<end]
+                if let comma = value.firstIndex(of: ","), let d = Data(base64Encoded: String(value[value.index(after: comma)...]), options: .ignoreUnknownCharacters) {
+                    let mime = String(value[..<comma].split(separator: ";").first ?? "")
+                    let name = NotKeepImport.freeName("\(NotENEXImport.md5(d).prefix(8)).\(UTType(mimeType: mime)?.preferredFilenameExtension ?? "png")", taken: &taken)
+                    note.attachments[name] = .data(d); pictures.insert(d)
+                    html += "src=\"attachments/\(name)\""
+                }
+                rest = rest[rest.index(after: end)...]
+            }
+            html += rest
+            var md = markdown(html)
+            // The first line is the title: once, as the heading.
+            if let first = md.split(separator: "\n").first {
+                let bare = first.trimmingCharacters(in: CharacterSet(charactersIn: "#*_ \u{00A0}"))
+                if bare == title, let r = md.range(of: first) { md = String(md[r.upperBound...]) }
+            }
+            var parts = (title.isEmpty ? [] : ["# " + title]) + [md.trimmingCharacters(in: .whitespacesAndNewlines)]
+            for f in raw.files {
+                let u = URL(fileURLWithPath: f.path)
+                guard let d = try? Data(contentsOf: u), !pictures.contains(d) else { continue }
+                let name = NotKeepImport.freeName((f.name as NSString).lastPathComponent, taken: &taken)
+                note.attachments[name] = .file(u)
+                parts.append(NotKeepImport.markdownLink(name, image: UTType(filenameExtension: (name as NSString).pathExtension)?.conforms(to: .image) == true))
+            }
+            note.body = parts.filter { !$0.isEmpty }.joined(separator: "\n\n") + "\n"
+            return note
+        }
+    }
+
+    /// Notes gives HTML, not XML: it is tidied up first.
+    static func markdown(_ html: String) -> String {
+        // A line break before the end of a line means nothing, except in an empty line. The tidying reads ASCII only.
+        let lines = html.replacingOccurrences(of: #"<div>(<[bi]>)*<br ?/?>(</[bi]>)*</div>"#, with: "<div>&nbsp;</div>", options: .regularExpression)
+            .replacingOccurrences(of: #"<br ?/?>\s*</div>"#, with: "</div>", options: .regularExpression)
+        let page = "<html><body>" + lines.unicodeScalars.map { $0.isASCII ? String($0) : "&#\($0.value);" }.joined() + "</body></html>"
+        let tidy = (try? XMLDocument(data: Data(page.utf8), options: [.documentTidyHTML]))?.rootElement()?.elements(forName: "body").first?.xmlString ?? html
+        return ENMLToMarkdown.convert(tidy, media: { _, _ in "" })
+            .replacingOccurrences(of: #"\*\*(\s*)\*\*"#, with: "$1", options: .regularExpression)
+            .replacingOccurrences(of: #"\n([ \t]*\n)+"#, with: "\n\n", options: .regularExpression)
+    }
+}
+
 // MARK: - Bringing imported notes into the store
 
 enum NotImport {
@@ -455,6 +667,8 @@ enum NotImport {
             defer { if scoped { u.stopAccessingSecurityScopedResource() } }
             let isDir = (try? u.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true
             if isDir {
+                let keep = NotKeepImport.importFolder(u)
+                if !keep.isEmpty { total += add(keep, wallTitle: "Google Keep", store: store); continue }
                 total += add(NotMarkdownImport.importFolder(u), wallTitle: u.lastPathComponent, store: store)
                 continue
             }
@@ -466,6 +680,8 @@ enum NotImport {
                 let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("NOT42-import-\(UUID().uuidString)")
                 defer { try? FileManager.default.removeItem(at: tmp) }
                 guard (try? NotExport.unzip(u, to: tmp)) != nil else { continue }
+                let keep = NotKeepImport.importFolder(tmp)
+                if !keep.isEmpty { total += add(keep, wallTitle: "Google Keep", store: store); continue }
                 let items = (try? FileManager.default.contentsOfDirectory(at: tmp, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])) ?? []
                 let root = items.count == 1 && (try? items[0].resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true ? items[0] : tmp
                 total += add(NotMarkdownImport.importFolder(root), wallTitle: u.deletingPathExtension().lastPathComponent, store: store)
@@ -530,7 +746,9 @@ enum NotImport {
                 }
                 items.append((n.stem, n.body, n.modified))
             }
-            count += store.addImported(items, wall: wallId).count
+            let urls = store.addImported(items, wall: wallId)
+            if urls.count == items.count { store.mark(zip(urls, groups[key] ?? []).map { ($0, $1.tint, $1.pinned) }) }
+            count += urls.count
         }
         return count
     }
@@ -732,7 +950,7 @@ enum NotFiles {
     static func runImportPanel(wall: String?) {
         let p = NSOpenPanel()
         p.title = L("Import Notes")
-        p.message = L("Markdown files or folders (Obsidian, Bear, iA Writer), text files, Evernote .enex or a NOT42 .zip.")
+        p.message = L("Markdown files or folders (Obsidian, Bear, iA Writer), text files, Evernote .enex or a NOT42 .zip.") + " " + L("Google Keep: the .zip from Google Takeout.")
         p.canChooseFiles = true
         p.canChooseDirectories = true
         p.allowsMultipleSelection = true
@@ -740,6 +958,35 @@ enum NotFiles {
         guard p.runModal() == .OK else { return }
         let n = NotImport.importURLs(p.urls, wall: wall)
         NotFolderSync.shared.status = L("Imported %d notes", n)
+    }
+
+    private static var readingAppleNotes = false
+
+    static func importAppleNotes() {
+        guard !readingAppleNotes else { return }
+        readingAppleNotes = true
+        NotFolderSync.shared.status = L("Reading Apple Notes…")
+        DispatchQueue.global(qos: .userInitiated).async {
+            let dir = FileManager.default.temporaryDirectory.appendingPathComponent("NOT42-notes-\(UUID().uuidString)")
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            let answer = Result { try NotAppleNotesImport.read(into: dir) }
+            let notes = (try? answer.get()).map { NotAppleNotesImport.convert($0.notes) } ?? []
+            DispatchQueue.main.async {
+                defer { readingAppleNotes = false; try? FileManager.default.removeItem(at: dir) }
+                switch answer {
+                case .success(let a):
+                    let n = NotImport.add(notes, wallTitle: "Apple Notes", store: .shared)
+                    NotFolderSync.shared.status = L("Imported %d notes", n) + (a.locked > 0 ? " · " + L("Locked notes skipped: %d", a.locked) : "")
+                case .failure(let e):
+                    let denied = (e as? NotAppleNotesImport.Failure) == .notAllowed
+                    NotFolderSync.shared.status = L("Apple Notes could not be read")
+                    let alert = NSAlert()
+                    alert.messageText = L("Apple Notes could not be read")
+                    if denied { alert.informativeText = L("Allow NOT42 to control Notes in System Settings → Privacy & Security → Automation.") }
+                    alert.runModal()
+                }
+            }
+        }
     }
 
     enum NoteFormat { case markdown, pdf, text }

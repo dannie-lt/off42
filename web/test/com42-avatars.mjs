@@ -30,7 +30,7 @@ function devices() {
   navigator.mediaDevices.getDisplayMedia = async () => new MediaStream([video('#cc2222',1000,500)]);
 }
 async function person(index,viewport) {
-  const context = await browser.newContext({viewport});
+  const context = await browser.newContext({locale:'ru-RU',viewport});
   contexts.push(context);
   const page = await context.newPage();
   page.setDefaultTimeout(12000);

@@ -1,4 +1,5 @@
 import Foundation
+import Shared
 
 /// Import/export/sync regressions. Runs on a temporary NOT42 data folder (`NOT42_DATA_DIR`); the user's notes are
 /// never read. Must run before anything else touches `NoteStore`.
@@ -107,6 +108,52 @@ enum NotInterchangeSelfTest {
               "Zip round-trip keeps attachments linked")
         let txt = NotExport.plainText("# T\n- [x] Done **bold**\n[Site](https://a.example) and ![p](attachments/p.png)")
         check(txt == "T\n☑ Done bold\nSite (https://a.example) and [p]", "Plain-text export removes Markdown marks")
+
+        // Google Keep from Takeout: beside another product, with its usual .jpeg/.jpg mismatch.
+        let keep = root.appendingPathComponent("Takeout/Keep", isDirectory: true)
+        try? fm.createDirectory(at: keep, withIntermediateDirectories: true)
+        try? fm.createDirectory(at: root.appendingPathComponent("Takeout/Drive"), withIntermediateDirectories: true)
+        try? "# Not a Keep note".write(to: root.appendingPathComponent("Takeout/Drive/readme.md"), atomically: true, encoding: .utf8)
+        try? png.write(to: keep.appendingPathComponent("abc.jpg"))
+        for (name, json) in [
+            "Shop": #"{"color":"RED","isTrashed":false,"isPinned":true,"isArchived":false,"title":"Покупки","listContent":[{"text":"Молоко","isChecked":true},{"text":"Хлеб","isChecked":false}],"labels":[{"name":"дом и сад"}],"attachments":[{"filePath":"abc.jpeg","mimetype":"image/jpeg"}],"userEditedTimestampUsec":1700000000000000}"#,
+            "Old": #"{"color":"DEFAULT","isTrashed":false,"isPinned":false,"isArchived":true,"title":"","textContent":"Первая строка\nВторая","annotations":[{"url":"https://off42.example/a","title":"Статья"}],"userEditedTimestampUsec":1600000000000000}"#,
+            "Gone": #"{"isTrashed":true,"title":"Удалено","textContent":"x","userEditedTimestampUsec":1600000000000000}"#,
+            "settings": #"{"title":"not a note"}"#,
+        ] { try? json.write(to: keep.appendingPathComponent(name + ".json"), atomically: true, encoding: .utf8) }
+        let keepZip = root.appendingPathComponent("takeout-1.zip")
+        try? NotExport.zip(root.appendingPathComponent("Takeout"), to: keepZip)
+        let keepCount = NotImport.importURLs([keepZip], into: store)
+        let shop = store.notes.first { $0.title == "Покупки" }, old = store.notes.first { $0.body.hasPrefix("Первая строка") }
+        check(keepCount == 2 && shop?.body == "# Покупки\n\n- [x] Молоко\n- [ ] Хлеб\n\n![abc.jpg](attachments/abc.jpg)\n\n#дом-и-сад\n"
+              && shop?.isPinned == true && shop?.tint == .rose && shop.map { abs($0.modified.timeIntervalSince1970 - 1_700_000_000) < 1 } == true,
+              "Google Keep: list, photo, label, colour, pin and date come in; trash and other products do not (\(keepCount))")
+        check(old?.body.contains("Вторая") == true && old?.body.contains("[Статья](https://off42.example/a)") == true
+              && old.map { n in store.walls.first { $0.id == store.wallId(of: n) }?.title == L("Archive") } == true,
+              "Google Keep: a note without a title keeps its text and link; archived notes get their own wall")
+
+        // Apple Notes: the HTML that Notes gives, without asking the Notes app.
+        let paper = root.appendingPathComponent("0-0")
+        try? Data("pdf".utf8).write(to: paper)
+        let picture = root.appendingPathComponent("0-1")
+        try? png.write(to: picture)
+        let html = """
+        <div><h1>Поездка</h1></div>
+        <div>Билеты &amp; <b>отель</b><br></div>
+        <div><b><br></b></div>
+        <ul><li>Паспорт</li><li>Зарядка</li></ul>
+        <div><img style="max-width: 100%" src="data:image/png;base64,\(png.base64EncodedString())"><br></div>
+        <div><a href="https://off42.example/map">Карта</a></div>
+        """
+        let apple = NotAppleNotesImport.convert([.init(name: "Поездка", folder: "Личное", html: html, modified: 1_700_000_000,
+            files: [.init(name: "Билет.pdf", path: paper.path), .init(name: "photo.png", path: picture.path)])])
+        let trip = apple[0], image = "\(NotENEXImport.md5(png).prefix(8)).png"
+        check(trip.body.hasPrefix("# Поездка\n\nБилеты & **отель**\n") && trip.body.components(separatedBy: "Поездка").count == 2
+              && trip.body.contains("- Паспорт\n- Зарядка") && trip.body.contains("](attachments/\(image))")
+              && trip.body.contains("[Карта](https://off42.example/map)") && !trip.body.contains("****"),
+              "Apple Notes: title once, bold, list, link and picture become Markdown (\(trip.body.debugDescription))")
+        check(trip.attachments.count == 2 && trip.attachments[image] == .data(png) && trip.attachments["Билет.pdf"] == .file(paper) && trip.group == "Личное",
+              "Apple Notes: files are attached, a picture already in the text is not repeated")
 
         // Notes folder sync.
         let plan2 = NotFolderSyncPlan.plan(local: ["a.md": "1", "b.md": "2", "c.md": "3", "d.md": "4", "f.md": "6"],

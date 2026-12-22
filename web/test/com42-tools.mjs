@@ -7,7 +7,7 @@ const browser = await chromium.launch({args:['--use-fake-ui-for-media-stream','-
 const url = 'http://127.0.0.1:8787/join/tools-'+randomUUID().slice(0,8), pages = [], errors = [];
 try {
   for (const i of [0,1]) {
-    const page = await (await browser.newContext({viewport:i?{width:390,height:780}:{width:1200,height:760},hasTouch:!!i,isMobile:!!i})).newPage(); pages.push(page);
+    const page = await (await browser.newContext({locale:'ru-RU',viewport:i?{width:390,height:780}:{width:1200,height:760},hasTouch:!!i,isMobile:!!i})).newPage(); pages.push(page);
     page.on('pageerror',e=>errors.push(e.message));
     await page.addInitScript(()=>{ localStorage.setItem('com42.voice','off'); window.Com42Android={post(){}};
       navigator.mediaDevices.getDisplayMedia = async()=>{ const c=document.createElement('canvas'); c.width=1600; c.height=900; const x=c.getContext('2d'); setInterval(()=>{x.fillStyle='#eee';x.fillRect(0,0,1600,900);x.fillStyle='#333';x.fillRect(Date.now()/9%1500,40,50,50);},90); return c.captureStream(12); }; });

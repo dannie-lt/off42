@@ -8,7 +8,7 @@ const url=origin+'/join/recovery-'+randomUUID();
 const browser=await chromium.launch({args:['--use-fake-device-for-media-stream','--deny-permission-prompts','--autoplay-policy=no-user-gesture-required']});
 const errors=[];
 async function endpoint(host) {
-  const page=await browser.newPage({viewport:host?{width:800,height:600}:{width:360,height:740}});
+  const page=await browser.newPage({locale:'ru-RU',viewport:host?{width:800,height:600}:{width:360,height:740}});
   page.setDefaultTimeout(8500);
   page.on('pageerror',e=>errors.push(e.message));
   page.on('console',m=>{if(m.type()==='warning') console.log(m.text().slice(0,100))});

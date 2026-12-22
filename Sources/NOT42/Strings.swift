@@ -128,4 +128,12 @@ let not42Strings: [[String]] = [
     ["Synced with “%@”: %d changes", "Синхронизировано с «%@»: изменений %d", "“%@” ile eşitlendi: %d değişiklik"],
     ["Synced with “%@”: %d changes, %d conflicts kept as copies", "Синхронизировано с «%@»: изменений %d, конфликтов %d (сохранены копии)", "“%@” ile eşitlendi: %d değişiklik, kopya olarak saklanan %d çakışma"],
     ["The notes folder is not available", "Папка заметок недоступна", "Notlar klasörü kullanılamıyor"],
+    // Google Keep and Apple Notes (2026-12-22)
+    ["Archive", "Архив", "Arşiv"],
+    ["Import from Apple Notes…", "Импорт из Заметок Apple…", "Apple Notlar’dan İçe Aktar…"],
+    ["Google Keep: the .zip from Google Takeout.", "Google Keep: файл .zip из Google Takeout.", "Google Keep: Google Takeout’tan alınan .zip."],
+    ["Reading Apple Notes…", "Читаем Заметки Apple…", "Apple Notlar okunuyor…"],
+    ["Locked notes skipped: %d", "Пропущено заблокированных заметок: %d", "Atlanan kilitli notlar: %d"],
+    ["Apple Notes could not be read", "Не удалось прочитать Заметки Apple", "Apple Notlar okunamadı"],
+    ["Allow NOT42 to control Notes in System Settings → Privacy & Security → Automation.", "Разрешите NOT42 управлять приложением «Заметки»: Системные настройки → Конфиденциальность и безопасность → Автоматизация.", "Sistem Ayarları → Gizlilik ve Güvenlik → Otomasyon bölümünde NOT42’nin Notlar’ı denetlemesine izin verin."],
 ]

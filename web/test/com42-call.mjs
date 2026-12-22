@@ -13,7 +13,7 @@ const browser = await chromium.launch({ args: ['--use-fake-device-for-media-stre
 const errors = [];
 
 async function client(mac) {
-  const page = await browser.newPage({ viewport: mac ? {width:766,height:585} : {width:360,height:740}, isMobile: !mac, hasTouch: !mac });
+  const page = await browser.newPage({locale:'ru-RU',viewport: mac ? {width:766,height:585} : {width:360,height:740}, isMobile: !mac, hasTouch: !mac });
   page.setDefaultTimeout(10000);
   page.on('pageerror', e => errors.push(e.message));
   // These tones are noise to the voice filter; com42-voice.mjs covers it.
