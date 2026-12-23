@@ -14,7 +14,7 @@
     "directory": "../../web/com42-guest/assets",
     "binding": "ASSETS",
     // index.js sends the copy compressed in advance: 2.6 MB instead of 3.5 MB.
-    "run_worker_first": ["/scene/1/vision_wasm_module_internal.wasm"]
+    "run_worker_first": ["/scene/1/vision_wasm_module_internal.wasm", "/scene/2/ort.wasm"]
   },
   "durable_objects": {
     "bindings": [

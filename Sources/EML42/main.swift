@@ -221,6 +221,7 @@ final class EML42AppDelegate: NSObject, NSApplicationDelegate {
 
         top("EML42", [
             item(L("About EML42"), #selector(NSApplication.orderFrontStandardAboutPanel(_:)), target: NSApp),
+        ] + AppUpdate.shared.menuItems() + [
             .separator(),
             item(L("Settings…"), #selector(settingsMenuAction), ","),
             .separator(),

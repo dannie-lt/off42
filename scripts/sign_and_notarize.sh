@@ -112,6 +112,7 @@ for name in "${APPS[@]}"; do
   expected=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "Resources/$name/Info.plist")
   [[ $(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$bundle/Contents/Info.plist") == "$expected" ]]
   if (( ! PREVIEW )); then
+    for framework in "$bundle"/Contents/Frameworks/*.framework(N); do sign "$framework"; done
     for helper in "$bundle"/Contents/Helpers/*(N); do sign "$helper" Resources/DeveloperID/P11Bridge42.entitlements; done
     for extension in "$bundle"/Contents/PlugIns/*.appex(N); do sign "$extension" Resources/QuickLook/Extension.entitlements; done
     entitlement="Resources/DeveloperID/$name.entitlements"

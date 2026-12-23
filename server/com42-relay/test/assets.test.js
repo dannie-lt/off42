@@ -13,4 +13,15 @@ describe("background module", () => {
     expect(plain.headers.get("Content-Encoding")).toBe(null);
     expect(new Uint8Array(await plain.arrayBuffer()).slice(0, 4)).toEqual(new Uint8Array([0, 97, 115, 109]));
   });
+  // Uncompressed it is over the limit for one file, so a client without Brotli gets nothing and keeps the small model.
+  it("offers the large background runtime only compressed", async () => {
+    const url = "https://com.off42.cc/scene/2/ort.wasm";
+    const br = await SELF.fetch(url, { headers: { "Accept-Encoding": "gzip, br" }, encodeResponseBody: "manual" });
+    expect([br.status, br.headers.get("Content-Encoding"), br.headers.get("Content-Type")]).toEqual([200, "br", "application/wasm"]);
+    expect(br.headers.get("Cache-Control")).toContain("immutable");
+    await br.arrayBuffer();
+    const plain = await SELF.fetch(url, { headers: { "Accept-Encoding": "identity" } });
+    expect(plain.status).toBe(404);
+    await plain.arrayBuffer();
+  });
 });

@@ -65,6 +65,8 @@ final class ComAppState: ObservableObject {
     @Published var showProfileSheet = false
     @Published var showAddContactSheet = false
     @Published var showSettingsSheet = false
+    /// The call page's controls are at rest, so the app's own button over the call rests too.
+    @Published var callControlsHidden = false
     @Published var replyingTo: ComChatMessage? = nil
     @Published var pendingOfflineFile: (room: ComRoom, url: URL)? = nil
     @Published var showOfflineRelayAlert = false
@@ -573,6 +575,16 @@ struct CallWebView: NSViewRepresentable {
                 decisionHandler(.grant)
             }
         }
+        /// The paperclip in the call's chat. Without this answer a web view on the Mac opens nothing.
+        func webView(_ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters, initiatedByFrame frame: WKFrameInfo,
+                     completionHandler: @escaping ([URL]?) -> Void) {
+            guard ComRecording.isCallPage(frame), let window = webView.window else { completionHandler(nil); return }
+            let panel = NSOpenPanel()
+            panel.allowsMultipleSelection = parameters.allowsMultipleSelection
+            panel.canChooseDirectories = false
+            panel.beginSheetModal(for: window) { completionHandler($0 == .OK ? panel.urls : nil) }
+        }
+
         /// What the page is about to share: "monitor" for the whole screen, anything else for a window.
         var shareSurface = ""
 
@@ -604,6 +616,8 @@ struct CallWebView: NSViewRepresentable {
                     self.onCallEnded?()
                 } else if type == "hide_call" {
                     self.callMenu.hideCall()
+                } else if type == "controls" {
+                    ComAppState.shared.callControlsHidden = dict["hidden"] as? Bool == true
                 } else if type == "collapse_capsule" {
                     self.onCollapseCapsule?()
                 } else if type == "call_state" {
@@ -639,7 +653,7 @@ struct CallWebView: NSViewRepresentable {
         let acc = OFF42AccountStore.shared.account
         guard acc.isSignedIn, OFF42AccountStore.secondsLeft(acc.sessionToken) > 20,
               let js = bearerScript(acc.sessionToken) else { return }
-        ucc.addUserScript(WKUserScript(source: "if (location.origin === 'https://com.off42.cc') { " + js + " }", injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        ucc.addUserScript(WKUserScript(source: "if (location.origin === 'https://com.off42.cc') { window.COM42_KEEPS_CHAT = true; " + js + " }", injectionTime: .atDocumentStart, forMainFrameOnly: true))
     }
 
     func makeNSView(context: Context) -> WKWebView {
@@ -650,6 +664,8 @@ struct CallWebView: NSViewRepresentable {
         if #available(macOS 14.0, *) { cfg.preferences.inactiveSchedulingPolicy = .none }
         cfg.userContentController.add(context.coordinator, name: "com42")
         cfg.userContentController.addScriptMessageHandler(ComRecording(), contentWorld: .page, name: "com42Recording")
+        cfg.userContentController.addScriptMessageHandler(ComFileSaver(), contentWorld: .page, name: "com42Files")
+        cfg.userContentController.addScriptMessageHandler(ComSpeechBridge(), contentWorld: .page, name: "com42Speech")
         Self.installBearer(in: cfg.userContentController)
         let wv = WKWebView(frame: .zero, configuration: cfg)
         wv.uiDelegate = context.coordinator
@@ -679,6 +695,8 @@ struct CallWebView: NSViewRepresentable {
         nsView.loadHTMLString("", baseURL: nil)
         nsView.configuration.userContentController.removeScriptMessageHandler(forName: "com42")
         nsView.configuration.userContentController.removeScriptMessageHandler(forName: "com42Recording", contentWorld: .page)
+        nsView.configuration.userContentController.removeScriptMessageHandler(forName: "com42Files", contentWorld: .page)
+        nsView.configuration.userContentController.removeScriptMessageHandler(forName: "com42Speech", contentWorld: .page)
         nsView.uiDelegate = nil
         if ComAppState.shared.activeCallWebView === nsView {
             ComAppState.shared.activeCallWebView = nil

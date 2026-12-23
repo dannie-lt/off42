@@ -2747,6 +2747,7 @@ final class NotAppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidatio
         let appItem = NSMenuItem()
         let appMenu = NSMenu(title: "NOT42")
         appMenu.addItem(withTitle: L("About NOT42"), action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        AppUpdate.shared.add(to: appMenu)
         appMenu.addItem(.separator())
         appMenu.addItem(withTitle: L("Hide NOT42"), action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
         appMenu.addItem(.separator())

@@ -48,6 +48,29 @@ enum ComSelfTest {
               && ComSystemText.missedCall("Missed video call") == false && ComSystemText.missedCall("Missed voice call") == true
               && ComSystemText.missedCall("hello") == nil,
               "Missed calls are recognised in any language")
+        // Files from a call: another person chose the name, so it can neither leave the folder nor replace a file.
+        let drop = FileManager.default.temporaryDirectory.appendingPathComponent("com42-files-\(UUID().uuidString)", isDirectory: true)
+        try? FileManager.default.createDirectory(at: drop, withIntermediateDirectories: true)
+        let saved = ["../../plan.pdf", "plan.pdf", ".hidden", "plan.pdf"].compactMap { try? ComFileSaver.save(Data($0.utf8), name: $0, in: drop) }
+        check(saved.map(\.lastPathComponent) == ["_.._plan.pdf", "plan.pdf", "hidden", "plan 2.pdf"]
+              && saved.allSatisfy { $0.deletingLastPathComponent().path == drop.path }
+              && (try? saved[1].resourceValues(forKeys: [.quarantinePropertiesKey]).quarantineProperties?[kLSQuarantineAgentNameKey as String] as? String) == "COM42",
+              "Files from a call stay in the chosen folder, replace nothing and carry the download mark")
+        check(ComSpeech.matches(saved[1], sha256: "0b5ba5ac5a9da4ca0a6a4fe8bd1c1d9e4c2b7b3f6d0a7f0000000000000000ff") == false, "A speech model with a wrong checksum is refused")
+        try? FileManager.default.removeItem(at: drop)
+        for (name, ok) in AppUpdateSelfTest.checks() { check(ok, name) }
+        // With the model at hand: COM42_SPEECH_TEST=<folder with the model>, COM42_SPEECH_SOUND=<16 kHz mono 16-bit>, COM42_SPEECH_TEXT=<a word in it>.
+        let env = ProcessInfo.processInfo.environment
+        if let models = env["COM42_SPEECH_TEST"], let sound = env["COM42_SPEECH_SOUND"].flatMap({ try? Data(contentsOf: URL(fileURLWithPath: $0)) }), let word = env["COM42_SPEECH_TEXT"] {
+            ComSpeech.shared.folder = URL(fileURLWithPath: models, isDirectory: true)
+            var heard: String?, silent: String?
+            ComSpeech.shared.recognize(sound) { heard = (try? $0.get()) ?? "" }
+            ComSpeech.shared.recognize(Data(count: 64_000)) { silent = (try? $0.get()) ?? "failed" }
+            let until = Date().addingTimeInterval(60)
+            while silent == nil, Date() < until { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+            ComSpeech.shared.quit()
+            check(heard?.contains(word) == true && silent == "", "Speech is recognised on this Mac, silence gives no words")
+        } else { print("SKIP: speech recognition (no model given)") }
         let onSel = ComRoomAvatar.colors(tint: .blue, onSelection: true)
         check(onSel.ink == .white && ComRoomAvatar.colors(tint: .blue, onSelection: false).ink != .white,
               "Avatar initials turn white on a selected chat row")
@@ -79,6 +102,8 @@ final class ComAppDelegate: NSObject, NSApplicationDelegate {
         let appItem = NSMenuItem()
         let appMenu = NSMenu(title: "COM42")
         appMenu.addItem(withTitle: L("About COM42"), action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        AppUpdate.shared.isBusy = { ComAppState.shared.inCallRoomSlug != nil }
+        AppUpdate.shared.add(to: appMenu)
         appMenu.addItem(.separator())
         appMenu.addItem(withTitle: L("Quit COM42"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         appItem.submenu = appMenu
@@ -177,6 +202,7 @@ final class ComAppDelegate: NSObject, NSApplicationDelegate {
             ComAppState.shared.endActiveCall(sendCancel: true)
         }
         LocalCallServer.shared.stop()
+        ComSpeech.shared.quit()
     }
 
     @objc private func newRoomMenu() { mainController?.newRoomAction() }

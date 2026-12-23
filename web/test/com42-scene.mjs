@@ -62,7 +62,7 @@ try {
   await host.waitForFunction(()=>latestWaiting.length===1);
   await host.evaluate(()=>admitFirstWaiting(true));
   await until(host,s=>s.corner[2]>s.corner[0]+50 && s.face[0]>150,'evening city');
-  const headers = await guest.evaluate(async()=>{ const r = await fetch('/scene/1/scene.js'); return [r.headers.get('content-security-policy'),r.headers.get('cache-control')]; });
+  const headers = await guest.evaluate(async()=>{ const r = await fetch('/scene/2/scene.js'); return [r.headers.get('content-security-policy'),r.headers.get('cache-control')]; });
   assert.match(headers[0],/connect-src 'self'/); assert.match(headers[1],/immutable/);
   console.log('Background before entry, person kept',await guest.evaluate(()=>({ms:Math.round(scene.ms),width:scene.canvas.width})));
 
@@ -103,13 +103,13 @@ try {
   await host.waitForSelector('.remote.cam-off');
   assert.deepEqual(await guest.evaluate(()=>[scene,camOff,cameraTrack.readyState]),[null,true,'ended']);
   await contexts[1].route('**/scene/1/selfie.tflite',r=>r.abort());
-  await contexts[1].route('**/scene/1/scene.js',async r=>{ await new Promise(f=>setTimeout(f,1200)); r.continue(); });
+  await contexts[1].route('**/scene/2/scene.js',async r=>{ await new Promise(f=>setTimeout(f,1200)); r.continue(); });
   await mode(guest,'scene');
   await guest.waitForFunction(()=>!camOff); await guest.waitForFunction(()=>camOff && !scene);
   assert.equal(await host.evaluate(()=>leaks),0);
   console.log('Plain camera, a broken module and a failed download passed');
 
-  await contexts[1].unroute('**/scene/1/selfie.tflite'); await contexts[1].unroute('**/scene/1/scene.js');
+  await contexts[1].unroute('**/scene/1/selfie.tflite'); await contexts[1].unroute('**/scene/2/scene.js');
   await mode(guest,'scene'); await until(host,s=>near(s.corner,[16,192,64]) && s.face[0]>150,'after recovery');
   // A closed page comes back to the same call as it was; another call and a call left on purpose start with the camera.
   const chosen = () => guest.evaluate(()=>[document.querySelector('#preMode [aria-checked=true]').dataset.mode,lastBackdrop]);

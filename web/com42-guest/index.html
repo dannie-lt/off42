@@ -472,6 +472,7 @@
   .chat-head { height: 42px; padding: 0 8px; border-bottom: 1px solid var(--border-soft); display: flex; justify-content: space-between; align-items: center; gap: 6px; }
   .panel-tabs { display: flex; gap: 2px; background: var(--desk); padding: 2px; border-radius: 8px; border: 1px solid var(--border-soft); }
   .panel-tab { height: 26px; padding: 0 9px; border-radius: 6px; border: none; background: transparent; color: var(--muted); font-size: 11.5px; font-weight: 500; cursor: pointer; }
+  .panel-tab { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } .panel-tab:has(~ #tabSpeech:not([hidden])), #tabSpeech { padding:0 6px; }
   .panel-tab.active { background: rgba(255,255,255,0.10); color: var(--text); }
   .icon-close { width: 28px; height: 28px; border-radius: 7px; border: none; background: transparent; color: var(--muted); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
   .icon-close:hover { background: var(--surface-hover); color: var(--text); }
@@ -509,6 +510,22 @@
   .act-btn.danger { border-color: rgba(225, 45, 68, 0.5); color: #FCA5A5; }
   .act-btn.danger:hover { background: rgba(225, 45, 68, 0.24); }
 
+  .tag.rec { color:#ffb3bd; border-color:#ff829a66; background:#5d132599; }
+  .chat-tools { display:flex; gap:6px; padding:8px 10px; border-bottom:1px solid var(--border-soft); }
+  .chat-tools .act-btn { flex:1; justify-content:center; height:30px; }
+  .chat-form .attach { background:transparent; border:1px solid var(--border); color:var(--text); padding:0 9px; display:grid; place-items:center; }
+  .chat.dropping::after { content:attr(data-drop); position:absolute; inset:8px; z-index:3; display:grid; place-items:center; border:2px dashed var(--accent); border-radius:12px; background:rgba(20,21,27,.92); color:#fff; font:600 14px system-ui; pointer-events:none; }
+  .msg .body { white-space:pre-wrap; }
+  .msg .file { display:flex; align-items:center; gap:8px; width:100%; margin-top:5px; padding:7px 9px; border-radius:8px; border:1px solid var(--border); background:rgba(255,255,255,.05); color:var(--text); font:inherit; text-align:start; cursor:pointer; }
+  .msg .file:disabled { cursor:default; opacity:.65; }
+  .msg .file b { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:600; }
+  .msg .file small { color:var(--muted); white-space:nowrap; }
+  .msg img.shot { display:block; max-width:100%; max-height:220px; margin-top:6px; border-radius:8px; cursor:zoom-in; }
+  .panel-tab[hidden], .speech-box [hidden], .speech-remove[hidden] { display:none; }
+  .speech-box { padding:10px 12px; border-bottom:1px solid var(--border-soft); font-size:12.5px; line-height:1.45; color:var(--muted); }
+  .speech-box p { margin:0 0 8px; } .speech-box progress { width:100%; margin-bottom:8px; accent-color:var(--accent); }
+  .speech-row { display:flex; flex-wrap:wrap; gap:6px; } .speech-row .act-btn { flex:1 1 auto; justify-content:center; min-height:32px; }
+  .speech-remove { margin:4px 12px 10px; padding:4px; border:0; background:none; color:var(--muted); font:inherit; font-size:11.5px; text-decoration:underline; cursor:pointer; }
   .messages { flex: 1; overflow-y: auto; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
   .msg { background: var(--desk); border: 1px solid var(--border-soft); padding: 7px 9px; border-radius: 8px; font-size: 12.5px; line-height: 1.45; word-break: break-word; }
   .msg .meta { font-size: 10.5px; color: var(--muted); margin-bottom: 2px; font-weight: 500; }
@@ -524,6 +541,24 @@
     border: 1px solid var(--border); font-size: 12.5px; color: var(--text); box-shadow: 0 12px 32px rgba(0,0,0,0.5);
   }
   .toast.hidden { display: none; }
+  .room-list { display:grid; grid-template-columns:repeat(auto-fit,minmax(140px,1fr)); gap:8px; margin:6px 0 12px; }
+  .room-list button { min-height:42px; padding:8px 12px; border-radius:10px; border:1px solid var(--border); background:rgba(255,255,255,.05); color:var(--text); font:500 13px system-ui; text-align:start; cursor:pointer; overflow:hidden; text-overflow:ellipsis; }
+  .room-list button[aria-pressed=true] { background:#085041; border-color:#5dcaa5; color:#e1f5ee; }
+  #roomDialog .btn-full + .btn-full { margin-top:8px; }
+  #roomChip { max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; pointer-events:auto; }
+  #roomChip[hidden] { display:none; }
+  .tile .room-mark { position:absolute; top:10px; left:10px; z-index:4; padding:3px 8px; border-radius:7px; background:#085041e6; color:#e1f5ee; font:600 11px system-ui; pointer-events:none; }
+  .stage.hud-idle .tile .room-mark { opacity:0; }
+  /* Who came and who left: above everything, also while the controls rest or the screen is full. */
+  #arrivals { position:absolute; top:calc(14px + env(safe-area-inset-top,0px)); left:50%; transform:translateX(-50%); z-index:16; display:grid; gap:6px; justify-items:center; pointer-events:none; max-width:calc(100% - 24px); }
+  #arrivals div { display:flex; align-items:center; gap:8px; padding:8px 14px; border-radius:20px; background:rgba(20,21,27,.94); border:1px solid #5ce4ae88; color:#fff; font:600 13px system-ui; box-shadow:0 10px 28px #0009; max-width:100%; animation:arrive .25s var(--ease); transition:opacity .3s; }
+  #arrivals div::before { content:""; flex:none; width:8px; height:8px; border-radius:50%; background:var(--green); }
+  #arrivals div.left { border-color:var(--border); font-weight:500; }
+  #arrivals div.left::before { background:#8b8d98; }
+  #arrivals span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  @keyframes arrive { from { opacity:0; transform:translateY(-10px); } }
+  /* Safari draws a large start button over a video it has paused; resumeVideo() starts it again. */
+  video::-webkit-media-controls, video::-webkit-media-controls-start-playback-button, video::-webkit-media-controls-overlay-play-button { display:none !important; -webkit-appearance:none; }
 
   /* Modals */
   .modal-backdrop { position: fixed; inset: 0; padding: 16px; background: rgba(10, 10, 12, 0.80); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); display: flex; align-items: center; justify-content: center; z-index: 30; }
@@ -722,9 +757,11 @@
   .presentation.slot .share-card .share-preview video { height:100%; max-height:none; aspect-ratio:auto; }
   .presentation.slot:not(.mine) .share-tools { display:none; }
   .presentation.slot:not(.mine) .share-card .share-preview { border-radius:11px; }
-  /* Only the presenter keeps the stop button while the controls rest. */
-  .stage.hud-idle:not(.clean) .presentation.mine .share-tools { visibility:visible; opacity:1; pointer-events:auto; }
-  .stage.hud-idle:not(.clean) .presentation.mine .share-tools button { pointer-events:auto; }
+  /* Only the presenter keeps the stop button, and nothing else, while the controls rest. The Mac app has it in the menu bar. */
+  .stage.hud-idle:not(.clean,.app-menu) .presentation.mine .share-tools { visibility:visible; opacity:1; pointer-events:auto; padding:4px; }
+  .stage.hud-idle:not(.clean,.app-menu) .presentation.mine.expanded .share-tools { width:max-content; }
+  .stage.hud-idle:not(.clean,.app-menu) .presentation.mine .share-tools > :not(#stopShare) { display:none; }
+  .stage.hud-idle:not(.clean,.app-menu) .presentation.mine #stopShare { pointer-events:auto; padding-inline:14px; }
   #annotateCanvas { inset:auto; }
   #annotateCanvas.erasing { cursor:cell; }
   .draw-bar .act-btn[aria-pressed=true] { background:var(--accent); color:#fff; }
@@ -793,10 +830,11 @@
       <button id="moreShare" onclick="openSharePicker()">Показ экрана</button>
       <button id="moreDraw" onclick="toggleDraw()">Рисовать на экране</button>
       <button id="moreRecord" onclick="recordAction()">Записать звонок</button>
+      <button id="moreSpeech" onclick="closeSheet('moreDialog');openSidePanel('speech')" hidden>Расшифровка речи</button>
       <button onclick="toggleFullscreen()">На весь экран</button>
       <button onclick="cleanView()">Без кнопок</button>
       <button id="voiceToggle" onclick="toggleVoice()">Чистый голос: включён</button>
-      <button id="roomToggle" onclick="setRoomSilent(!roomSilent)">Звук через соседний компьютер</button>
+      <button id="roomToggle" onclick="closeSheet('moreDialog');openRoom()">Рядом другой компьютер…</button>
       <button id="myPip" onclick="hideSelfPip(!selfPipHidden)">Скрыть себя</button>
     </div>
     <div class="reaction-row" onclick="if(event.target.tagName==='BUTTON'){sendWhisper(event.target.textContent);closeSheet('moreDialog')}"><button>👍</button><button>🔥</button><button>✋</button></div>
@@ -818,6 +856,17 @@
     <button class="btn-primary btn-full" onclick="closeSheet('sceneDialog')">Готово</button>
   </section>
 </div>
+<div class="modal-backdrop hidden" id="roomDialog">
+  <section class="card tools-sheet" role="dialog" aria-modal="true" aria-label="Одна комната">
+    <header><h2>Одна комната</h2><button aria-label="Закрыть" onclick="closeSheet('roomDialog')">×</button></header>
+    <p>Звонок звучит из одного компьютера, поэтому нет эха и свиста. Микрофоны работают у всех: слышно с того, который ближе к говорящему.</p>
+    <h3>Кто рядом с вами</h3>
+    <div id="roomPeople" class="room-list"></div>
+    <div id="roomOut"><h3>Откуда звучит звонок</h3><div id="roomSpeakers" class="room-list"></div></div>
+    <button id="roomHeads" class="btn-ghost btn-full" onclick="toggleHeadphones()"></button>
+    <button id="roomLeave" class="btn-ghost btn-full" onclick="leaveRoom()">Я в другой комнате</button>
+  </section>
+</div>
 <div class="modal-backdrop hidden" id="avatarDialog">
   <section class="card tools-sheet" role="dialog" aria-modal="true" aria-label="Аватар">
     <header><h2>Мой аватар</h2><button aria-label="Закрыть" onclick="closeSheet('avatarDialog')">×</button></header>
@@ -832,6 +881,7 @@
     <h2 id="recordTitle"></h2><p id="recordText"></p>
     <a class="save-video btn-primary" id="saveRecording" hidden>Скачать видео</a>
     <button id="recordOk" class="btn-primary btn-full"></button>
+    <button id="recordAlso" class="btn-ghost btn-full" hidden>Разрешить и записать себе</button>
     <button id="recordCancel" class="btn-ghost btn-full"></button>
   </section>
 </div>
@@ -888,6 +938,7 @@
     <h2 id="endedTitle">Звонок завершён</h2>
     <p id="endedDesc">Все участники вышли — комната закрыта.</p>
     <button class="btn-primary btn-full" onclick="location.reload()">Подключиться снова</button>
+    <button class="btn-ghost btn-full" id="endedChat" onclick="saveChat()" hidden>Скачать чат</button>
   </div>
 </div>
 
@@ -909,7 +960,8 @@
 
 <div class="main">
   <div class="stage" id="stageRoot">
-    <button id="recordBadge" hidden onclick="recordAction()"></button>
+    <button id="recordBadge" hidden onclick="recordBadgeAction()"></button>
+    <div id="arrivals" role="status" aria-live="polite"></div>
     <!-- Floating Top Bar (auto-hides in Cinema mode) -->
     <div class="topbar">
       <div class="top-pill room-info">
@@ -922,6 +974,7 @@
           <svg class="ico-sm" viewBox="0 0 24 24"><polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/><line x1="14" y1="10" x2="21" y2="3"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
           <span>В капсулу</span>
         </button>
+        <button id="roomChip" class="top-pill" onclick="openRoom()" hidden></button>
         <div class="top-pill meta-right">
           <span id="statusText">Ожидание…</span>
           <span id="timerText">00:00</span>
@@ -954,16 +1007,16 @@
         <button class="act-btn primary" onclick="retryMic()">Включить микрофон</button>
       </div>
       <div id="roomBanner" class="stage-pill hidden" role="status">
-        <span id="roomText">Рядом другой компьютер в этом звонке. Чтобы не было свиста, оставьте звук на одном</span>
-        <button id="roomYes" class="act-btn primary" onclick="setRoomSilent(true)">Выключить звук здесь</button>
-        <button id="roomNo" class="act-btn" onclick="hideRoomBanner(true)">Не нужно</button>
+        <span id="roomText"></span>
+        <button id="roomYes" class="act-btn primary" onclick="answerRoom(true)">Да</button>
+        <button id="roomNo" class="act-btn" onclick="answerRoom(false)">Нет</button>
       </div>
     </div>
 
     <div class="stage-canvas" id="stageCanvas">
       <section class="presentation" id="presentation" hidden aria-label="Демонстрация экрана">
         <div class="share-card">
-          <button id="screenPreview" class="share-preview" title="Развернуть показ" onclick="screenClick()">
+          <button id="screenPreview" class="share-preview" aria-label="Развернуть показ" onclick="screenClick()">
             <video id="screenVideo" muted autoplay playsinline></video>
             <span class="swap"><svg class="ico" viewBox="0 0 24 24"><path d="M14 4h6v6m0-6-7 7M10 20H4v-6m0 6 7-7"/></svg></span>
           </button>
@@ -977,7 +1030,7 @@
             <button id="nextScreen" onclick="nextPresentation()" hidden>Другой экран</button>
           </div>
         </div>
-        <button id="speakerPreview" class="share-preview" title="Поменять местами с экраном" onclick="speakerClick()">
+        <button id="speakerPreview" class="share-preview" aria-label="Поменять местами с экраном" onclick="speakerClick()">
           <video id="speakerVideo" muted autoplay playsinline></video>
           <span id="speakerFace"></span><span id="speakerName"></span>
           <span class="swap"><svg class="ico" viewBox="0 0 24 24"><path d="M14 4h6v6m0-6-7 7M10 20H4v-6m0 6 7-7"/></svg></span>
@@ -1123,6 +1176,7 @@
       <div class="panel-tabs">
         <button id="tabPeople" class="panel-tab active" onclick="switchSideTab('people')">Участники (<span id="peerCount">1</span>)</button>
         <button id="tabChat" class="panel-tab" onclick="switchSideTab('chat')">Чат</button>
+        <button id="tabSpeech" class="panel-tab" onclick="switchSideTab('speech')" hidden>Расшифровка</button>
       </div>
       <button class="icon-close" title="Скрыть панель" onclick="closeSidePanel()">
         <svg class="ico" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>
@@ -1140,9 +1194,25 @@
       </div>
       <div id="peerList" class="peer-list"></div>
     </div>
+    <div id="speechBody" class="panel-body hidden">
+      <div class="speech-box">
+        <p id="speechNote"></p>
+        <progress id="speechProgress" max="1" hidden></progress>
+        <div class="speech-row">
+          <button id="speechMain" type="button" class="act-btn primary" onclick="speechAction()"></button>
+          <button id="speechShare" type="button" class="act-btn" onclick="shareTranscript()">Отправить в чат</button>
+          <button id="speechSave" type="button" class="act-btn" onclick="saveTranscript()">Скачать</button>
+        </div>
+      </div>
+      <div class="messages" id="speechLines"></div>
+      <button id="speechRemove" type="button" class="speech-remove" onclick="removeSpeechModel()">Удалить модель с этого компьютера</button>
+    </div>
     <div id="chatBody" class="panel-body hidden">
+      <div class="chat-tools"><button id="saveChatBtn" type="button" class="act-btn" onclick="saveChat()">Скачать чат</button></div>
       <div class="messages" id="messages"></div>
       <form class="chat-form" onsubmit="sendChat(event)">
+        <button type="button" id="attachBtn" class="attach" title="Прикрепить файл" aria-label="Прикрепить файл" onclick="byId('chatFile').click()"><svg class="ico" viewBox="0 0 24 24"><path d="M20 11.5l-8.2 8.2a5 5 0 0 1-7.1-7.1l8.5-8.5a3.4 3.4 0 0 1 4.8 4.8l-8.5 8.5a1.8 1.8 0 0 1-2.5-2.5l7.7-7.8"/></svg></button>
+        <input id="chatFile" type="file" multiple hidden onchange="sendFiles(this.files); this.value=''" />
         <input id="chatInput" placeholder="Написать в чат…" autocomplete="off" />
         <button type="submit">→</button>
       </form>
@@ -1152,6 +1222,37 @@
 
 <!-- One microphone history per call. Output zero is silent. Each other
      output feeds only the sender for a temporarily unreachable listener. -->
+<script type="text/plain" id="speechListener">
+// 16 kHz mono, 128 samples (8 ms) a time. Cuts one person's voice into phrases: starts with a little sound from before
+// the first word, ends at a pause; a long speech is cut at a short pause, at the latest after 28 s.
+class Listener extends AudioWorkletProcessor {
+  constructor() { super(); this.before=[]; this.parts=null; this.floor=.002; this.hot=this.quiet=this.loud=0; this.port.onmessage=()=>this.emit(); }
+  emit() {
+    const {parts,loud}=this; this.parts=null; this.before=[]; this.hot=this.quiet=this.loud=0;
+    if (!parts || loud<20) return;
+    const pcm=new Int16Array(parts.length*128); parts.forEach((p,i)=>pcm.set(p,i*128));
+    this.port.postMessage({at:this.at,pcm},[pcm.buffer]);
+  }
+  process([[x]]) {
+    if (!x) { if (this.parts) this.emit(); return true; }
+    let sum=0; const block=new Int16Array(128);
+    for (let i=0;i<128;i++) { sum+=x[i]*x[i]; block[i]=Math.max(-1,Math.min(1,x[i]))*32767; }
+    const level=Math.sqrt(sum/128), loud=level>Math.max(.005,this.floor*3);
+    this.floor=Math.min(.02,Math.max(.0005,level<this.floor?level:this.floor*(this.parts?1.0005:1.002)));
+    if (!this.parts) {
+      this.before.push(block); if (this.before.length>40) this.before.shift();
+      this.hot=loud?this.hot+1:Math.max(0,this.hot-1);
+      if (this.hot>3) { this.parts=this.before; this.at=currentTime-this.parts.length*.008; this.loud=this.hot; }
+    } else {
+      this.parts.push(block);
+      if (loud) { this.quiet=0; this.loud++; } else this.quiet++;
+      if (this.quiet>(this.parts.length>1500?25:90) || this.parts.length>=3500) this.emit();
+    }
+    return true;
+  }
+}
+registerProcessor('com42-listen', Listener);
+</script>
 <script type="text/plain" id="voiceProcessor">
 // Runs before and after RNNoise, 48 kHz mono, 128 samples a time.
 // com42-declick repairs short clicks; com42-voice shapes the tone and evens the level.
@@ -1740,7 +1841,7 @@ function roomAccessDenied(code) {
 async function api(action, payload, method = 'POST', keepalive = false) {
   if (!(await ensureRoomToken())) return null;
   // A request started on a network that has gone must not hold up the next one.
-  const limit = (method === 'GET' || action === 'signal') && AbortSignal.timeout ? AbortSignal.timeout(8000) : undefined;
+  const limit = !action.startsWith('file') && (method === 'GET' || action === 'signal') && AbortSignal.timeout ? AbortSignal.timeout(8000) : undefined;
   const opts = { method, keepalive, signal: limit, headers: { Authorization: 'Bearer ' + roomToken } };
   if (payload !== undefined) { opts.headers['Content-Type'] = 'application/json'; opts.body = JSON.stringify(payload); }
   let r = await fetch(apiPath(action), opts).catch(() => null);
@@ -1970,7 +2071,7 @@ function warmScene() {
   if (sceneWarm || navigator.connection?.saveData) return;
   sceneWarm = true;
   for (const f of ['vision_wasm_module_internal.wasm','vision_wasm_module_internal.js','vision.mjs','selfie.tflite','scene.js']) {
-    fetch('/scene/1/'+f,{ priority:'low' }).then(r=>r.blob()).catch(()=>{ sceneWarm = false; });
+    fetch((f === 'scene.js' ? '/scene/2/' : '/scene/1/')+f,{ priority:'low' }).then(r=>r.blob()).catch(()=>{ sceneWarm = false; });
   }
 }
 function showSceneLoad(part) {
@@ -2025,20 +2126,21 @@ function dressCamera(raw) {
   document.body.append(s.video); s.video.play().catch(()=>{});
   const track = s.track = s.canvas.captureStream(24).getVideoTracks()[0], stop = track.stop.bind(track);
   track.stop = () => { if (scene === s) closeScene(true); stop(); };
-  try { s.worker = new Worker('/scene/1/scene.js',{ type:'module' }); } catch (e) { queueMicrotask(()=>failScene(s,e.message)); return track; }
+  try { s.worker = new Worker('/scene/2/scene.js',{ type:'module' }); } catch (e) { queueMicrotask(()=>failScene(s,e.message)); return track; }
   s.worker.onerror = e => failScene(s,e.message);
   s.worker.onmessage = async ({ data }) => {
     if (scene !== s) { data.result?.close(); return; }
     if (data.error) return failScene(s,data.error);
     if (data.loaded) { waitMore(); showSceneLoad(data.loaded); return; }
     if (data.ready) { s.ready = true; clearTimeout(s.timer); showSceneLoad(null); await sendBackdrop(s).catch(e=>failScene(s,e.message)); s.go = true; return; }
+    if ('matte' in data) { s.matte = data.matte; if (data.why) console.warn('COM42: small background model',data.why); return; }
     if (data.result) {
       s.busy = 0;
       if (s.canvas.width !== data.result.width || s.canvas.height !== data.result.height) { s.canvas.width = data.result.width; s.canvas.height = data.result.height; }
       ctx.drawImage(data.result,0,0); data.result.close();
       s.frames = (s.frames||0)+1; s.ms = data.ms;
       // A slow computer gets a smaller picture before it gets a jerky one.
-      s.slow = Math.max(0,s.slow+(data.ms > 36 ? 1 : -.5));
+      s.slow = Math.max(0,s.slow+(data.draw > 36 ? 1 : -.5));
       if (s.slow > 40 && s.size > .5) { s.size = s.size === 1 ? .67 : .5; s.slow = 0; }
       return;
     }
@@ -2622,7 +2724,9 @@ function applyViews(entry) {
   })();
 }
 function controlMessage(id,entry,text) {
-  if (peers.get(id)!==entry || typeof text!=='string' || text.length>110) return;
+  if (peers.get(id)!==entry || typeof text!=='string') return;
+  if (text.startsWith('room:') && text.length<4000) return receiveRoom(id,entry,text.slice(5));
+  if (text.length>110) return;
   if (text==='leave') return peerDeparted(id,entry,true);
   const [kind,value,extra]=text.split(':');
   if (kind==='speech') {
@@ -2652,9 +2756,12 @@ document.addEventListener('visibilitychange',requestViews);
 // Local recording only. Each active peer must grant the same request on its
 // own channel. A roster change ends it before any new tracks can enter the mix.
 const recordingBridge=window.webkit?.messageHandlers?.com42Recording;
-let capture=null, recordRequest=null, remoteRecord=null, recordURL=null, lastMovie=null;
+let capture=null, recordRequest=null, recordURL=null, lastMovie=null;
 const recBadge=byId('recordBadge');
-function recordDialog(title,description,yes,action,no=T('Отмена'),cancel=()=>{}) {
+// Everyone else's recordings by their number: {entry, id, timer, active}. Not active yet: asked or agreed, not started.
+const recorders=new Map();
+const activeRecorders=()=>[...recorders.values()].filter(r=>r.active);
+function recordDialog(title,description,yes,action,no=T('Отмена'),cancel=()=>{},also=null) {
   byId('recordTitle').textContent=title;
   byId('recordText').textContent=description;
   byId('saveRecording').hidden=true;
@@ -2662,34 +2769,56 @@ function recordDialog(title,description,yes,action,no=T('Отмена'),cancel=(
   ok.hidden=!yes; ok.textContent=yes;
   back.hidden=!no; back.textContent=no;
   ok.onclick=()=>{closeSheet('recordDialog'); action();};
+  const both=byId('recordAlso');
+  both.hidden=!also; both.onclick=()=>{closeSheet('recordDialog'); also();};
   back.onclick=()=>{closeSheet('recordDialog'); cancel();};
   byId('recordDialog').classList.remove('hidden');
 }
 function recordInfo(text) { recordDialog(T('Запись звонка'),text,T('Понятно'),()=>{},''); }
 function recordUI(label='') {
-  const active=!!(capture || remoteRecord || recordRequest);
+  const active=!!(capture || recorders.size || recordRequest), others=activeRecorders().map(r=>r.entry.name);
+  if (!label && (capture?.started && !capture.stopping || others.length)) {
+    const names=[...(capture?.started && !capture.stopping?[T('вы')]:[]),...others];
+    label=T`● Записывает: ${names.length>3?names.slice(0,2).join(', ')+' +'+(names.length-2):names.join(', ')} · Остановить`;
+  }
+  if (!label && recorders.size && byId('recordDialog').classList.contains('hidden')) label=T('Согласие дано · Отозвать');
   recBadge.hidden=!label;
   recBadge.textContent=label;
-  byId('recordBtn').classList.toggle('active',active);
-  byId('moreRecord').textContent=byId('recordBtn').title=active?T('Остановить запись'):T('Записать звонок');
+  const mine=!!(capture || recordRequest);
+  byId('recordBtn').classList.toggle('active',mine);
+  byId('moreRecord').textContent=byId('recordBtn').title=mine?T('Остановить запись'):others.length?T('Записать и себе'):T('Записать звонок');
   byId('recordBtn').setAttribute('aria-label',byId('recordBtn').title);
   postNativeCallState();
+  if (joined && byId('peopleBody').offsetParent) renderParticipants();
+}
+// The badge stops: my own recording first, otherwise everybody's, because my consent is gone.
+function recordBadgeAction() {
+  if (capture) return stopRecording();
+  if (recordRequest) return cancelRequest(T('Запрос отменён'));
+  revokeRecording();
 }
 function recordAction() {
   if (capture) return stopRecording();
   if (recordRequest) return cancelRequest(T('Запрос отменён'));
-  if (remoteRecord) return revokeRecording();
+  if (recorders.size && !activeRecorders().length) return revokeRecording();
   if (!window.MediaRecorder || !HTMLCanvasElement.prototype.captureStream ||
       (window.webkit?.messageHandlers?.com42 && !recordingBridge)) {
     return recordInfo(T('Для записи откройте ссылку в браузере с поддержкой записи видео или обновите COM42 для Mac.'));
   }
   const destination=recordingBridge?T('Файл сохранится на этом Mac в «Фильмы → COM42».'):T('После остановки скачайте файл на это устройство. Не закрывайте вкладку до сохранения.');
+  // Everybody has already agreed to this call being recorded by any of its members.
+  if (activeRecorders().length) return recordDialog(T('Записать и себе?'),T('Все уже согласились на запись этого звонка. Остальные увидят, что вы тоже записываете.')+' '+destination,T('Начать запись'),joinRecording);
   recordDialog(T('Записать звонок?'), T('В видео попадут камеры, звук и выбранный показ экрана.')+' '+destination+
     (peers.size?' '+T('Сначала запросим согласие всех участников. При изменении состава запись остановится.'):''),
     peers.size?T('Запросить согласие'):T('Начать запись'),requestRecording);
 }
+function joinRecording() {
+  if (!joined || isWaiting || capture || recordRequest || !activeRecorders().length) return;
+  ensureAudioCtx();
+  startRecording(recordRequest={id:crypto.randomUUID(),waiting:new Set()});
+}
 function requestRecording() {
-  if (!joined || isWaiting || capture || recordRequest || remoteRecord) return;
+  if (!joined || isWaiting || capture || recordRequest || recorders.size) return;
   ensureAudioCtx();
   const id=crypto.randomUUID();
   const waiting=new Set(peers.values());
@@ -2712,34 +2841,45 @@ function cancelRequest(reason) {
   recordUI();
   if(reason) showToast(reason);
 }
-function revokeRecording() {
-  if (!remoteRecord) return;
-  const {entry,id,timer,active}=remoteRecord;
-  remoteRecord=null;
-  clearTimeout(timer);
-  sendControl(entry,'record:no:'+id);
-  if (!active) closeSheet('recordDialog');
+function dropRecorder(id) {
+  const r=recorders.get(id);
+  if (!r) return;
+  recorders.delete(id); clearTimeout(r.timer);
+  if (r.asking) closeSheet('recordDialog');
   recordUI();
+}
+function revokeRecording() {
+  for (const {entry,id} of [...recorders.values()]) { sendControl(entry,'record:no:'+id); dropRecorder(id); }
 }
 function receiveRecordControl(entry,kind,id) {
   if (!/^[0-9a-f-]{36}$/.test(id||'')) return;
+  const known=recorders.get(id);
   if (kind==='ask') {
-    if (recordRequest || capture || remoteRecord || entry.com42Hidden || !byId('recordDialog').classList.contains('hidden') ||
+    if (recordRequest || capture || recorders.size || entry.com42Hidden || !byId('recordDialog').classList.contains('hidden') ||
         !byId('leaveModal').classList.contains('hidden')) return sendControl(entry,'record:no:'+id);
-    const req=remoteRecord={entry,id,timer:setTimeout(revokeRecording,32000)};
-    recordDialog(T('Разрешить запись?'),T`${entry.name} хочет сохранить видео, звук и показ экрана на своём устройстве. Вы сможете остановить запись в любой момент.`,
-      T('Разрешить'),()=>{
-        if (remoteRecord!==req) return;
-        sendControl(entry,'record:yes:'+id);
-        recordUI(T('Согласие дано · Отозвать'));
-      },T('Отклонить'),revokeRecording);
-  } else if (remoteRecord?.entry===entry && remoteRecord.id===id) {
-    if (kind==='end') revokeRecording();
-    else if (kind==='on') {
-      clearTimeout(remoteRecord.timer);
-      remoteRecord.active=true;
-      recordUI(T('● Идёт запись · Остановить'));
-    }
+    const req={entry,id,asking:true,timer:setTimeout(()=>{ sendControl(entry,'record:no:'+id); dropRecorder(id); },32000)};
+    recorders.set(id,req);
+    const agree=also=>{
+      if (recorders.get(id)!==req) return;
+      req.asking=false; req.also=also;
+      if (also) ensureAudioCtx();
+      sendControl(entry,'record:yes:'+id);
+      recordUI();
+    };
+    const canRecord=window.MediaRecorder && HTMLCanvasElement.prototype.captureStream && !(window.webkit?.messageHandlers?.com42 && !recordingBridge);
+    recordDialog(T('Разрешить запись?'),T`${entry.name} хочет сохранить видео, звук и показ экрана на своём устройстве. Если согласятся все, записать звонок себе сможет каждый участник. Остановить запись можно в любой момент.`,
+      T('Разрешить'),()=>agree(false),T('Отклонить'),revokeRecording,canRecord?()=>agree(true):null);
+  } else if (kind==='on' && (known?.entry===entry || (!known && (capture || recorders.size && ![...recorders.values()].some(r=>r.asking))))) {
+    // A new number is another member of a call whose recording everybody has agreed to.
+    const rec=known || {entry,id};
+    clearTimeout(rec.timer);
+    rec.active=true; recorders.set(id,rec);
+    noteArrival(T`${entry.name} записывает звонок`);
+    recordUI();
+    if (rec.also) { rec.also=false; joinRecording(); }
+  } else if (kind==='on') sendControl(entry,'record:no:'+id);
+  else if (known?.entry===entry) {
+    if (kind==='end') { if (known.active) noteArrival(T`${entry.name} больше не записывает`,true); dropRecorder(id); }
   } else if (recordRequest?.id===id) {
     if (kind==='no') return cancelRequest(T('Участник не согласился на запись'));
     if (kind==='yes' && recordRequest.waiting.delete(entry)) {
@@ -2750,7 +2890,7 @@ function receiveRecordControl(entry,kind,id) {
 }
 function recordingRosterChanged() {
   cancelRequest(T('Состав звонка изменился'));
-  if (remoteRecord) revokeRecording();
+  revokeRecording();
   if (capture) stopRecording();
 }
 function paintRecording(c) {
@@ -2786,7 +2926,7 @@ function paintRecording(c) {
     const cols=Math.ceil(Math.sqrt(list.length)),w=1280/cols,h=720/Math.ceil(list.length/cols);
     list.forEach((item,i)=>draw(item.video,i%cols*w,Math.floor(i/cols)*h,w,h,item.label,item.tile));
   }
-  const tracks=[localStream,...c.members.map(e=>e.audioEl.srcObject)].map(s=>s?.getAudioTracks()[0]).filter(t=>t?.readyState==='live');
+  const tracks=[localStream?.getAudioTracks()[0],...c.members.map(e=>e.voiceCopy)].filter(t=>t?.readyState==='live');
   for (const [track,node] of c.nodes) if (!tracks.includes(track)) { node.disconnect(); c.nodes.delete(track); }
   for (const track of tracks) if (!c.nodes.has(track)) {
     const src=audioCtx.createMediaStreamSource(new MediaStream([track]));
@@ -2864,7 +3004,7 @@ async function startRecording(req) {
     c.recorder.start(1000);
     c.timer=setInterval(()=>paintRecording(c),67);
     c.started=Date.now();
-    recordUI(T('● Запись · Остановить'));
+    recordUI();
     requestViews();
   } catch { c.failed=true; stopRecording(); }
 }
@@ -3079,6 +3219,34 @@ function showToast(text) {
 }
 function togglePreMic() { preMicMuted = !preMicMuted; document.getElementById('preMicBtn').classList.toggle('off', preMicMuted); }
 
+// A video taken out of the page, or paused by the system, stays paused when it returns.
+function resumeVideo(v) {
+  if (v.isConnected && v.paused && v.srcObject?.getVideoTracks().some(t=>t.readyState==='live')) v.play().catch(()=>{});
+}
+document.addEventListener('pause',e=>{ if (e.target.tagName==='VIDEO') setTimeout(resumeVideo,50,e.target); },true);
+document.addEventListener('visibilitychange',()=>{ if (!document.hidden) document.querySelectorAll('video').forEach(resumeVideo); });
+
+function noteArrival(text,left=false) {
+  const box=byId('arrivals'), el=document.createElement('div'), label=document.createElement('span');
+  label.textContent=text; el.append(label); el.classList.toggle('left',left);
+  box.append(el);
+  while (box.children.length>4) box.firstChild.remove();
+  setTimeout(()=>{ el.style.opacity=0; setTimeout(()=>el.remove(),300); },left?3500:5000);
+}
+// The first list holds those who were here before; later changes are news.
+let present=null;
+function noteRoster(list) {
+  const now=new Map(list.filter(p=>p.peerId!==myPeerId).map(p=>[p.peerId,p.name]));
+  if (present) {
+    const came=[...now].filter(([id])=>!present.has(id)).map(([,name])=>name), gone=[...present].filter(([id])=>!now.has(id)).map(([,name])=>name);
+    // The same person under a new number has only reconnected.
+    for (const name of [...came]) { const i=gone.indexOf(name); if (i>=0) { gone.splice(i,1); came.splice(came.indexOf(name),1); } }
+    if (came.length) noteArrival(came.length>2?T`${came[0]} и ещё ${came.length-1} — теперь в звонке`:T`${came.join(', ')} — теперь в звонке`);
+    if (gone.length) noteArrival(T`${gone.join(', ')} — вышел из звонка`,true);
+  }
+  present=now;
+}
+
 function syncMyStatus(patch) {
   if (!joined || isWaiting) return;
   api('status', { peerId: myPeerId, ...patch }).catch(() => {});
@@ -3196,6 +3364,7 @@ function renderParticipants() {
     const tags = [
       isHost ? '<span class="tag host">'+T('Хозяин')+'</span>' : '',
       isMe ? '<span class="tag">'+T('Вы')+'</span>' : '',
+      (isMe ? capture?.started && !capture.stopping : activeRecorders().some(r=>r.entry===peers.get(p.peerId))) ? '<span class="tag rec">'+T('● Записывает')+'</span>' : '',
       p.sharingScreen ? '<span class="tag share">'+T('Экран')+'</span>' : '',
       p.micMuted ? '<span class="tag muted">'+T('Без звука')+'</span>' : '',
       p.canDraw === false ? '<span class="tag muted">'+T('Не рисует')+'</span>' : ''
@@ -3264,27 +3433,27 @@ async function openCamera(facing, audioOnlyMode = false) {
 }
 
 function applyLocalMediaState() {
-  const effectiveUnmuted = (!micMuted || pttActive) && !roomSilent;
+  const effectiveUnmuted = !micMuted || pttActive;
   if (!effectiveUnmuted) forgetSpeech();
   if (localStream) {
     const at = localStream.getAudioTracks()[0];
-    if (at) at.enabled = effectiveUnmuted;
+    if (at) at.enabled = effectiveUnmuted && (at !== rawMic || !floorShut);
     if (rawMic) rawMic.enabled = effectiveUnmuted;
     const vt = localStream.getVideoTracks()[0];
     if (vt) vt.enabled = !camOff;
   }
   const mb = document.getElementById('micBtn');
-  mb.classList.toggle('off', roomSilent || micMuted && !pttActive);
+  mb.classList.toggle('off', micMuted && !pttActive);
   mb.classList.toggle('ptt-live', pttActive);
   const mbCam = document.getElementById('camBtn');
   mbCam.classList.toggle('off', camOff);
-  document.getElementById('localTile').classList.toggle('is-muted', roomSilent || micMuted && !pttActive);
+  document.getElementById('localTile').classList.toggle('is-muted', micMuted && !pttActive);
   document.getElementById('localTile').classList.toggle('cam-off', camOff);
   mbCam.classList.toggle('live', camOff && offMode === 'live' && !!avatar);
   rememberMode();
   animateFaces();
   if (presentingId) refreshSpeaker();
-  document.getElementById('mutedCorner').classList.toggle('active', roomSilent || micMuted && !pttActive);
+  document.getElementById('mutedCorner').classList.toggle('active', micMuted && !pttActive);
   updateAcousticStageVisibility();
   for (const entry of peers.values()) applyViews(entry);
   postNativeCallState();
@@ -3410,6 +3579,7 @@ function bindCallChannel(id, entry, channel) {
   const connected=()=>{
     if (peers.get(id)!==entry) return;
     sendPersona(entry);
+    for (const room of rooms.values()) sendControl(entry,'room:set:'+JSON.stringify(room));
     entry.requestedView=null;
     requestViews();
     applyViews(entry);
@@ -3519,8 +3689,10 @@ function createPeerEntry(remoteId, remoteName) {
     badgeEl.classList.add('hidden');
     if (ev.track.kind === 'audio') {
       audioEl.srcObject = stream;
-      if (roomSilent) ev.track.enabled = false;
-      attachRemoteAnalyser(entry, stream);
+      // The copy is for measuring and recording: it goes on when the loudspeaker of another computer plays this voice.
+      entry.voiceCopy?.stop(); entry.voiceCopy = ev.track.clone(); entry.voiceCopy.enabled = true;
+      attachRemoteAnalyser(entry, new MediaStream([entry.voiceCopy]));
+      setRemoteSound();
       playRemoteAudio(entry);
     } else if (entry.dual && pc.getTransceivers().filter(t => t.receiver.track.kind === 'video')[1] === ev.transceiver) {
       entry.displayStream = stream;
@@ -3592,7 +3764,7 @@ async function rejoinCall() {
   const resume = [...peers.values()].some(mediaFlows);
   const drop = keep => { for (const [id, entry] of [...peers]) if (!keep(entry)) { peers.delete(id); closePeer(entry); } };
   drop(entry => resume && mediaFlows(entry));
-  if (!resume) myPeerId = newPeerId();
+  if (!resume) { const old = myPeerId; myPeerId = newPeerId(); renameInRooms(old); }
   departed.clear(); latestPeers = [];
   const session = myPeerId;
   let data = null;
@@ -3771,7 +3943,7 @@ async function checkPresence(p, serverTime) {
   if (away === !!entry.away) return;
   entry.away = away;
   if (away) entry.tileEl.remove();
-  else document.getElementById('videoGrid').appendChild(entry.tileEl);
+  else { document.getElementById('videoGrid').appendChild(entry.tileEl); resumeVideo(entry.videoEl); }
 }
 
 // Media that still arrives proves a connection the relay has lost sight of.
@@ -3807,7 +3979,7 @@ async function syncPeers(remoteList, waitingList, serverHostId, wrEnabled, lost 
     entry.tileEl.classList.toggle('cam-off', !!p.camOff && (entry.dual || !p.sharingScreen));
     if (!existed && myPeerId < p.peerId) await makeOffer(p.peerId, entry, false);
   }
-  if (joined && session === myPeerId) refreshStage();
+  if (joined && session === myPeerId) { noteRoster([...peers].map(([peerId,e])=>({peerId,name:e.name}))); refreshStage(); }
 }
 
 function refreshStage() {
@@ -3840,6 +4012,7 @@ function closePeer(entry) {
   entry.pc.ontrack = entry.pc.oniceconnectionstatechange = entry.pc.onicecandidate = null;
   entry.pc.close();
   entry.audioEl.srcObject = entry.videoEl.srcObject = null;
+  entry.voiceCopy?.stop(); if (rooms.size) queueMicrotask(showRoom);
   for (const box of entry.tileEl.querySelectorAll('.avatar-circle,.live-box')) box.life?.close();
   pictures.delete(entry.tileEl.id);
   entry.tileEl.remove();
@@ -3877,7 +4050,7 @@ async function swapMic(next) {
   const old = localStream?.getAudioTracks()[0];
   if (!next || !old || old === next) return;
   clearSpeech();
-  next.enabled = old.enabled;
+  next.enabled = (!micMuted || pttActive) && (next !== rawMic || !floorShut);
   localStream.removeTrack(old); localStream.addTrack(next);
   attachLocalAnalyser(new MediaStream([next]));
   await Promise.all([...peers.values()].map(e => e.recovery ? null : e.micSender?.replaceTrack(next).catch(() => {})));
@@ -3904,7 +4077,7 @@ async function startVoice() {
     v.studio = new AudioWorkletNode(v.ac, 'com42-voice', { ...mono, numberOfInputs: 2 });
     v.out = v.ac.createMediaStreamDestination();
     v.out.channelCount = 1;
-    v.source.connect(v.repair); v.repair.connect(v.studio, 0, 1); v.studio.connect(v.out);
+    v.source.connect(v.repair); v.repair.connect(v.studio, 0, 1); v.gate = v.ac.createGain(); v.gate.gain.value = floorShut ? 0 : 1; v.studio.connect(v.gate); v.gate.connect(v.out);
     if (wasm && !v.light) {
       v.clean = new AudioWorkletNode(v.ac, '@sapphi-red/web-noise-suppressor/rnnoise', { ...mono, processorOptions: { maxChannels: 1, wasmBinary: wasm } });
       v.clean.onprocessorerror = () => lightVoice(v);
@@ -3963,36 +4136,160 @@ function toggleVoice() {
   showToast(on ? T('Чистый голос включён') : T('Чистый голос выключен, микрофон без обработки'));
 }
 
-// === Two computers in one room ===
-// Each plays what the other one hears, and the sound goes round and round. Echo cancellation cannot help: it knows
-// only the sound of its own computer. The cure is one microphone and one loudspeaker for the room.
-let roomSilent = false, roomDeclined = false, roomTap = null, roomTimer = null, howlUntil = 0;
+// === Several computers in one room ===
+// Each would play what the others hear, and the sound would go round and round. Echo cancellation cannot help: it knows
+// only the sound of its own computer. So a room behaves as one computer: one of them plays the call, nobody hears the
+// neighbours through it, and the microphones pass the word to the one nearest to the talker.
+// A room: {id, n: number of the change, members: [peerId], out: peerId with the loudspeaker, heads: [peerId]}.
+const rooms = new Map();
+let howlUntil = 0, roomTap = null, roomTimer = null, nearPeer = null, floorShut = false, farAt = 0, floorSent = '';
+const notNear = new Set();   // names of those who answered "no": the question is not repeated in this call
+const inCall = id => id === myPeerId || !!peers.get(id) && !peers.get(id).com42Hidden;
+const roomName = id => id === myPeerId ? T('Вы') : peers.get(id)?.name || '';
+// Those who left do not count; a room of one is no room, so the sound can never stay off for good.
+function myRoom() {
+  for (const room of rooms.values()) {
+    const members = room.members.filter(inCall);
+    if (members.length < 2 || !members.includes(myPeerId)) continue;
+    const heads = room.heads.filter(id => members.includes(id)), loud = members.filter(id => !heads.includes(id)).sort();
+    return { ...room, members, heads, out: loud.includes(room.out) ? room.out : loud[0] || null };
+  }
+  return null;
+}
 function setRemoteSound() {
-  const on = !roomSilent && performance.now() >= howlUntil;
-  for (const e of peers.values()) { const t = e.audioEl.srcObject?.getAudioTracks()[0]; if (t) t.enabled = on; }
+  const room = myRoom(), cut = performance.now() < howlUntil, plays = !room || room.out === myPeerId || room.heads.includes(myPeerId);
+  for (const [id, e] of peers) { const t = e.audioEl.srcObject?.getAudioTracks()[0]; if (t) t.enabled = !cut && plays && !room?.members.includes(id); }
 }
-function setRoomSilent(on) {
+function changeRoom(change) {
+  const old = myRoom(), base = old && rooms.get(old.id) || { id: crypto.randomUUID(), n: 0, members: [myPeerId], out: myPeerId, heads: [] };
+  const room = { ...base, n: base.n + 1, by: myPeerId, ...change({ ...base, members: base.members.filter(inCall) }) };
+  rooms.set(room.id, room);
+  for (const e of peers.values()) sendControl(e, 'room:set:' + JSON.stringify(room));
+  showRoom();
+}
+function receiveRoom(id, entry, text) {
+  const cut = text.indexOf(':'), kind = cut < 0 ? text : text.slice(0, cut), value = text.slice(cut + 1);
+  if (kind === 'near') return offerRoom(id, true);
+  if (kind === 'floor') { const [score, open] = value.split(':'); entry.floor = { score: Number(score) || 0, open: open === '1', at: performance.now() }; return; }
+  if (kind !== 'set') return;
+  let room; try { room = JSON.parse(value); } catch { return; }
+  const ids = list => Array.isArray(list) && list.length < 40 && list.every(x => typeof x === 'string' && x.length < 80);
+  if (!room || typeof room.id !== 'string' || room.id.length > 40 || !Number.isInteger(room.n) || !ids(room.members) || !ids(room.heads) || typeof room.out !== 'string') return;
+  const old = rooms.get(room.id);
+  // The same change number from two people at once: everyone keeps the same one of them.
+  if (old && (old.n > room.n || old.n === room.n && String(old.by) >= String(room.by))) return;
+  // Only members change a room, or the one who leaves it.
+  if (!room.members.includes(id) && !old?.members.includes(id)) return;
+  const before = myRoom();
+  // Whoever joins one room leaves the other.
+  if (room.members.includes(myPeerId)) for (const other of rooms.values()) if (other.id !== room.id) other.members = other.members.filter(m => m !== myPeerId);
+  rooms.set(room.id, { id: room.id, n: room.n, by: String(room.by), members: room.members, heads: room.heads, out: room.out });
+  showRoom();
+  const now = myRoom();
+  if (now && !before) showToast(now.out === myPeerId ? T`${entry.name}: вы в одной комнате. Звонок звучит отсюда` : T`${entry.name}: вы в одной комнате. Звонок звучит из соседнего компьютера`);
+}
+function renameInRooms(old) {
+  const swap = list => list.map(id => id === old ? myPeerId : id);
+  for (const room of rooms.values()) if (room.members.includes(old)) Object.assign(room, { n: room.n + 1, by: myPeerId, members: swap(room.members), heads: swap(room.heads), out: room.out === old ? myPeerId : room.out });
+}
+function forgetRooms() { rooms.clear(); notNear.clear(); nearPeer = null; floorShut = false; farAt = 0; byId('roomBanner').classList.add('hidden'); showRoom(); }
+function joinRoom(id) {
+  if (!joined || !peers.has(id)) return;
+  nearPeer = null; byId('roomBanner').classList.add('hidden');
+  changeRoom(room => ({ members: [...new Set([...room.members, myPeerId, id])] }));
+}
+function leaveRoom(id = myPeerId) {
+  const room = myRoom(); if (!room) return;
+  if (id === myPeerId) for (const m of room.members) if (m !== myPeerId) notNear.add(roomName(m));
+  changeRoom(r => ({ members: r.members.filter(m => m !== id), heads: r.heads.filter(m => m !== id), out: r.out === id ? r.members.find(m => m !== id) || '' : r.out }));
+  if (id === myPeerId) { closeSheet('roomDialog'); showToast(T('Звук снова на этом компьютере')); }
+}
+function toggleHeadphones() {
+  changeRoom(r => ({ heads: r.heads.includes(myPeerId) ? r.heads.filter(m => m !== myPeerId) : [...r.heads, myPeerId] }));
+}
+function chooseSpeaker(id) { changeRoom(r => ({ out: id, heads: r.heads.filter(m => m !== id) })); }
+// Both see the question, one answer is enough.
+function offerRoom(id, asked = false) {
+  const e = peers.get(id);
+  if (!e || nearPeer || notNear.has(e.name) || myRoom()?.members.includes(id)) return;
+  nearPeer = id;
+  byId('roomText').textContent = T`Вы и ${e.name} в одной комнате?`;
+  byId('roomBanner').classList.remove('hidden');
+  if (!asked) sendControl(e, 'room:near');
+}
+function answerRoom(yes) {
+  const id = nearPeer; if (!id) return;
+  if (yes) return joinRoom(id);
+  notNear.add(roomName(id)); nearPeer = null; byId('roomBanner').classList.add('hidden');
+}
+function showRoom() {
+  const room = myRoom(), chip = byId('roomChip');
+  if (nearPeer && (!peers.has(nearPeer) || room?.members.includes(nearPeer))) { nearPeer = null; byId('roomBanner').classList.add('hidden'); }
+  if (!room && floorShut) shutFloor(false);
+  setRemoteSound();
+  chip.hidden = !room;
+  if (room) chip.textContent = T`Одна комната: ${room.members.length} · звук: ${!room.out ? T('наушники') : room.out === myPeerId ? T('здесь') : roomName(room.out)}`;
+  for (const [id, tile] of [[myPeerId, byId('localTile')], ...[...peers].map(([id, e]) => [id, e.tileEl])]) {
+    let mark = tile.querySelector('.room-mark');
+    if (!room?.members.includes(id)) { mark?.remove(); continue; }
+    if (!mark) { mark = document.createElement('span'); mark.className = 'room-mark'; tile.append(mark); }
+    mark.textContent = room.heads.includes(id) ? T('наушники') : id === room.out ? T('звук здесь') : T('рядом');
+  }
+  if (byId('roomDialog').classList.contains('hidden')) return;
+  const button = (id, on, act) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = id === myPeerId ? T('Этот компьютер') : roomName(id); b.setAttribute('aria-pressed', on); b.onclick = act; return b; };
+  byId('roomPeople').replaceChildren(...[...peers.keys()].map(id => { const on = !!room?.members.includes(id); return button(id, on, () => on ? leaveRoom(id) : joinRoom(id)); }));
+  byId('roomOut').hidden = byId('roomHeads').hidden = byId('roomLeave').hidden = !room;
+  if (!room) return;
+  byId('roomSpeakers').replaceChildren(...room.members.map(id => button(id, id === room.out, () => chooseSpeaker(id))));
+  byId('roomHeads').textContent = room.heads.includes(myPeerId) ? T('Я без наушников') : T('Я в наушниках: слышу всё сам');
+}
+function openRoom() {
   if (!joined) return;
-  roomSilent = on;
-  pttActive = false;
-  if (!on) micMuted = false;
-  hideRoomBanner(on);
-  setRemoteSound(); applyLocalMediaState();
-  syncMyStatus({ micMuted: micMuted || on });
-  byId('roomToggle').textContent = on ? T('Вернуть звук на этот компьютер') : T('Звук через соседний компьютер');
-  showToast(on ? T('Звук и микрофон здесь выключены. Говорите через соседний компьютер') : T('Звук и микрофон снова на этом компьютере'));
+  if (!peers.size) return showToast(T('В звонке пока никого нет'));
+  byId('roomDialog').classList.remove('hidden'); showRoom();
 }
-function hideRoomBanner(forever) { if (forever) roomDeclined = true; byId('roomBanner').classList.add('hidden'); }
-function offerRoom() { if (!roomDeclined && !roomSilent) byId('roomBanner').classList.remove('hidden'); }
-function closeRoomTap() { clearInterval(roomTimer); roomTimer = null; roomTap?.source.disconnect(); roomTap = null; }
+// The word goes to the microphone in which the voice stands out most above its own background.
+function shutFloor(shut) {
+  if (floorShut === shut) return;
+  floorShut = shut;
+  if (voice?.gate) voice.gate.gain.setTargetAtTime(shut ? 0 : 1, voice.ac.currentTime, shut ? .05 : .008);
+  const at = localStream?.getAudioTracks()[0]; if (at) at.enabled = (!micMuted || pttActive) && (at !== rawMic || !shut);
+}
+function passFloor(level, now, t) {
+  const room = myRoom();
+  if (!room) return;
+  for (const [id, e] of peers) if (!room.members.includes(id) && e.analyser && e.lastLevel > -8) farAt = now;
+  const mute = micMuted && !pttActive;
+  t.floor = Math.min(level, (t.floor ?? level) + .006);
+  let score = !mute && level > -8.6 && level - t.floor > 1.1 ? level - t.floor : 0;
+  // Somebody elsewhere is heard from the loudspeaker. Only the computer that plays it can remove it from its microphone.
+  const far = now - farAt < 500, mine = room.out === myPeerId || !room.out;
+  if (far && !mine) score = 0;
+  t.score = Math.max(score, (t.score || 0) * .8 - .02);
+  if (t.score < .3) t.score = 0;
+  const others = room.members.filter(id => id !== myPeerId).map(id => peers.get(id)?.floor).filter(f => f && now - f.at < 700);
+  const best = Math.max(0, ...others.map(f => f.score)), open = others.some(f => f.open);
+  let shut = floorShut;
+  if (floorShut) { if (!mute && (t.score > best + .3 || !best && !open && mine)) shut = false; }
+  else if (far && !mine) shut = true;
+  else if (best > t.score + .5) shut = ++t.lost >= 3;
+  else { t.lost = 0; if (open && !mine && !t.score) shut = ++t.idle > 20; else t.idle = 0; }
+  if (shut !== floorShut) { t.lost = t.idle = 0; shutFloor(shut); }
+  const word = t.score.toFixed(1) + ':' + (floorShut || mute ? 0 : 1);
+  if (word !== floorSent || t.n % 10 === 0) { floorSent = word; for (const id of room.members) if (id !== myPeerId) sendControl(peers.get(id), 'room:floor:' + word); }
+}
+function closeRoomTap() { clearInterval(roomTimer); roomTimer = null; roomTap?.source.disconnect(); roomTap?.copy.stop(); roomTap = null; }
 function listenToRoom() {
-  if (!rawMic || rawMic.readyState !== 'live' || !peers.size || roomSilent) return closeRoomTap();
+  if (rooms.size) showRoom();
+  if (!rawMic || rawMic.readyState !== 'live' || !peers.size) return closeRoomTap();
   if (roomTap?.track === rawMic) return;
   closeRoomTap();
   const ac = ensureAudioCtx(); if (!ac) return;
   const node = ac.createAnalyser(); node.fftSize = 2048; node.smoothingTimeConstant = 0;
-  const source = ac.createMediaStreamSource(new MediaStream([rawMic])); source.connect(node);
-  roomTap = { track: rawMic, source, node, mine: [], wave: new Float32Array(1024), spectrum: new Float32Array(1024), n: 0, howl: 0, bin: 0 };
+  // A copy: the microphone itself may be closed while a neighbour has the word.
+  const copy = rawMic.clone(); copy.enabled = true;
+  const source = ac.createMediaStreamSource(new MediaStream([copy])); source.connect(node);
+  roomTap = { track: rawMic, copy, source, node, mine: [], wave: new Float32Array(1024), spectrum: new Float32Array(1024), n: 0, howl: 0, bin: 0 };
   roomTimer = setInterval(sampleRoom, 40);
 }
 function loudness(node, wave) {
@@ -4013,7 +4310,8 @@ function sampleRoom() {
   const t = roomTap; if (!t || !joined) return;
   const now = performance.now(), quiet = micMuted && !pttActive;
   if (howlUntil && now >= howlUntil) { howlUntil = 0; setRemoteSound(); }
-  t.mine.push(loudness(t.node, t.wave)); if (t.mine.length > 200) t.mine.shift();
+  if (t.copy.enabled === quiet) t.copy.enabled = !quiet;
+  const level = loudness(t.node, t.wave); t.mine.push(level); if (t.mine.length > 200) t.mine.shift();
   t.n++;
   // A howl is one loud steady tone that is both here and in what comes from the others.
   if (!quiet) {
@@ -4021,21 +4319,23 @@ function sampleRoom() {
     const back = own && !howlUntil && [...peers.values()].some(e => e.analyser && !e.com42Hidden && Math.abs((peakOf(e.analyser) || 0) - own) < 40);
     t.howl = back && Math.abs(own - t.bin) < 40 ? t.howl + 1 : 0;
     t.bin = own;
-    if (t.howl >= 20) { t.howl = 0; howlUntil = now + 1500; setRemoteSound(); offerRoom(); }
+    if (t.howl >= 20) { t.howl = 0; howlUntil = now + 1500; setRemoteSound(); offerRoom(loudestPeer()); }
   }
-  for (const e of peers.values()) {
+  for (const [id, e] of peers) {
     if (!e.analyser) continue;
     const heard = e.roomHeard ||= [];
-    heard.push(loudness(e.analyser, t.wave)); if (heard.length > 200) heard.shift();
-    if (t.n % 50 || heard.length < 200 || t.mine.length < 200 || quiet || roomDeclined || e.com42Hidden) continue;
+    heard.push(e.lastLevel = loudness(e.analyser, t.wave)); if (heard.length > 200) heard.shift();
+    if (t.n % 50 || heard.length < 200 || t.mine.length < 200 || quiet || floorShut || notNear.has(e.name) || e.com42Hidden) continue;
     // My microphone hears the talker first and the same words come from the other computer a little later. A person
     // elsewhere is the other way round: their words come first, and the echo of them here is removed.
     let best = 0, at = 0;
     for (let lag = -12; lag <= 25; lag++) { const v = likeness(t.mine, heard, lag); if (v > best) { best = v; at = lag; } }
     e.sameRoom = best > .8 && at > 0 ? (e.sameRoom || 0) + 1 : 0;
-    if (e.sameRoom >= 3) offerRoom();
+    if (e.sameRoom >= 3) offerRoom(id);
   }
+  passFloor(level, now, t);
 }
+function loudestPeer() { return [...peers].filter(([, e]) => e.analyser && !e.com42Hidden).sort((a, b) => (b[1].lastLevel || -10) - (a[1].lastLevel || -10))[0]?.[0]; }
 function peakOf(node, spectrum = peakOf.buffer ||= new Float32Array(1024)) {
   if (node.frequencyBinCount > spectrum.length) return 0;
   const list = spectrum.subarray(0, node.frequencyBinCount);
@@ -4092,7 +4392,6 @@ async function retryMic() {
 }
 
 function toggleMic() {
-  if (roomSilent) return setRoomSilent(false);
   if (!localStream?.getAudioTracks().some(t => t.readyState === 'live')) return retryMic();
   micMuted = !micMuted; pttActive = false; applyLocalMediaState(); syncMyStatus({ micMuted });
 }
@@ -4479,7 +4778,8 @@ function sourceLabel(track) {
 function expandPresentation(expand) {
   if (expand) view.camera=null;
   presentation.classList.toggle('expanded', expand && !presentation.hidden);
-  document.getElementById('screenPreview').title = expand ? T('На весь экран') : T('Развернуть показ');
+  // Not a title: its yellow label would hang over the presentation for as long as the pointer rests there.
+  document.getElementById('screenPreview').ariaLabel = expand ? T('На весь экран') : T('Развернуть показ');
   document.getElementById('swapView').hidden = document.getElementById('fullScreenShare').hidden = !expand;
   refreshSpeaker();
   layoutStage();
@@ -4851,6 +5151,9 @@ function switchSideTab(tab) {
   document.getElementById('tabChat').classList.toggle('active', tab === 'chat');
   document.getElementById('peopleBody').classList.toggle('hidden', tab !== 'people');
   document.getElementById('chatBody').classList.toggle('hidden', tab !== 'chat');
+  byId('tabSpeech').classList.toggle('active', tab === 'speech');
+  byId('speechBody').classList.toggle('hidden', tab !== 'speech');
+  if (tab === 'speech') askSpeech();
   if (tab === 'chat') document.getElementById('chatDot').classList.remove('show');
   updateSideButtons();
 }
@@ -4919,7 +5222,9 @@ async function executeLeave(endForAll) {
   await request;
 }
 function finishCleanup(showEnded, title, desc) {
-  const saving=stopRecording();
+  const record=stopRecording(), words=speech.on || speech.lines.length ? endTranscript() : null;
+  const saving=record && words ? Promise.all([record,words]).then(([r])=>r) : record || words;
+  byId('endedChat').hidden=!chatLog.size;
   cancelRequest();
   revokeRecording();
   closeSheet('moreDialog');closeSheet('avatarDialog');
@@ -4929,9 +5234,9 @@ function finishCleanup(showEnded, title, desc) {
   leaveFull(); closeViewMenu(); closeCamMenu(); pictures.clear();
   Object.assign(view,{mode:'auto',big:null,camera:null,follow:false,duoSwap:false});
   relayLost = false; relayFails = rejoinTries = 0;
-  roomSilent = roomDeclined = false; howlUntil = 0; closeRoomTap(); hideRoomBanner(); byId('roomToggle').textContent = T('Звук через соседний компьютер');
+  forgetRooms(); howlUntil = 0; closeRoomTap(); closeSheet('roomDialog');
   joinRun++; joining = false; cameraRun++; cameraOpening = null;
-  joined = false; isWaiting = false; try { localStorage.removeItem('com42.call'); } catch {} clearTimeout(pollTimer); clearInterval(secTimer); clearTimeout(hudTimer); secTimer = null;
+  joined = false; isWaiting = false; present = null; byId('arrivals').textContent = ''; try { localStorage.removeItem('com42.call'); } catch {} clearTimeout(pollTimer); clearInterval(secTimer); clearTimeout(hudTimer); secTimer = null;
   if (acousticAnimId) { cancelAnimationFrame(acousticAnimId); acousticAnimId = null; }
   const acEl = document.getElementById('acousticStage'); if (acEl) acEl.classList.add('hidden');
   stageRoot.classList.remove('hud-idle');
@@ -4973,14 +5278,266 @@ async function sendChat(ev) {
   if (data && data.message && rememberChat([data.message])) renderChat(false);
 }
 
+// Files go through the relay, which deletes them as soon as everybody has them. So each page takes a file at once and
+// keeps it until the call is closed: {blob, url, state: 'sending' | 'loading' | 'ready' | 'lost'}.
+const MAX_CHAT_FILE = 8*1024*1024, chatFiles = new Map();
+const sizeText = n => n >= 1048576 ? T`${(n/1048576).toFixed(1)} МБ` : T`${Math.max(1, Math.round(n/1024))} КБ`;
+const base64Of = blob => new Promise((ok, fail) => {
+  const reader = new FileReader();
+  reader.onload = () => ok(reader.result.split(',')[1] || ''); reader.onerror = () => fail(reader.error);
+  reader.readAsDataURL(blob);
+});
+let sendingFiles = Promise.resolve();
+function sendFiles(list) {
+  for (const file of [...list]) {
+    if (!file.size) { showToast(T`Файл «${file.name}» пустой`); continue; }
+    if (file.size > MAX_CHAT_FILE) { showToast(T`«${file.name}» больше 8 МБ. Отправьте файл поменьше.`); continue; }
+    const id = 'local-' + crypto.randomUUID();
+    chatFiles.set(id, {blob:file, state:'sending'});
+    chatLog.set(id, {id, sender:myName, body:'', createdAt:relayTime || Date.now(), timestampISO:clockText(Date.now()), attachmentName:file.name, fileId:id, fileSize:file.size});
+    renderChat(false);
+    sendingFiles = sendingFiles.then(() => sendFile(id, file));
+  }
+  return sendingFiles;
+}
+async function sendFile(id, file) {
+  try {
+    const up = await api('file', {fileName:file.name, mimeType:file.type || 'application/octet-stream', dataBase64:await base64Of(file)});
+    const done = up?.ok ? await up.json() : null;
+    if (!done) throw Error(up?.status === 413 ? 'full' : 'upload');
+    const r = await api('send', {sender:myName, body:'', fileId:done.fileId}), data = r?.ok ? await r.json() : null;
+    if (!data?.message) throw Error('send');
+    chatFiles.set(data.message.fileId, {blob:file, state:'ready'});
+    rememberChat([data.message]);
+  } catch (e) {
+    showToast(e.message === 'full' ? T('В комнате слишком много файлов. Попробуйте позже.') : T`Не удалось отправить «${file.name}»`);
+  }
+  chatFiles.delete(id); chatLog.delete(id);
+  renderChat(false);
+}
+// Resolves to true when the relay may forget the file: it is here, or it will never be.
+async function takeFile(m) {
+  if (chatFiles.get(m.fileId)?.state === 'ready') return true;
+  chatFiles.set(m.fileId, {state:'loading'});
+  for (let attempt = 0; attempt < 4 && joined; attempt++) {
+    const r = await api('file/' + m.fileId, undefined, 'GET').catch(() => null);
+    if (r?.ok) {
+      const f = await r.json().catch(() => null);
+      if (f?.dataBase64) {
+        const raw = atob(f.dataBase64), bytes = new Uint8Array(raw.length);
+        for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+        chatFiles.set(m.fileId, {blob:new Blob([bytes], {type:f.mimeType}), state:'ready'}); renderChat(false);
+        return true;
+      }
+    } else if (r?.status === 404) break;
+    await new Promise(done => setTimeout(done, 1500 * (attempt + 1)));
+  }
+  chatFiles.set(m.fileId, {state:'lost'}); renderChat(false);
+  return false;
+}
+// A picture from another person is shown only as a picture; everything else is only ever saved.
+const isPicture = blob => /^image\/(png|jpeg|gif|webp)$/.test(blob?.type || '');
+const clockText = t => new Date(t).toLocaleTimeString(undefined, {hour:'2-digit', minute:'2-digit'});
+
+const fileBridge = window.webkit?.messageHandlers?.com42Files;
+async function saveFile(blob, name) {
+  if (fileBridge) {
+    try { showToast(T`Сохранено в «Загрузки» · ${await fileBridge.postMessage({action:'save', name, data:await base64Of(blob)})}`); }
+    catch { showToast(T('Не удалось сохранить файл')); }
+    return;
+  }
+  if (window.webkit?.messageHandlers?.com42) return showToast(T('Чтобы сохранять файлы, обновите COM42.'));
+  const link = document.createElement('a');
+  // As plain bytes: a saved page must not be able to open here in the name of the call.
+  link.href = URL.createObjectURL(new Blob([blob], {type:'application/octet-stream'}));
+  link.download = name; document.body.append(link); link.click(); link.remove();
+  setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+}
+// === Speech to text ===
+// Only in the COM42 apps: the app runs an open model on this computer (com42Speech), the page gives it the phrases of
+// every participant separately, so the text has names. The others see nothing until the text is sent to the chat.
+const speechBridge = window.webkit?.messageHandlers?.com42Speech;
+const speech = { on:false, busy:false, lines:[], ears:new Map(), waiting:0, queue:Promise.resolve(), model:null, error:'', timer:null, auto:false };
+const speechCall = (action, data) => speechBridge.postMessage(data ? {action, data} : {action});
+if (speechBridge) byId('tabSpeech').hidden = byId('moreSpeech').hidden = false;
+async function askSpeech(action = 'status') {
+  if (!speechBridge) return;
+  try { speech.model = await speechCall(action); } catch { speech.model = null; }
+  clearTimeout(speech.timer);
+  if (speech.model?.loading) speech.timer = setTimeout(askSpeech, 700);
+  else if (speech.auto && speech.model?.installed) { speech.auto = false; if (joined) return startTranscript(); }
+  showSpeech();
+}
+function showSpeech() {
+  const m = speech.model, main = byId('speechMain'), bar = byId('speechProgress'), gb = n => (n/1e9).toLocaleString(undefined, {minimumFractionDigits:1, maximumFractionDigits:1});
+  const errors = {space:T('Не хватает места на диске: нужно около 3 ГБ.'), network:T('Загрузка прервалась. Нажмите ещё раз, она продолжится.'), damaged:T('Файл модели пришёл повреждённым. Скачайте его ещё раз.'), engine:T('Модель не запустилась на этом компьютере.')};
+  main.disabled = speech.busy; main.classList.toggle('primary', !speech.on);
+  bar.hidden = !m?.loading; if (m?.loading) bar.value = m.received / m.total;
+  let note, button;
+  if (speech.on) { note = speech.waiting > 1 ? T`Слушаю. В очереди фраз: ${speech.waiting}` : T('Слушаю. Текст появляется после каждой фразы.'); button = T('Остановить'); }
+  else if (speech.busy) { note = T('Готовлю модель, это может занять до минуты…'); button = T('Начать'); }
+  else if (m?.loading) { note = m.received < m.total ? T`Скачиваю модель: ${gb(m.received)} из ${gb(m.total)} ГБ` : T('Проверяю модель…'); button = T('Отменить'); }
+  else if (m?.installed) { note = T('Речь превращается в текст на этом компьютере. Звук никуда не отправляется.'); button = speech.lines.length ? T('Продолжить') : T('Начать'); }
+  else { note = T`Нужна модель Qwen3-ASR: ${gb(m?.total || 1.5e9)} ГБ, скачивается один раз. Дальше всё работает на этом компьютере, звук никуда не отправляется.`; button = T('Скачать и начать'); }
+  const why = errors[speech.error || m?.error]; if (why && !speech.on && !speech.busy && !m?.loading) note = why + ' ' + (m?.installed ? '' : note);
+  byId('speechNote').textContent = note; main.textContent = button;
+  byId('speechShare').hidden = byId('speechSave').hidden = !speech.lines.length;
+  byId('speechShare').disabled = !speech.lines.some(l => !l.shared);
+  byId('speechRemove').hidden = !m?.installed || speech.on || speech.busy;
+  const box = byId('speechLines'), end = box.scrollHeight - box.scrollTop - box.clientHeight < 60;
+  box.replaceChildren(...speech.lines.map(l => {
+    const el = document.createElement('div'), meta = document.createElement('div'), body = document.createElement('div');
+    el.className = 'msg'; meta.className = 'meta'; body.className = 'body'; meta.textContent = `${l.name} • ${clockText(l.at)}`; body.textContent = l.text; el.append(meta, body); return el;
+  }));
+  if (end) box.scrollTop = box.scrollHeight;
+}
+function speechAction() {
+  if (speech.on) return stopTranscript();
+  if (speech.model?.loading) { speech.auto = false; return askSpeech('cancel'); }
+  if (speech.model?.installed) return startTranscript();
+  speech.auto = true; speech.error = ''; return askSpeech('fetch');
+}
+async function startTranscript() {
+  if (speech.on || speech.busy || !joined) return;
+  speech.busy = true; speech.error = ''; showSpeech();
+  let ac;
+  try {
+    await speechCall('start');
+    ac = new AudioContext({sampleRate:16000});
+    const url = URL.createObjectURL(new Blob([byId('speechListener').textContent], {type:'text/javascript'}));
+    await ac.audioWorklet.addModule(url).finally(() => URL.revokeObjectURL(url));
+    ac.resume().catch(() => {});
+    if (!joined) throw Error('ended');
+    speech.ac = ac; speech.on = true; speech.follow = setInterval(followVoices, 500); followVoices();
+  } catch (e) { ac?.close(); speech.error = joined ? 'engine' : ''; speechCall('stop').catch(() => {}); }
+  speech.busy = false; showSpeech();
+}
+// Tracks change during a call: another microphone, cleaner on or off, a new connection.
+function followVoices() {
+  const now = new Map([[myPeerId, [myName, localStream?.getAudioTracks()[0]]], ...[...peers].filter(([, e]) => !e.com42Hidden).map(([id, e]) => [id, [e.name, e.voiceCopy]])]);
+  for (const [id, ear] of speech.ears) if (now.get(id)?.[1] !== ear.track) { ear.source.disconnect(); ear.node.port.postMessage('end'); setTimeout(() => ear.node.disconnect(), 200); speech.ears.delete(id); }
+  for (const [id, [name, track]] of now) {
+    if (speech.ears.has(id) || track?.readyState !== 'live') continue;
+    const {ac} = speech, source = ac.createMediaStreamSource(new MediaStream([track]));
+    const node = new AudioWorkletNode(ac, 'com42-listen', {channelCount:1, channelCountMode:'explicit'});
+    node.port.onmessage = ({data}) => hearPhrase(name, Date.now() - (ac.currentTime - data.at) * 1000, data.pcm);
+    source.connect(node); node.connect(ac.destination); speech.ears.set(id, {track, source, node});
+  }
+}
+function hearPhrase(name, at, pcm) {
+  speech.waiting++;
+  speech.queue = speech.queue.then(async () => {
+    const text = await base64Of(new Blob([pcm])).then(data => speechCall('text', data)).catch(() => '');
+    speech.waiting--;
+    if (text) { speech.lines.push({name, at, text}); speech.lines.sort((a, b) => a.at - b.at); }
+    showSpeech();
+  });
+}
+// The last phrases are finished before the model is put away.
+async function stopTranscript() {
+  if (!speech.on) return;
+  speech.on = false; speech.busy = true; clearInterval(speech.follow); showSpeech();
+  for (const ear of speech.ears.values()) ear.node.port.postMessage('end');
+  await new Promise(done => setTimeout(done, 150));
+  const ac = speech.ac; speech.ears.clear();
+  await Promise.race([speech.queue, new Promise(done => setTimeout(done, 15000))]);
+  ac.close().catch(() => {}); await speechCall('stop').catch(() => {});
+  speech.busy = false; showSpeech();
+}
+const speechText = lines => lines.map(l => `[${clockText(l.at)}] ${l.name}: ${l.text}`);
+async function shareTranscript() {
+  const lines = speech.lines.filter(l => !l.shared); if (!lines.length) return;
+  byId('speechShare').disabled = true;
+  // A chat message holds 4000 characters.
+  const parts = []; let part = T('Расшифровка разговора'), held = [];
+  for (const l of lines) for (const piece of speechText([l])[0].match(/[^]{1,3500}/gu)) {
+    if (part.length + piece.length > 3800) { parts.push([part, held]); part = ''; held = []; }
+    part += (part ? '\n' : '') + piece; held.push(l);
+  }
+  parts.push([part, held]);
+  for (const [body, own] of parts) {
+    const r = await api('send', {sender:myName, body}).catch(() => null), data = r?.ok ? await r.json().catch(() => null) : null;
+    if (!data?.message) { showToast(T('Не удалось отправить расшифровку')); break; }
+    for (const l of own) l.shared = true;
+    if (rememberChat([data.message])) renderChat(false);
+    if (own === parts.at(-1)[1]) showToast(T('Расшифровка отправлена в чат'));
+  }
+  showSpeech();
+}
+function saveTranscript() {
+  for (const l of speech.lines) l.saved = true;
+  return saveFile(new Blob(['\ufeff' + T`Расшифровка звонка «${roomTitle}», ${new Date().toLocaleString()}` + '\n\n' + speechText(speech.lines).join('\n') + '\n'], {type:'text/plain;charset=utf-8'}), T`COM42 расшифровка ${fileStamp()}.txt`);
+}
+function removeSpeechModel() {
+  recordDialog(T('Удалить модель?'), T('Освободится 1,5 ГБ. Чтобы снова расшифровывать речь, модель придётся скачать ещё раз.'), T('Удалить'), () => { closeSheet('recordDialog'); askSpeech('remove'); });
+}
+// The app closes the page after the call, so text that was neither sent nor saved goes to Downloads.
+async function endTranscript() {
+  await stopTranscript();
+  if (speech.lines.some(l => !l.saved && !l.shared)) await saveTranscript();
+  speech.lines = []; showSpeech();
+}
+
+const fileStamp = () => {
+  const day = new Date(), pad = n => String(n).padStart(2, '0');
+  return `${day.getFullYear()}-${pad(day.getMonth()+1)}-${pad(day.getDate())} ${pad(day.getHours())}-${pad(day.getMinutes())}`;
+};
+const chatInOrder = () => [...chatLog.values()].sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+function saveChat() {
+  const lines = chatInOrder().map(m => {
+    const text = m.isSystem ? systemText(m) : [m.body, m.attachmentName ? T`[файл: ${m.attachmentName}]` : ''].filter(Boolean).join(' ');
+    return `[${m.createdAt ? clockText(m.createdAt) : m.timestampISO || ''}] ${m.isSystem ? '' : m.sender + ': '}${text}`;
+  });
+  if (!lines.length) return showToast(T('В чате пока пусто'));
+  return saveFile(new Blob(['\ufeff' + T`Чат звонка «${roomTitle}», ${new Date().toLocaleString()}` + '\n\n' + lines.join('\n') + '\n'], {type:'text/plain;charset=utf-8'}), `COM42 ${fileStamp()}.txt`);
+}
+
 function renderChat(notify) {
-  const msgs = [...chatLog.values()].sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
   const box = document.getElementById('messages');
-  box.innerHTML = msgs.map(m => `<div class="msg"><div class="meta">${escapeHtml(m.sender)} • ${escapeHtml(m.timestampISO || '')}</div><div>${escapeHtml(m.isSystem ? systemText(m) : (m.body || m.attachmentName || ''))}</div></div>`).join('');
-  box.scrollTop = box.scrollHeight;
+  const nearEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 60;
+  box.replaceChildren(...chatInOrder().map(m => {
+    const el = document.createElement('div'), meta = document.createElement('div');
+    el.className = 'msg'; meta.className = 'meta'; meta.textContent = `${m.sender} • ${m.createdAt ? clockText(m.createdAt) : m.timestampISO || ''}`; el.append(meta);
+    const text = m.isSystem ? systemText(m) : m.body || (m.fileId ? '' : m.attachmentName) || '';
+    if (text) { const body = document.createElement('div'); body.className = 'body'; body.textContent = text; el.append(body); }
+    if (m.fileId) {
+      const f = chatFiles.get(m.fileId), row = document.createElement('button'), name = document.createElement('b'), note = document.createElement('small');
+      row.type = 'button'; row.className = 'file'; row.disabled = f?.state !== 'ready';
+      name.textContent = m.attachmentName || T('Файл');
+      note.textContent = {sending:T('Отправка…'), loading:T('Загрузка…'), lost:T('Недоступен')}[f?.state] || sizeText(m.fileSize || f?.blob?.size || 0);
+      row.title = f?.state === 'ready' ? T('Скачать') : ''; row.append(name, note);
+      row.onclick = () => saveFile(f.blob, m.attachmentName || 'file');
+      if (f?.state === 'ready' && isPicture(f.blob)) {
+        const img = document.createElement('img'); img.className = 'shot'; img.alt = m.attachmentName || '';
+        img.src = f.url ||= URL.createObjectURL(f.blob); img.onclick = row.onclick; el.append(img);
+        img.onload = () => { if (nearEnd) box.scrollTop = box.scrollHeight; };
+      }
+      el.append(row);
+    }
+    return el;
+  }));
+  if (nearEnd || !notify) box.scrollTop = box.scrollHeight;
   if (notify && (document.getElementById('chatPanel').classList.contains('hidden') || activeSideTab !== 'chat')) {
     document.getElementById('chatDot').classList.add('show');
+    const last = chatInOrder().filter(m => !m.isSystem && m.sender !== myName).at(-1);
+    if (last?.fileId && !last.told) { last.told = true; showToast(T`${last.sender} отправил файл: ${last.attachmentName || ''}`); }
   }
+}
+{
+  const panel = byId('chatPanel');
+  const hasFiles = e => [...(e.dataTransfer?.types || [])].includes('Files');
+  for (const type of ['dragenter', 'dragover']) stageRoot.parentElement.addEventListener(type, e => {
+    if (!joined || isWaiting || !hasFiles(e)) return;
+    e.preventDefault(); panel.dataset.drop = T('Отпустите, чтобы отправить');
+    if (panel.classList.contains('hidden') || activeSideTab !== 'chat') openSidePanel('chat'); panel.classList.add('dropping');
+  });
+  stageRoot.parentElement.addEventListener('dragleave', e => { if (!e.relatedTarget) panel.classList.remove('dropping'); });
+  stageRoot.parentElement.addEventListener('drop', e => {
+    if (!hasFiles(e)) return;
+    e.preventDefault(); panel.classList.remove('dropping');
+    if (joined && !isWaiting) sendFiles(e.dataTransfer.files);
+  });
+  byId('chatInput').addEventListener('paste', e => { if (e.clipboardData?.files.length) { e.preventDefault(); sendFiles(e.clipboardData.files); } });
 }
 
 let pollRun = 0, lastSignal = 0, staleStatus = 0, relayTime = 0;
@@ -5020,12 +5577,16 @@ async function pollLoop() {
         for (const [id, entry] of peers) watchConnection(id, entry);
         // Others see what the relay knows about this microphone and camera; repeat it if a request was lost.
         const mine = data.peers?.find(p => p.peerId === session);
-        staleStatus = mine && (mine.micMuted !== (micMuted || roomSilent) || mine.camOff !== camOff) ? staleStatus + 1 : 0;
-        if (staleStatus >= 3) { staleStatus = 0; syncMyStatus({ micMuted: micMuted || roomSilent, camOff }); }
+        staleStatus = mine && (mine.micMuted !== micMuted || mine.camOff !== camOff) ? staleStatus + 1 : 0;
+        if (staleStatus >= 3) { staleStatus = 0; syncMyStatus({ micMuted, camOff }); }
         const msgs = data.messages || [];
         // Tell the relay which messages reached this tab: it deletes each one once all its recipients have it.
-        const fresh = msgs.filter(m => !m.isSystem && m.senderId !== myPrincipal && !ackedIds.has(m.id)).map(m => m.id);
-        if (fresh.length) { fresh.forEach(id => ackedIds.add(id)); api('ack', { messageIds: fresh, status: 'read' }).catch(() => {}); }
+        // The Mac app keeps the conversation itself and collects it after the call, so there the page confirms nothing.
+        const fresh = msgs.filter(m => !m.isSystem && m.senderId !== myPrincipal && !ackedIds.has(m.id));
+        const confirm = ids => { if (ids.length && !window.COM42_KEEPS_CHAT) api('ack', { messageIds: ids, status: 'read' }).catch(() => {}); };
+        fresh.forEach(m => ackedIds.add(m.id));
+        confirm(fresh.filter(m => !m.fileId).map(m => m.id));
+        for (const m of fresh) if (m.fileId) takeFile(m).then(done => { if (done) confirm([m.id]); });
         const hadPrev = chatLog.size > 0;
         if (rememberChat(msgs)) renderChat(hadPrev);
         drawLocked = !!data.drawLocked;
@@ -5349,6 +5910,15 @@ function postNativeCallState() {
     });
   } catch (_) {}
 }
+
+// The Mac app has its own button over the call: it rests together with the page's controls.
+new MutationObserver(()=>{
+  const hidden=stageRoot.classList.contains('hud-idle');
+  if (hidden===postNativeCallState.hidden) return;
+  postNativeCallState.hidden=hidden;
+  try { window.webkit?.messageHandlers?.com42?.postMessage({type:'controls',hidden}); } catch {}
+}).observe(stageRoot,{attributes:true,attributeFilter:['class']});
+stageRoot.classList.toggle('app-menu',!!window.COM42_MENU_BAR);
 
 window.com42ToggleMic = () => { toggleMic(); };
 window.com42StopShare = () => { stopScreenShare(); };

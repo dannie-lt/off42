@@ -193,7 +193,9 @@ export async function handle(request, env) {
     });
   }
 
-  if (request.method === "GET" && path === "/scene/1/vision_wasm_module_internal.wasm") {
+  // The large modules of the background replacement leave compressed in advance. The second one is above the size
+  // limit for a file here, so it exists only in this form; without br the page goes on with the small model.
+  if (request.method === "GET" && ["/scene/1/vision_wasm_module_internal.wasm", "/scene/2/ort.wasm"].includes(path)) {
     const accepts = request.cf?.clientAcceptEncoding || request.headers.get("Accept-Encoding") || "";
     if (!/\bbr\b/.test(accepts)) return env.ASSETS.fetch(request);
     const file = await env.ASSETS.fetch(new Request(url.href + ".br"));

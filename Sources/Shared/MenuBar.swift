@@ -42,8 +42,11 @@ public enum MenuBar {
 
         var appItems: [MenuElement] = [
             .item(item(L("About %@", app), #selector(NSApplication.orderFrontStandardAboutPanel(_:)))),
-            .separator,
         ]
+        #if !APP_STORE
+        appItems += AppUpdate.shared.menuItems().map { .item($0) }
+        #endif
+        appItems.append(.separator)
         if let prefs = spec.preferences {
             appItems += [.command(prefs), .separator]
         } else {

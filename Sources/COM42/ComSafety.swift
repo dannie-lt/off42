@@ -418,6 +418,7 @@ struct ComCallPeopleButton: View {
     @ObservedObject private var state = ComAppState.shared
     @State private var open = false
     @State private var confirmRemove: ComCallPeerInfo?
+    private var hidden: Bool { state.callControlsHidden && !open }
 
     var body: some View {
         Button { open.toggle() } label: {
@@ -431,6 +432,9 @@ struct ComCallPeopleButton: View {
             .background(.ultraThinMaterial, in: Capsule())
         }
         .buttonStyle(.plain)
+        .opacity(hidden ? 0 : 1)
+        .allowsHitTesting(!hidden)
+        .animation(.easeOut(duration: 0.2), value: hidden)
         .accessibilityIdentifier("com-call-people")
         .popover(isPresented: $open, arrowEdge: .bottom) {
             List {

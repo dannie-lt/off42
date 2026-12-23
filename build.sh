@@ -158,6 +158,14 @@ for APP_NAME in $APPS; do
   for extra in "$RES"/*.html(N); do cp "$extra" "$APP/Contents/Resources/"; done
   cp -R "$PRODUCTS/Suite42_Shared.bundle" "$APP/Contents/Resources/"
   [[ -d $PRODUCTS/Suite42_$APP_NAME.bundle ]] && cp -R "$PRODUCTS/Suite42_$APP_NAME.bundle" "$APP/Contents/Resources/"
+  if [[ $APP_NAME == COM42 ]]; then
+    # The speech engine, without its headers.
+    cp "$RES/SpeechLicenses.txt" "$APP/Contents/Resources/"
+    mkdir -p "$APP/Contents/Frameworks"
+    ditto "$PRODUCTS/CTranscribe.framework" "$APP/Contents/Frameworks/CTranscribe.framework"
+    rm -rf "$APP/Contents/Frameworks/CTranscribe.framework"/{Headers,Modules,Versions/A/Headers,Versions/A/Modules}
+    codesign --force -s - "$APP/Contents/Frameworks/CTranscribe.framework"
+  fi
   if [[ -n "${P11_HOSTS[$APP_NAME]:-}" ]]; then
     mkdir -p "$APP/Contents/Helpers"
     cp "$P11_DIR/P11Bridge42" "$APP/Contents/Helpers/"

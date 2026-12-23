@@ -67,7 +67,11 @@ let package = Package(
         .executableTarget(name: "EML42", dependencies: ["Shared", "SharedContacts"], path: "Sources/EML42"),
         .executableTarget(name: "CAL42", dependencies: ["Shared", "SharedContacts"], path: "Sources/CAL42"),
         .executableTarget(name: "NOT42", dependencies: ["Shared", "SharedContacts"], path: "Sources/NOT42"),
-        .executableTarget(name: "COM42", dependencies: ["Shared", "SharedContacts"], path: "Sources/COM42"),
+        // Speech recognition for calls: transcribe.cpp (MIT). build.sh puts the framework into COM42.app.
+        .binaryTarget(name: "CTranscribe", url: "https://github.com/handy-computer/transcribe.cpp/releases/download/v0.6.0/TranscribeCpp.xcframework.zip",
+                      checksum: "f28118bb9223a5165319fff039af5ba0c8d645b55840ea9644c7d9ca88363ccd"),
+        .executableTarget(name: "COM42", dependencies: ["Shared", "SharedContacts", "CTranscribe"], path: "Sources/COM42",
+                          linkerSettings: [.unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks"])]),
         .executableTarget(name: "P11Bridge42", path: "Sources/P11Bridge42"),
         // Quick Look for formats macOS shows as plain text or not at all: Markdown, OpenDocument spreadsheets, TSV.
         .target(name: "Previews42", dependencies: ["Shared"], path: "Sources/Previews42"),

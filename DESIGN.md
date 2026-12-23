@@ -351,6 +351,18 @@ Approved sketch: `design/com42/call-layouts.html`. `layoutStage()` in `web/com42
 - Before the first finished frame others see a plain cover. A failure turns the camera off instead of showing the room.
 - A new call starts with the camera. The last character and background are preselected. The mode returns only in the same call.
 
+### COM42 after the second call (2026-12-23, local, not published)
+
+- **One room.** Computers in one room behave as one: one plays, the nearest microphone speaks. Ask one question in both, one answer is enough; never mute anybody without a visible reason. State is always visible: a chip in the top bar and a badge on each tile of the room (**звук здесь**, **рядом**, **наушники**). A closed microphone of the room is not shown as muted.
+- **Arrivals** appear at the top for everybody for a few seconds, even in the clean view. The number of people is a control and hides with the rest.
+- **Recording** names the people who record. Consent offers recording for oneself in the same dialog.
+- **Transcript** is the third tab beside People and Chat and exists only where the app can recognise speech. Size and place of the model are named before the download. The text is private until **Отправить в чат**.
+- **Cut-out model by computer:** MODNet at 512×288, then 384×224, then the small model, by measured time per frame. The small model holds MODNet near the person, so parts of the room do not appear. Compared on five real people: larger MODNet makes holes in faces; BEN2 is slightly cleaner at 2.3 s a frame; BiRefNet takes 0.7–1.2 s and gives a wrong mask in the browser; Apple Vision loses hair and dark clothes.
+
+### Updates in the Mac apps (2026-12-23, local, not published)
+
+Two items directly under **About**: check, and a checkmark for automatic updates. No windows by themselves: a downloaded version only changes the first item to **Перезапустить и обновить до …**. The app is replaced on quit.
+
 ### COM42 page language (2026-12-22)
 
 The language list stands under the title on the entry screen and at the end of **Ещё**. Languages are named in themselves. In Arabic only dialogs and the chat run right to left; the picture and the call controls keep their places. Phrases are keyed by the Russian text in `web/com42-guest/assets/lang/1/`; `web/test/com42-language.mjs` fails when one is missing.
@@ -1063,7 +1075,7 @@ standard commands to match their document model:
 
 | Menu | Shared provides | App adds |
 |---|---|---|
-| **App** | About, Settings (optional), Services, Hide, Quit | — |
+| **App** | About, updates (outside the App Store), Settings (optional), Services, Hide, Quit | — |
 | **Файл** | New, Open, Open Recent, Close, Save, Save As, Duplicate, Revert, Page Setup, Print | `fileExtras`: export, password, … |
 | **Правка** | Undo/Redo, Cut/Copy/Paste, Select All, Find ▸ | `editExtras`, `find` |
 | **Вид** | Sidebar ⌃⌘S, Toolbar ⌥⌘T, Toolbar Labels, Customize, Hide All Panels ⇧⌘\, Full Screen ⌃⌘F | `view`: zoom, modes, navigation |

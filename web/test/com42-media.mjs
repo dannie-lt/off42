@@ -176,7 +176,7 @@ try {
   await host.waitForFunction(()=>!recordRequest&&!capture);
   await click(host,'recordBtn');await host.click('#recordOk');
   await phone.click('#recordOk');
-  await phone.waitForFunction(()=>remoteRecord?.active);
+  await phone.waitForFunction(()=>activeRecorders().length===1);
   await host.waitForTimeout(1800);
   await host.evaluate(()=>startScreenShare('monitor'));
   await phone.waitForFunction(()=>screenVideo.videoWidth===1920);

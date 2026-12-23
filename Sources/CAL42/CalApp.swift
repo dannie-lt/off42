@@ -110,6 +110,7 @@ final class CalAppDelegate: NSObject, NSApplicationDelegate {
 
         _ = top("CAL42", [
             item(L("About CAL42"), #selector(NSApplication.orderFrontStandardAboutPanel(_:)), target: NSApp),
+        ] + AppUpdate.shared.menuItems() + [
             .separator(),
             item(L("Settings…"), #selector(showSettings), ","),
             .separator(),
