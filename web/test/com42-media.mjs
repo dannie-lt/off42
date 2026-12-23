@@ -119,7 +119,7 @@ try {
   await shot(phone,'grid');
   const small=await sample(phone,hostId);
   await phone.evaluate(()=>wakeHud());
-  await phone.tap('#tile-'+hostId+' .tile-expand');
+  await phone.tap('#tile-'+hostId);
   await phone.waitForFunction(id=>peers.get(id).videoEl.videoWidth===1280,hostId);
   await phone.waitForTimeout(450);
   const [large,other]=await Promise.all([sample(phone,hostId),sample(third,hostId)]);
@@ -135,16 +135,15 @@ try {
   await third.evaluate(id=>{peers.get(id).requestedView=null;requestViews()},hostId);
   assert.equal(await host.evaluate(id=>peers.get(id).micSender.getParameters().encodings[0].maxBitrate,phoneId),48000);
   await phone.evaluate(()=>wakeHud());
-  await phone.tap('#cleanBtn');
+  await phone.evaluate(()=>wakeHud()); await phone.tap('#moreBtn'); await phone.tap('#moreDialog [aria-label="Без кнопок"]');
   await phone.waitForTimeout(340);
   assert(await phone.isHidden('#hudDock') && await phone.isHidden('.topbar'));
   await shot(phone,'clean');
   await phone.touchscreen.tap(150,300);
-  await phone.waitForSelector('#mobileFull');
-  await phone.tap('#mobileFull');
+  await phone.waitForSelector('#moreBtn'); await phone.tap('#moreBtn'); await phone.tap('#moreFull');
   await phone.waitForFunction(()=>fullState());
   await phone.evaluate(()=>wakeHud());
-  await phone.tap('#mobileFull');
+  await phone.tap('#moreBtn'); assert.equal(await phone.getAttribute('#moreFull','aria-label'),'Свернуть'); await phone.tap('#moreFull');
   await phone.waitForFunction(()=>!fullState());
   for(const [width,height] of [[320,680],[390,760],[844,390]]){
     await phone.setViewportSize({width,height});
@@ -161,7 +160,7 @@ try {
   await phone.locator('#moreDialog header button').tap();
   // A second press on the large person fills the display, a tap returns.
   await phone.evaluate(()=>wakeHud());
-  await phone.tap('#tile-'+hostId+' .tile-expand');
+  await phone.tap('#tile-'+hostId);
   await phone.waitForFunction(()=>view.full && stageRoot.classList.contains('clean'));
   await phone.waitForTimeout(400);
   assert.deepEqual(await phone.evaluate(id=>{const r=byId('tile-'+id).getBoundingClientRect();return [r.left,r.top,r.width-innerWidth,r.height-innerHeight]},hostId),[0,0,0,0]);
@@ -181,7 +180,7 @@ try {
   await host.evaluate(()=>startScreenShare('monitor'));
   await phone.waitForFunction(()=>screenVideo.videoWidth===1920);
   await phone.evaluate(()=>wakeHud());
-  await phone.tap('#cleanBtn');
+  await phone.evaluate(()=>wakeHud()); await phone.tap('#moreBtn'); await phone.tap('#moreDialog [aria-label="Без кнопок"]');
   await phone.waitForTimeout(350);
   assert(await phone.isHidden('.share-tools')&&await phone.isHidden('#speakerPreview')&&await phone.isVisible('#liveBadge')&&await phone.textContent('#liveBadge')==='● Запись');
   await phone.touchscreen.tap(160,320);

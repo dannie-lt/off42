@@ -115,6 +115,9 @@ try {
   await vera.waitForFunction(()=>activeRecorders().length===2);
   assert.match(await vera.textContent('#recordBadge'),/Записывает: (Анна, Борис|Борис, Анна)/);
   assert.match(await host.textContent('#recordBadge'),/вы, Борис/);
+  // The number of people is written once: at their button.
+  await host.evaluate(()=>wakeHud());
+  assert.deepEqual(await host.evaluate(()=>[document.querySelector('.meta-right').innerText.trim().replace(/\d/g,'0'),byId('peopleBtnCount').textContent]),['00:00','3']);
   // The pointer over the button or the badge names everybody who records.
   for (const at of ['#recordBtn','#recordBadge']) {
     await vera.evaluate(()=>wakeHud()); await vera.hover(at);

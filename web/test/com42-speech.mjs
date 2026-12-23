@@ -109,6 +109,9 @@ try {
     await vera.waitForFunction(()=>byId('liveBadge').textContent==='● Расшифровка');
     assert(await vera.isHidden('#speechBadge') && await vera.isHidden('#recordBadge') && await vera.evaluate(()=>byId('liveBadge').offsetWidth<innerWidth/2));
     if (process.env.COM42_SHOTS) await vera.screenshot({path:process.env.COM42_SHOTS+'/phone-badge.png'});
+    // The phone has no button with people, so their number stands beside the clock and opens the list.
+    await vera.evaluate(()=>wakeHud()); assert(await vera.isHidden('#peopleToggleBtn')); assert.match(await vera.innerText('.meta-right'),/^3\s+\d\d:\d\d$/);
+    await vera.click('.meta-right'); assert(await vera.isVisible('.invite')); await vera.click('#chatPanel .icon-close'); await vera.evaluate(()=>wakeHud());
     await vera.click('#liveBadge'); assert.match(await vera.textContent('#liveRows'),/^Кто расшифровывает: Анна/);
     if (process.env.COM42_SHOTS) await vera.screenshot({path:process.env.COM42_SHOTS+'/phone-list.png'});
     // Anybody may stop it, for everybody.

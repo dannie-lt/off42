@@ -4,8 +4,8 @@ import {randomUUID} from 'node:crypto';
 import {chromium} from 'playwright';
 
 const browser = await chromium.launch({args:['--use-fake-ui-for-media-stream','--use-fake-device-for-media-stream']});
-const twins = {'Скопировать ссылку':['#copyBtn'],'Участники (P)':['#peopleToggleBtn'],'Показ экрана':['#scrBtn'],'Вид':['#viewBtn','#viewActions'],'Рисовать на экране':['#drawBtn'],
-  'Сменить камеру':['#flipBtn'],'На весь экран':['#fsBtn','#mobileFull'],'Без кнопок':['#cleanBtn'],'👍':['.whisper-btn']};
+const twins = {'Участники (P)':['#peopleToggleBtn'],'Показ экрана':['#scrBtn'],'Вид':['#viewBtn'],
+  'Сменить камеру':['#flipBtn'],'На весь экран':['#viewBtn'],'👍':['#reactBtn']};
 try {
   for (const app of [true,false]) {
     const page = await (await browser.newContext({locale:'ru-RU',permissions:['camera','microphone','clipboard-read','clipboard-write'],hasTouch:!app})).newPage();
@@ -33,10 +33,27 @@ try {
     await page.evaluate(()=>openTools());
     await page.hover('#voiceToggle');
     assert.equal(await page.textContent('#whoTip'),'Чистый голос: включён');
-    // A browser this narrow has the view button above the panel, the app has it only here.
-    if (app) await page.click('#moreDialog [aria-label="Вид"]'); else { await page.click('#moreDialog header button'); await page.click('#viewActions button'); }
+    await page.click('#moreDialog [aria-label="Вид"]');
     await page.waitForFunction(()=>!byId('viewMenu').hidden);
     assert(await page.evaluate(()=>byId('whoTip').hidden));
+    await page.keyboard.press('Escape');
+    // Alone: one button calls somebody in. The panel of people starts with the link, and opens from the counter too.
+    await page.setViewportSize({width:1280,height:760}); await page.evaluate(()=>wakeHud());
+    const link = await page.evaluate(()=>location.origin+'/join/'+room), read = () => page.evaluate(()=>navigator.clipboard.readText()), wipe = () => page.evaluate(()=>navigator.clipboard.writeText('-'));
+    if (app) { await wipe(); await page.click('#callIn button'); await page.waitForFunction(async l=>await navigator.clipboard.readText()===l,link); }
+    assert(await page.evaluate(()=>[...document.querySelectorAll('.control-strip button')].filter(b=>b.offsetWidth).length)===10,'ten buttons and no more');
+    assert(await page.isHidden('#drawBtn'),'nothing to draw on');
+    await wipe(); await page.click('#peopleToggleBtn'); await page.click('.invite button'); await page.waitForFunction(async l=>await navigator.clipboard.readText()===l,link);
+    assert.equal(await page.textContent('#inviteLink'),link.replace('http://',''));
+    await page.click('#peopleToggleBtn'); assert(await page.isHidden('#chatPanel'));
+    // A browser that forbids copying shows the link selected.
+    await page.evaluate(()=>{ navigator.clipboard.writeText=()=>Promise.reject(Error('no')); return copyLink(); });
+    assert.equal(await page.evaluate(()=>getSelection().toString()),link.replace('http://','')); await page.click('#peopleToggleBtn');
+    // Three reactions behind one button.
+    await page.click('#reactBtn'); await page.evaluate(()=>{ window.sent=[]; const old=spawnWhisperEmoji; spawnWhisperEmoji=e=>{ sent.push(e); old(e); }; });
+    await page.click('#reactMenu button:nth-child(2)'); assert.deepEqual(await page.evaluate(()=>sent),['🔥']); assert(await page.isHidden('#reactMenu'));
+    await page.click('#reactBtn'); await page.mouse.click(300,300); assert(await page.isHidden('#reactMenu'));
+    if (process.env.COM42_SHOTS) { await page.evaluate(()=>{ wakeHud(); byId('toast').classList.add('hidden'); openSidePanel('people'); }); await page.waitForTimeout(400); await page.screenshot({path:process.env.COM42_SHOTS+'/panel-'+(app?'app':'web')+'.png'}); }
     assert.deepEqual(errors,[]); await page.close();
   }
   console.log('Menu: nothing twice, nothing lost, icons at every width');

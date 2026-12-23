@@ -118,7 +118,7 @@ try {
   await admit(host,first);
   await Promise.all([host,first].map(p=>connected(p,1)));
   await wake(host);
-  await host.click('#fsBtn');
+  await host.click('#viewBtn'); await host.click('#viewMenu [data-view=whole]');
   await host.waitForFunction(()=>!!document.fullscreenElement);
   await choose(host,0);
   await Promise.all([host,first].map(p=>displayed(p,0)));
@@ -161,7 +161,7 @@ try {
   await host.keyboard.press('Escape');
   assert.equal(await host.isVisible('#presentation'),true);
   await wake(host);
-  await host.click('#fsBtn');
+  await host.click('#viewBtn'); await host.click('#viewMenu [data-view=whole]');
   await host.waitForFunction(()=>!!document.fullscreenElement);
   console.log('Full screen, cancel, source switch, camera swap and preview pixels passed');
   await wake(host);
@@ -190,7 +190,7 @@ try {
   await Promise.all(all.map(p=>p.waitForFunction(()=>presentation.hidden && !screenVideo.srcObject)));
   await Promise.all(all.map(p=>connected(p,2)));
   const leaving = await first.evaluate(()=>myPeerId);
-  await host.click('#tile-'+leaving+' .tile-expand');
+  await host.hover('#tile-'+leaving); await host.click('#tile-'+leaving+' .tile-expand');
   await host.waitForFunction(()=>document.querySelector('.grid.focused'));
   await choose(first,0);
   await displayed(host,0);
@@ -232,7 +232,7 @@ try {
   await host.evaluate(()=>window.acceptSource());
   await host.waitForFunction(()=>!picking && !screenStream && displays.every(t=>t.readyState==='ended'));
   await wake(host);
-  await host.click('#fsBtn');
+  await host.click('#viewBtn'); await host.click('#viewMenu [data-view=whole]');
   await host.waitForFunction(()=>!document.fullscreenElement);
   await host.evaluate(()=>executeLeave(true));
   await first.waitForFunction(()=>!joined);
