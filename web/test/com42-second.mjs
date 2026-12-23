@@ -115,6 +115,12 @@ try {
   await vera.waitForFunction(()=>activeRecorders().length===2);
   assert.match(await vera.textContent('#recordBadge'),/Записывает: (Анна, Борис|Борис, Анна)/);
   assert.match(await host.textContent('#recordBadge'),/вы, Борис/);
+  // The pointer over the button or the badge names everybody who records.
+  for (const at of ['#recordBtn','#recordBadge']) {
+    await vera.evaluate(()=>wakeHud()); await vera.hover(at);
+    await vera.waitForFunction(()=>!byId('whoTip').hidden && /^Кто записывает: (Анна, Борис|Борис, Анна)/.test(byId('whoTip').textContent));
+    if (process.env.COM42_SHOTS) await vera.screenshot({path:process.env.COM42_SHOTS+'/who'+at.slice(1)+'.png'});
+  }
   await host.waitForTimeout(1500);
   // The first one stops only their own; the second goes on.
   await host.click('#recordBadge'); await host.waitForSelector('#saveRecording:visible'); await host.click('#recordCancel');

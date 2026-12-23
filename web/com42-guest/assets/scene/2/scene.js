@@ -34,7 +34,7 @@ const MIX = head + `uniform sampler2D d,e,f; uniform vec3 tone; uniform float fi
 void main(){
   vec3 cam = texture(a,uv).rgb; float sharp = texture(b,uv).r, soft = texture(c,uv).r;
   vec4 g = texture(d,uv); vec3 room = k>.5 ? g.rgb/max(g.a,.004) : g.rgb;
-  float m = fine>.5 ? smoothstep(.06,.94,mix(sharp,soft,.2)) : smoothstep(.30,.92,mix(sharp,soft,.65));
+  float m = fine>.5 ? smoothstep(.14,.96,mix(sharp,soft,.6)) : smoothstep(.30,.92,mix(sharp,soft,.65));
   vec4 p = texture(e,uv);
   vec3 clean = mix(cam, p.rgb/max(p.a,.004), smoothstep(.02,.12,p.a)*(1.-smoothstep(.35,.97,m))*.85);
   if (k<.5) {

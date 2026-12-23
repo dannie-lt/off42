@@ -72,7 +72,7 @@ try {
   await en.evaluate(() => { openTools(); toggleMic(); toggleCam(); });
   assert.deepEqual(await left(en), []); assert.deepEqual(await left(link), []);
   await en.selectOption('#langMenu', 'pl'); await en.waitForFunction(() => language === 'pl');
-  assert.equal(await en.textContent('#moreShare'), lists.pl['Показ экрана']);
+  assert.equal(await en.getAttribute('#moreShare','aria-label'), lists.pl['Показ экрана']);
   await en.waitForTimeout(1500);
   const english = new Set(Object.values(lists.en)), same = new Set(Object.values(lists.pl));
   const stale = await en.evaluate(() => { const o = []; const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT); for (let n; n = w.nextNode();) if (!n.parentElement.closest('script,style,option')) o.push(n.data.trim());

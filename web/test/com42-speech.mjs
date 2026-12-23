@@ -1,4 +1,4 @@
-// Speech to text: only in the app, with the speaker's name, invisible to the others until it is sent to the chat.
+// Speech to text: only in the app, with the speaker's name and the consent of everyone; the text is private until sent.
 // The app is a stand-in here; the real model is checked by COM42 --selftest.
 // With COM42_SPEECH_CLI=<program: sound file -> text> and COM42_SPEECH_WAV=<file> a real voice goes the whole way.
 import assert from 'node:assert/strict';
@@ -40,8 +40,8 @@ function app() {
   window.webkit = {messageHandlers:{com42:{postMessage:x=>calls.push(x.type)}, com42Speech:{postMessage:speech},
     com42Files:{postMessage:async x=>{ calls.push('save'); saved.push({name:x.name,text:new TextDecoder().decode(Uint8Array.from(atob(x.data),c=>c.charCodeAt(0)))}); return x.name; }}}};
 }
-async function person(index,name) {
-  const page = await (await browser.newContext({locale:'ru-RU',viewport:{width:1000,height:680}})).newPage();
+async function person(index,name,view={width:1000,height:680}) {
+  const page = await (await browser.newContext({locale:'ru-RU',viewport:view})).newPage();
   page.setDefaultTimeout(15000); page.on('pageerror',e=>errors.push(e.message));
   await page.addInitScript(()=>localStorage.setItem('com42.voice','off'));
   if (!index) { await page.addInitScript(app); if (cli) await page.exposeFunction('recognize',data=>{ const f=join(temp,'p.s16'); writeFileSync(f,Buffer.from(data,'base64')); return execFileSync(cli,[f],{encoding:'utf8',stdio:['ignore','pipe','ignore'],timeout:60000}).trim(); }); }
@@ -65,7 +65,17 @@ try {
   await anna.waitForFunction(()=>!byId('speechProgress').hidden && byId('speechMain').textContent==='Отменить');
   await anna.click('#speechMain'); await anna.waitForFunction(()=>byId('speechProgress').hidden && !speech.on);
   await anna.click('#speechMain');
+  // Nothing is written down before everyone agrees; a refusal stops the request.
+  await boris.waitForSelector('#recordDialog:not(.hidden)'); assert.match(await boris.textContent('#recordText'),/^Анна хочет превратить разговор в текст/);
+  assert.match(await anna.textContent('#speechBadge'),/^Ждём согласия на расшифровку · 1/);
+  assert.deepEqual(await anna.evaluate(()=>[speech.on,speech.ears.size,calls.includes('start')]),[false,0,false]);
+  await boris.click('#recordCancel'); await anna.waitForFunction(()=>!speech.id && byId('speechBadge').hidden && /не соглашается/.test(byId('toast').textContent));
+  await anna.click('#speechMain'); await boris.click('#recordOk');
   await anna.waitForFunction(()=>speech.on && speech.ears.size===2);
+  await boris.waitForFunction(()=>byId('speechBadge').textContent==='● Идёт расшифровка: Анна · Остановить');
+  // An outsider's number is refused: consent belongs to the request it was given to.
+  await anna.evaluate(()=>{ for (const e of peers.values()) sendControl(e,'text:on:'+crypto.randomUUID()); });
+  await boris.waitForTimeout(300); assert.equal(await boris.evaluate(()=>scribes.size),1);
 
   // Boris says a phrase: one piece, his name, the silent Anna gives nothing.
   await anna.waitForTimeout(600); await boris.evaluate(()=>talk());
@@ -83,7 +93,36 @@ try {
   }
   if (process.env.COM42_SHOTS) await anna.screenshot({path:process.env.COM42_SHOTS+'/speech.png'});
 
-  // The others know nothing until it is sent; then it is an ordinary message that anybody can download.
+  if (!cli) {
+    await anna.evaluate(()=>{ micMuted=false; applyLocalMediaState(); });
+    // A newcomer is asked too. Until the answer nobody is written down, and the others see the pause.
+    const vera = await person(2,'Вера',{width:390,height:760}); await vera.click('#lobby .btn-primary');
+    await anna.waitForFunction(()=>latestWaiting.length===1); await anna.click('#knockBanner .allow');
+    await vera.waitForSelector('#recordDialog:not(.hidden)');
+    await anna.waitForFunction(()=>speech.on && speech.ears.size===0 && /Не ответили: Вера/.test(byId('speechNote').textContent));
+    await boris.waitForFunction(()=>/^Расшифровка на паузе: Анна/.test(byId('speechBadge').textContent));
+    const before = await anna.evaluate(()=>gotSound.length); await boris.evaluate(()=>talk()); await vera.evaluate(()=>talk()); await anna.waitForTimeout(2500);
+    assert.equal(await anna.evaluate(()=>gotSound.length),before,'nothing is heard during the pause');
+    await vera.click('#recordOk'); await anna.waitForFunction(()=>speech.ears.size===3);
+    await boris.waitForFunction(()=>/^● Идёт расшифровка: Анна/.test(byId('speechBadge').textContent));
+    // A phone has one short badge for everything; the names and the stop button are one tap away.
+    await vera.waitForFunction(()=>byId('liveBadge').textContent==='● Расшифровка');
+    assert(await vera.isHidden('#speechBadge') && await vera.isHidden('#recordBadge') && await vera.evaluate(()=>byId('liveBadge').offsetWidth<innerWidth/2));
+    if (process.env.COM42_SHOTS) await vera.screenshot({path:process.env.COM42_SHOTS+'/phone-badge.png'});
+    await vera.click('#liveBadge'); assert.match(await vera.textContent('#liveRows'),/^Кто расшифровывает: Анна/);
+    if (process.env.COM42_SHOTS) await vera.screenshot({path:process.env.COM42_SHOTS+'/phone-list.png'});
+    // Anybody may stop it, for everybody.
+    await vera.click('#liveRows button');
+    await anna.waitForFunction(()=>!speech.on && !speech.busy && !speech.id); await anna.waitForFunction(()=>byId('speechBadge').hidden);
+    await boris.waitForFunction(()=>!scribes.size && byId('speechBadge').hidden); assert.equal(await vera.evaluate(()=>scribes.size+granted.size),0);
+    // Whoever leaves takes the badge away too.
+    await anna.click('#speechMain'); for (const p of [boris,vera]) await p.click('#recordOk');
+    await vera.waitForFunction(()=>[...scribes.values()][0]?.state==='on');
+    await boris.hover('#speechBadge'); await boris.waitForFunction(()=>!byId('whoTip').hidden && byId('whoTip').textContent==='Кто расшифровывает: Анна');
+    await vera.evaluate(()=>executeLeave(false)); await anna.waitForFunction(()=>peers.size===1 && speech.on && speech.ears.size===2);
+  }
+
+  // The others do not get the text until it is sent; then it is an ordinary message that anybody can download.
   assert.equal(await boris.evaluate(()=>chatInOrder().filter(m=>!m.isSystem).length),0);
   await anna.click('#speechShare');
   await boris.waitForFunction(()=>chatInOrder().some(m=>/^Расшифровка разговора\n\[\d.*\] Борис: /.test(m.body)));
@@ -95,8 +134,8 @@ try {
 
   // The end of the call: unsent text is saved before the app closes the page.
   await anna.evaluate(()=>{ speech.lines.push({name:'Борис',at:Date.now(),text:'последнее'}); return executeLeave(true); });
-  const end = await anna.evaluate(()=>({order:calls.filter(c=>['stop','save','call_ended'].includes(c)),saved,on:speech.on}));
+  const end = await anna.evaluate(()=>({order:calls.slice(calls.lastIndexOf('start')).filter(c=>['stop','save','call_ended'].includes(c)),saved,on:speech.on}));
   assert.deepEqual(end.order,['stop','save','call_ended']); assert(end.saved[0].text.includes('Борис: последнее') && /расшифровка .*\.txt$/.test(end.saved[0].name)); assert.equal(end.on,false);
   assert.deepEqual(errors,[]);
-  console.log('Speech: asked before the download, named phrases, private until sent, saved at the end');
+  console.log('Speech: asked before the download, consent of everyone, pause for a newcomer, named phrases, private until sent, saved at the end');
 } finally { rmSync(temp,{recursive:true,force:true}); await browser.close(); }

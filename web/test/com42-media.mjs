@@ -183,11 +183,11 @@ try {
   await phone.evaluate(()=>wakeHud());
   await phone.tap('#cleanBtn');
   await phone.waitForTimeout(350);
-  assert(await phone.isHidden('.share-tools')&&await phone.isHidden('#speakerPreview')&&await phone.isVisible('#recordBadge'));
+  assert(await phone.isHidden('.share-tools')&&await phone.isHidden('#speakerPreview')&&await phone.isVisible('#liveBadge')&&await phone.textContent('#liveBadge')==='● Запись');
   await phone.touchscreen.tap(160,320);
   await phone.waitForSelector('#swapView');
   await host.waitForTimeout(1300);
-  await phone.tap('#recordBadge');
+  await phone.tap('#liveBadge'); await phone.tap('#liveRows button');
   await host.waitForSelector('#saveRecording');
   const pending=host.waitForEvent('download');
   await host.click('#saveRecording');

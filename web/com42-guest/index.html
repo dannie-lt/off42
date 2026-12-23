@@ -642,8 +642,15 @@
   #recordBtn.active {background:#9b2237; color:white}
   #recordBtn.active svg circle:last-child {display:none}
   #recordBtn:not(.active) rect {display:none}
-  #recordBadge {position:absolute; top:var(--banner-top,58px); left:50%; transform:translateX(-50%); padding:6px 10px; border-radius:20px; border:1px solid #ff829a66; background:#5d1325ea; color:#fff; z-index:13; font:600 12px system-ui; max-width:75%; white-space:nowrap; text-overflow:ellipsis; overflow:hidden; cursor:pointer}
-  .stage.hud-idle #recordBadge {top:calc(8px + env(safe-area-inset-top,0px))}
+  #recordBadge, #speechBadge, #liveBadge {position:absolute; top:var(--banner-top,58px); left:50%; transform:translateX(-50%); padding:6px 10px; border-radius:20px; border:1px solid #ff829a66; background:#5d1325ea; color:#fff; z-index:13; font:600 12px system-ui; max-width:75%; white-space:nowrap; text-overflow:ellipsis; overflow:hidden; cursor:pointer}
+  .stage.hud-idle :is(#recordBadge,#speechBadge,#liveBadge) {top:calc(8px + env(safe-area-inset-top,0px))}
+  #speechBadge { background:#26306fef; border-color:#a9b4ff66; } #recordBadge:not([hidden]) ~ #speechBadge { margin-top:36px; }
+  #liveBadge { display:none; }
+  /* A guest's request stays reachable below the badges. */
+  .stage:has(> :is(#recordBadge,#speechBadge):not([hidden])) .stage-banners { margin-top:36px; } .stage:has(> #recordBadge:not([hidden]) ~ #speechBadge:not([hidden])) .stage-banners { margin-top:72px; }
+  @media (max-width:720px), (pointer:coarse) and (max-height:520px) { #recordBadge, #speechBadge { display:none; } #liveBadge:not([hidden]) { display:block; } .stage:has(> #liveBadge:not([hidden])) .stage-banners { margin-top:36px; } }
+  #whoTip { position:fixed; z-index:150; max-width:min(320px,80vw); padding:7px 11px; border:1px solid var(--border); border-radius:10px; background:#1b1d27f5; color:#fff; font:500 12.5px/1.45 system-ui; white-space:pre-line; pointer-events:none; }
+  #liveDialog .live-row { padding:10px 0; border-top:1px solid var(--border-soft); font-size:14px; line-height:1.45; overflow-wrap:anywhere; } #liveDialog .live-row button { margin-top:8px; }
   #moreBtn {font-size:18px; letter-spacing:1px}
   #viewActions {display:none}
   .tools-sheet {padding:16px; text-align:left}
@@ -657,7 +664,7 @@
   .quick-grid button[aria-pressed=true],#avatarGrid button[aria-pressed=true] {background:#635af244; border-color:#9f98fe}
   .reaction-row {display:flex; gap:8px; margin-top:10px}
   .reaction-row button {flex:1; font-size:22px}
-  #avatarDialog,#recordDialog {z-index:140}
+  #avatarDialog,#recordDialog,#liveDialog {z-index:140}
   #avatarDialog .card {max-width:430px}
   #avatarGrid {display:grid; grid-template-columns:repeat(auto-fit,minmax(44px,1fr)); gap:5px; max-height:46dvh; overflow:auto; overscroll-behavior:contain}
   #avatarGrid button {font-size:24px;padding:0}
@@ -670,8 +677,19 @@
   #recordDialog [hidden] {display:none}
   .quick-grid button {overflow-wrap:anywhere}
   @container (max-width:875px) {
-    .control-strip .whisper-btn, .control-strip #peopleToggleBtn, .control-strip [onclick="copyLink()"] {display:none}
+    .control-strip .whisper-btn, .control-strip #peopleToggleBtn {display:none}
   }
+  /* The link stays in the panel longer than the reactions: it is needed to call people in. */
+  @container (max-width:760px) { .control-strip #copyBtn {display:none} }
+  .quick-grid button[hidden], .reaction-row[hidden] {display:none}
+  /* Icons only; the name shows under the pointer. A finger cannot hover, so there each icon has one short word. */
+  .quick-grid.tiles { grid-template-columns:repeat(4,1fr); gap:8px; }
+  .quick-grid.tiles button { position:relative; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:5px; min-height:62px; padding:6px 2px; }
+  .quick-grid.tiles button[hidden] { display:none; }
+  .tiles .ico { width:27px; height:27px; } .tiles .off { display:none; } .tiles .is-off { color:var(--muted); } .tiles .is-off .off { display:inline; }
+  .tiles b { display:none; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font:500 11px system-ui; } @media (hover:none) { .tiles b { display:block; } }
+  .tiles i { position:absolute; top:5px; right:8px; font:600 11px system-ui; color:var(--muted); }
+  #moreDialog header { justify-content:flex-end; margin:-8px -6px 2px; } #moreDialog .lang-row .ico { width:24px; height:24px; color:var(--muted); }
   @media (max-width:720px), (pointer:coarse) and (max-height:520px) {
     .stage:not(.native-mac) #viewActions {display:flex; gap:6px; width:100%;justify-content:center; margin:0 auto 6px}
     #viewActions button {pointer-events:auto; background:var(--glass);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px); color:white; border:1px solid var(--border); border-radius:22px; min-height:38px; padding:0 11px; font:550 12px system-ui}
@@ -709,7 +727,7 @@
   .stage.hud-idle .grid.has-remote:not(.multi) #localTile .pip-hide-btn {pointer-events:none}
   .stage.clean .muted-corner.active {display:none}
   .stage.clean .tile .label,.stage.clean .tile .tile-expand {visibility:hidden}
-  .stage.hud-idle #recordBadge {z-index:14}
+  .stage.hud-idle :is(#recordBadge,#speechBadge,#liveBadge) {z-index:14}
   .stage.native-mac #flipBtn {display:none}
   @container (max-width:475px) {
     .control-strip #drawBtn {display:none}
@@ -784,7 +802,7 @@
   #speakerFace.live svg { position:absolute; inset:0; }
   #speakerFace .icon { width:64px; height:64px; border-radius:50%; overflow:hidden; display:grid; place-items:center; }
   .face { display:inline-grid; place-items:center; width:34px; height:34px; border-radius:50%; overflow:hidden; flex:none; font:600 13px system-ui; background:#5b53f038; }
-  #myAvatar.face { width:26px; height:26px; vertical-align:middle; }
+  #myAvatar.face { width:32px; height:32px; vertical-align:middle; }
   #avatarGrid { grid-template-columns:repeat(auto-fill,minmax(84px,1fr)); gap:8px; max-height:56dvh; padding:3px; }
   #avatarGrid button { display:block; padding:0; overflow:hidden; font:500 13px system-ui; }
   #avatarGrid button .pic { display:grid; place-items:center; height:78px; font:600 26px system-ui; }
@@ -821,26 +839,25 @@
 
 <div class="modal-backdrop hidden" id="moreDialog" onclick="if(event.target===this)closeSheet(this.id)">
   <section class="card tools-sheet" role="dialog" aria-modal="true" aria-label="Ещё">
-    <header><h2>Управление звонком</h2><button aria-label="Закрыть" onclick="closeSheet('moreDialog')">×</button></header>
-    <div class="quick-grid" onclick="if(event.target.closest('button')) closeSheet('moreDialog')">
-      <button onclick="openSidePanel('people')">Участники · <span id="menuCount">1</span></button>
-      <button onclick="copyLink()">Скопировать ссылку</button>
-      <button onclick="openAvatar()"><span id="myAvatar" class="face"></span> Мой аватар</button>
-      <button onclick="switchCamera()">Сменить камеру</button>
-      <button id="moreShare" onclick="openSharePicker()">Показ экрана</button>
-      <button id="moreDraw" onclick="toggleDraw()">Рисовать на экране</button>
-      <button id="moreRecord" onclick="recordAction()">Записать звонок</button>
-      <button id="moreSpeech" onclick="closeSheet('moreDialog');openSidePanel('speech')" hidden>Расшифровка речи</button>
-      <button onclick="toggleFullscreen()">На весь экран</button>
-      <button onclick="cleanView()">Без кнопок</button>
-      <button id="voiceToggle" onclick="toggleVoice()">Чистый голос: включён</button>
-      <button id="roomToggle" onclick="closeSheet('moreDialog');openRoom()">Рядом другой компьютер…</button>
-      <button id="myPip" onclick="hideSelfPip(!selfPipHidden)">Скрыть себя</button>
+    <header><button aria-label="Закрыть" onclick="closeSheet('moreDialog')">×</button></header>
+    <div class="quick-grid tiles" onclick="if(event.target.closest('button')) closeSheet('moreDialog')">
+      <button data-twin="#copyBtn" onclick="copyLink()" aria-label="Скопировать ссылку"><svg class="ico" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1.5 1.5"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1.5-1.5"/></svg><b>Ссылка</b></button>
+      <button data-twin="#peopleToggleBtn" onclick="openSidePanel('people')" aria-label="Участники (P)"><svg class="ico" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"/><path d="M3 19a6 6 0 0 1 12 0"/><circle cx="17" cy="9" r="2.5"/><path d="M16 19a5 5 0 0 1 5-4"/></svg><i id="menuCount">1</i><b>Люди</b></button>
+      <button data-twin="#scrBtn" id="moreShare" onclick="openSharePicker()" aria-label="Показ экрана"><svg class="ico" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4M12 13V8M9.5 10.5L12 8l2.5 2.5"/></svg><b>Экран</b></button>
+      <button data-twin="#viewBtn,#viewActions" onclick="setTimeout(toggleViewMenu)" aria-label="Вид"><svg class="ico" viewBox="0 0 24 24"><rect x="3" y="4" width="12" height="16" rx="1.5"/><path d="M18 5h3v3h-3zM18 11h3v3h-3zM18 17h3v3h-3z"/></svg><b>Вид</b></button>
+      <button data-twin="#drawBtn" id="moreDraw" onclick="toggleDraw()" aria-label="Рисовать на экране"><svg class="ico" viewBox="0 0 24 24"><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4L16.5 3.5z"/></svg><b>Рисовать</b></button>
+      <button id="moreSpeech" onclick="closeSheet('moreDialog');openSidePanel('speech')" hidden aria-label="Расшифровка речи"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h9M4 11h6M4 16h5M14.500 10v6M18 7v12M21.500 10v6"/></svg><b>Текст</b></button>
+      <button onclick="openAvatar()" aria-label="Мой аватар"><span id="myAvatar" class="face"></span><b>Аватар</b></button>
+      <button data-twin="#flipBtn" onclick="switchCamera()" aria-label="Сменить камеру"><svg class="ico" viewBox="0 0 24 24"><path d="M20 7h-3l-2-2H9L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2z"/><path d="M9.5 13a3 3 0 0 1 5.2-1.5M14.5 14a3 3 0 0 1-5.2 1.5"/></svg><b>Повернуть</b></button>
+      <button id="voiceToggle" onclick="toggleVoice()" aria-label="Чистый голос: включён"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10v4M8 7v10M12 4v16M16 8v8M20 10v4"/><path class="off" d="M3 3l18 18"/></svg><b>Голос</b></button>
+      <button id="roomToggle" onclick="closeSheet('moreDialog');openRoom()" aria-label="Рядом другой компьютер…"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="2.500" y="9" width="7" height="6" rx="1"/><rect x="14.500" y="9" width="7" height="6" rx="1"/><path d="M1.500 18h9M13.500 18h9"/></svg><b>Рядом</b></button>
+      <button id="myPip" onclick="hideSelfPip(!selfPipHidden)" aria-label="Скрыть себя"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="15" rx="2"/><circle cx="12" cy="10" r="2.500"/><path d="M7 17a4 4 0 0 1 10 0"/><path class="off" d="M3 3l18 18"/></svg><b>Я</b></button>
+      <button data-twin="#fsBtn,#mobileFull" onclick="toggleFullscreen()" aria-label="На весь экран"><svg class="ico" viewBox="0 0 24 24"><path d="M8 3H5a2 2 0 0 0-2 2v3M21 8V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3M16 21h3a2 2 0 0 0 2-2v-3"/></svg><b>Экран+</b></button>
+      <button data-twin="#cleanBtn" onclick="cleanView()" aria-label="Без кнопок"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 5.200A10 10 0 0 1 21.500 12a13 13 0 0 1-2.300 3M6 7a13 13 0 0 0-3.500 5A10.500 10.500 0 0 0 16.500 17.500M9.900 9.900a3 3 0 0 0 4.200 4.200M3 3l18 18"/></svg><b>Без кнопок</b></button>
     </div>
-    <div class="reaction-row" onclick="if(event.target.tagName==='BUTTON'){sendWhisper(event.target.textContent);closeSheet('moreDialog')}"><button>👍</button><button>🔥</button><button>✋</button></div>
-    <label class="lang-row"><span>Язык</span> <select id="langMenu" class="lang-pick" onchange="setLanguage(this.value)"></select></label>
+    <div class="reaction-row" data-twin=".whisper-btn" onclick="if(event.target.tagName==='BUTTON'){sendWhisper(event.target.textContent);closeSheet('moreDialog')}"><button>👍</button><button>🔥</button><button>✋</button></div>
+    <label class="lang-row"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c5 5 5 13 0 18M12 3c-5 5-5 13 0 18"/></svg><select id="langMenu" aria-label="Язык" class="lang-pick" onchange="setLanguage(this.value)"></select></label>
     <a id="lastRecording" class="save-video btn-primary" hidden>Скачать последнюю запись</a>
-    <p id="toolsHint"></p>
   </section>
 </div>
 <div class="modal-backdrop hidden" id="sceneDialog">
@@ -876,6 +893,13 @@
     <button id="applyAvatar" class="btn-primary btn-full" onclick="chooseAvatar()">Готово</button>
   </section>
 </div>
+<div class="modal-backdrop hidden" id="liveDialog" onclick="if(event.target===this)closeSheet(this.id)">
+  <section class="card tools-sheet" role="dialog" aria-modal="true" aria-label="Кто пишет">
+    <header><h2>Кто пишет</h2><button aria-label="Закрыть" onclick="closeSheet('liveDialog')">×</button></header>
+    <div id="liveRows"></div>
+  </section>
+</div>
+<div id="whoTip" role="tooltip" hidden></div>
 <div class="modal-backdrop hidden" id="recordDialog">
   <section class="card" role="dialog" aria-modal="true" aria-labelledby="recordTitle">
     <h2 id="recordTitle"></h2><p id="recordText"></p>
@@ -961,6 +985,8 @@
 <div class="main">
   <div class="stage" id="stageRoot">
     <button id="recordBadge" hidden onclick="recordBadgeAction()"></button>
+    <button id="speechBadge" hidden onclick="speechBadgeAction()"></button>
+    <button id="liveBadge" hidden onclick="openLive()"></button>
     <div id="arrivals" role="status" aria-live="polite"></div>
     <!-- Floating Top Bar (auto-hides in Cinema mode) -->
     <div class="topbar">
@@ -2315,17 +2341,22 @@ byId('camMenu').addEventListener('click',e=>{
   else if (id) setCamMode(id);
 });
 
+// The menu holds only what the panel does not show at this width.
+function trimTools() {
+  for (const el of document.querySelectorAll('#moreDialog [data-twin]')) el.hidden=[...document.querySelectorAll(el.dataset.twin)].some(b=>b.offsetWidth);
+}
+addEventListener('resize',()=>{ if (!byId('moreDialog').classList.contains('hidden')) trimTools(); });
+function nameTool(id,name,off=false) { byId(id).setAttribute('aria-label',name); byId(id).classList.toggle('is-off',off); }
 function openTools() {
   byId('moreDialog').classList.remove('hidden');
+  trimTools();
   byId('menuCount').textContent=byId('peerCount').textContent;
-  byId('moreShare').disabled=!navigator.mediaDevices?.getDisplayMedia;
-  byId('moreShare').textContent=screenStream?T('Сменить экран'):T('Показ экрана');
+  if (!navigator.mediaDevices?.getDisplayMedia) byId('moreShare').hidden=true;
+  nameTool('moreShare',screenStream?T('Сменить экран'):T('Показ экрана'));
   byId('moreDraw').disabled=byId('drawBtn').disabled;
-  byId('voiceToggle').textContent=voiceWanted()?T('Чистый голос: включён'):T('Чистый голос: выключен');
+  nameTool('voiceToggle',voiceWanted()?T('Чистый голос: включён'):T('Чистый голос: выключен'),!voiceWanted());
   byId('myPip').disabled=peers.size!==1;
-  byId('myPip').textContent=selfPipHidden?T('Показать себя'):T('Скрыть себя');
-  byId('toolsHint').textContent=T('Коснитесь видео, чтобы скрыть или вернуть кнопки.')+
-    (byId('moreShare').disabled?' '+T('Этот браузер позволяет смотреть чужой экран, но не передавать свой.'):'');
+  nameTool('myPip',selfPipHidden?T('Показать себя'):T('Скрыть себя'),selfPipHidden);
 }
 byId('nameInput').addEventListener('input',setAvatarLabels);
 showPreMode();
@@ -2749,6 +2780,7 @@ function controlMessage(id,entry,text) {
     entry.screenView=extra;
     applyViews(entry);
   } else if (kind==='record') receiveRecordControl(entry,value,extra);
+  else if (kind==='text') receiveScribe(id,entry,value,extra);
 }
 document.addEventListener('visibilitychange',requestViews);
 
@@ -2784,13 +2816,48 @@ function recordUI(label='') {
   if (!label && recorders.size && byId('recordDialog').classList.contains('hidden')) label=T('Согласие дано · Отозвать');
   recBadge.hidden=!label;
   recBadge.textContent=label;
+  const writers=[...(capture?.started && !capture.stopping?[T('вы')]:[]),...others];
+  recBadge.dataset.who=byId('recordBtn').dataset.who=writers.length?T`Кто записывает: ${writers.join(', ')}`:'';
   const mine=!!(capture || recordRequest);
   byId('recordBtn').classList.toggle('active',mine);
-  byId('moreRecord').textContent=byId('recordBtn').title=mine?T('Остановить запись'):others.length?T('Записать и себе'):T('Записать звонок');
+  byId('recordBtn').title=mine?T('Остановить запись'):others.length?T('Записать и себе'):T('Записать звонок');
   byId('recordBtn').setAttribute('aria-label',byId('recordBtn').title);
+  if (writers.length) byId('recordBtn').title='';
+  showLive();
   postNativeCallState();
   if (joined && byId('peopleBody').offsetParent) renderParticipants();
 }
+// Who is writing: on a computer under the pointer, on a phone one short badge that opens the list.
+function showTip(el) {
+  const tip=byId('whoTip');
+  const tool=el?.closest('.tiles');
+  tip.hidden=!(tool || el?.dataset.who) || !el.offsetWidth; if (tip.hidden) return;
+  tip.textContent=tool?el.getAttribute('aria-label'):el.dataset.who+(el.id==='recordBtn'?'\n'+el.getAttribute('aria-label'):'');
+  const r=el.getBoundingClientRect();
+  tip.style.left=Math.max(8,Math.min(innerWidth-tip.offsetWidth-8,r.left+r.width/2-tip.offsetWidth/2))+'px';
+  tip.style.top=(tool || r.top>innerHeight/2?r.top-tip.offsetHeight-8:r.bottom+8)+'px';
+}
+for (const el of [...['recordBtn','recordBadge','speechBadge'].map(byId),...document.querySelectorAll('.tiles button')]) {
+  el.addEventListener('pointerenter',e=>{ if (e.pointerType==='mouse') showTip(el); });
+  for (const type of ['pointerleave','click']) el.addEventListener(type,()=>showTip());
+}
+function showLive() {
+  const words=byId('speechBadge'), live=byId('liveBadge'), parts=[...(recBadge.hidden?[]:[T('Запись')]),...(words.hidden?[]:[T('Расшифровка')])];
+  live.hidden=!parts.length;
+  live.textContent=parts.length?(recBadge.dataset.who || words.dataset.who?'● ':'')+parts.join(' + '):'';
+  live.style.background=recBadge.hidden?'#26306fef':'';
+  if (byId('whoTip').hidden===false) showTip([recBadge,byId('recordBtn'),words].find(b=>b.matches(':hover')));
+  if (byId('liveDialog').classList.contains('hidden')) return;
+  if (!parts.length) return closeSheet('liveDialog');
+  byId('liveRows').replaceChildren(...[[recBadge,recordBadgeAction],[words,speechBadgeAction]].filter(([b])=>!b.hidden).map(([b,action])=>{
+    // A badge says what is going on and, after the last dot, what a tap does.
+    const row=document.createElement('div'), cut=b.textContent.search(/[·・][^·・]*$/);
+    row.className='live-row'; row.textContent=b.dataset.who || (cut>0?b.textContent.slice(0,cut).trim():b.textContent);
+    if (cut>0) { const stop=document.createElement('button'); stop.className='btn-ghost btn-full'; stop.textContent=b.textContent.slice(cut+1).trim(); stop.onclick=()=>{closeSheet('liveDialog'); action();}; row.append(stop); }
+    return row;
+  }));
+}
+function openLive() { byId('liveDialog').classList.remove('hidden'); showLive(); }
 // The badge stops: my own recording first, otherwise everybody's, because my consent is gone.
 function recordBadgeAction() {
   if (capture) return stopRecording();
@@ -3550,7 +3617,7 @@ function removePeer(id) {
   const entry = peers.get(id);
   if (!entry) return;
   recordingRosterChanged();
-  peers.delete(id);
+  peers.delete(id); pruneScribes();
   closePeer(entry);
   showLinkState();
   updateAudioBanner();
@@ -3762,7 +3829,7 @@ async function rejoinCall() {
   recordingRosterChanged();
   // Only the relay was out of reach: the same call goes on, and working connections stay.
   const resume = [...peers.values()].some(mediaFlows);
-  const drop = keep => { for (const [id, entry] of [...peers]) if (!keep(entry)) { peers.delete(id); closePeer(entry); } };
+  const drop = keep => { for (const [id, entry] of [...peers]) if (!keep(entry)) { peers.delete(id); closePeer(entry); } pruneScribes(); };
   drop(entry => resume && mediaFlows(entry));
   if (!resume) { const old = myPeerId; myPeerId = newPeerId(); renameInRooms(old); }
   departed.clear(); latestPeers = [];
@@ -5222,12 +5289,12 @@ async function executeLeave(endForAll) {
   await request;
 }
 function finishCleanup(showEnded, title, desc) {
-  const record=stopRecording(), words=speech.on || speech.lines.length ? endTranscript() : null;
+  const record=stopRecording(), words=speech.id || speech.on || speech.lines.length ? endTranscript() : null;
   const saving=record && words ? Promise.all([record,words]).then(([r])=>r) : record || words;
   byId('endedChat').hidden=!chatLog.size;
   cancelRequest();
   revokeRecording();
-  closeSheet('moreDialog');closeSheet('avatarDialog');
+  closeSheet('moreDialog');closeSheet('avatarDialog');closeSheet('liveDialog');showTip();
   if (!saving && byId('saveRecording').hidden) closeSheet('recordDialog');
   stageRoot.classList.remove('clean','page-full');
   restoreCallView();
@@ -5241,7 +5308,7 @@ function finishCleanup(showEnded, title, desc) {
   const acEl = document.getElementById('acousticStage'); if (acEl) acEl.classList.add('hidden');
   stageRoot.classList.remove('hud-idle');
   for (const entry of peers.values()) closePeer(entry);
-  peers.clear(); latestPeers = []; latestWaiting = [];
+  peers.clear(); latestPeers = []; latestWaiting = []; pruneScribes();
   showLinkState();
   updateAudioBanner();
   document.getElementById('micError').classList.add('hidden');
@@ -5355,9 +5422,10 @@ async function saveFile(blob, name) {
 }
 // === Speech to text ===
 // Only in the COM42 apps: the app runs an open model on this computer (com42Speech), the page gives it the phrases of
-// every participant separately, so the text has names. The others see nothing until the text is sent to the chat.
+// every participant separately, so the text has names. Everybody is asked first and sees who is
+// writing; the text itself stays with that person until it is sent to the chat.
 const speechBridge = window.webkit?.messageHandlers?.com42Speech;
-const speech = { on:false, busy:false, lines:[], ears:new Map(), waiting:0, queue:Promise.resolve(), model:null, error:'', timer:null, auto:false };
+const speech = { on:false, busy:false, lines:[], ears:new Map(), id:null, asked:new Map(), agreed:new Set(), told:new Map(), waiting:0, queue:Promise.resolve(), model:null, error:'', timer:null, auto:false };
 const speechCall = (action, data) => speechBridge.postMessage(data ? {action, data} : {action});
 if (speechBridge) byId('tabSpeech').hidden = byId('moreSpeech').hidden = false;
 async function askSpeech(action = 'status') {
@@ -5365,7 +5433,7 @@ async function askSpeech(action = 'status') {
   try { speech.model = await speechCall(action); } catch { speech.model = null; }
   clearTimeout(speech.timer);
   if (speech.model?.loading) speech.timer = setTimeout(askSpeech, 700);
-  else if (speech.auto && speech.model?.installed) { speech.auto = false; if (joined) return startTranscript(); }
+  else if (speech.auto && speech.model?.installed) { speech.auto = false; if (joined) return askEveryone(); }
   showSpeech();
 }
 function showSpeech() {
@@ -5374,16 +5442,19 @@ function showSpeech() {
   main.disabled = speech.busy; main.classList.toggle('primary', !speech.on);
   bar.hidden = !m?.loading; if (m?.loading) bar.value = m.received / m.total;
   let note, button;
-  if (speech.on) { note = speech.waiting > 1 ? T`Слушаю. В очереди фраз: ${speech.waiting}` : T('Слушаю. Текст появляется после каждой фразы.'); button = T('Остановить'); }
+  const quiet = speech.id ? unasked() : [];
+  if (speech.on && quiet.length) { note = T`Пауза: ждём согласия. Не ответили: ${quiet.map(e => e.name).join(', ')}`; button = T('Остановить'); }
+  else if (speech.on) { note = speech.waiting > 1 ? T`Слушаю. В очереди фраз: ${speech.waiting}` : T('Слушаю. Текст появляется после каждой фразы.'); button = T('Остановить'); }
   else if (speech.busy) { note = T('Готовлю модель, это может занять до минуты…'); button = T('Начать'); }
+  else if (speech.id) { note = T`Ждём согласия участников: ${quiet.length}`; button = T('Отменить'); }
   else if (m?.loading) { note = m.received < m.total ? T`Скачиваю модель: ${gb(m.received)} из ${gb(m.total)} ГБ` : T('Проверяю модель…'); button = T('Отменить'); }
-  else if (m?.installed) { note = T('Речь превращается в текст на этом компьютере. Звук никуда не отправляется.'); button = speech.lines.length ? T('Продолжить') : T('Начать'); }
+  else if (m?.installed) { note = T('Речь превращается в текст на этом компьютере. Звук никуда не отправляется. Сначала спросим согласие у всех.'); button = speech.lines.length ? T('Продолжить') : T('Начать'); }
   else { note = T`Нужна модель Qwen3-ASR: ${gb(m?.total || 1.5e9)} ГБ, скачивается один раз. Дальше всё работает на этом компьютере, звук никуда не отправляется.`; button = T('Скачать и начать'); }
   const why = errors[speech.error || m?.error]; if (why && !speech.on && !speech.busy && !m?.loading) note = why + ' ' + (m?.installed ? '' : note);
   byId('speechNote').textContent = note; main.textContent = button;
   byId('speechShare').hidden = byId('speechSave').hidden = !speech.lines.length;
   byId('speechShare').disabled = !speech.lines.some(l => !l.shared);
-  byId('speechRemove').hidden = !m?.installed || speech.on || speech.busy;
+  byId('speechRemove').hidden = !m?.installed || speech.id || speech.on || speech.busy;
   const box = byId('speechLines'), end = box.scrollHeight - box.scrollTop - box.clientHeight < 60;
   box.replaceChildren(...speech.lines.map(l => {
     const el = document.createElement('div'), meta = document.createElement('div'), body = document.createElement('div');
@@ -5392,13 +5463,102 @@ function showSpeech() {
   if (end) box.scrollTop = box.scrollHeight;
 }
 function speechAction() {
-  if (speech.on) return stopTranscript();
+  if (speech.id) return stopTranscript();
   if (speech.model?.loading) { speech.auto = false; return askSpeech('cancel'); }
-  if (speech.model?.installed) return startTranscript();
+  if (speech.model?.installed) return askEveryone();
   speech.auto = true; speech.error = ''; return askSpeech('fetch');
 }
+// Everybody in the call has to agree, and whoever comes later is asked too: until the answer nobody is written down.
+// One refusal, one withdrawal or no answer stops it. My own transcript lives in speech, the others' in scribes.
+const scribes = new Map(), granted = new Map();
+const unasked = () => [...peers.values()].filter(e => !e.com42Hidden && !speech.agreed.has(e));
+function askEveryone() {
+  if (speech.id || speech.on || speech.busy || !joined || isWaiting) return;
+  Object.assign(speech, {id:crypto.randomUUID(), asked:new Map(), agreed:new Set(), told:new Map(), error:''});
+  speech.pulse = setInterval(consentTick, 500); consentTick();
+}
+function consentTick() {
+  if (!speech.id) return;
+  const wait = unasked();
+  for (const e of wait) {
+    if (!speech.asked.has(e)) { if (sendControl(e, 'text:ask:' + speech.id)) speech.asked.set(e, Date.now()); }
+    else if (Date.now() - speech.asked.get(e) > 65000) return refuseTranscript(T`Нет ответа: ${e.name}. Расшифровка остановлена.`);
+  }
+  if (!wait.length && !speech.on && !speech.busy) startTranscript();
+  if (speech.on) {
+    followVoices();
+    const state = wait.length ? 'hold' : 'on';
+    for (const e of peers.values()) if (speech.agreed.has(e) && speech.told.get(e) !== state && sendControl(e, `text:${state}:${speech.id}`)) speech.told.set(e, state);
+  }
+  const look = [speech.on, speech.busy, ...wait.map(e => e.name)].join();
+  if (look !== speech.look) { speech.look = look; showSpeech(); showScribes(); }
+}
+function forgetConsent() {
+  if (!speech.id) return;
+  for (const e of peers.values()) if (speech.asked.has(e)) sendControl(e, 'text:end:' + speech.id);
+  clearInterval(speech.pulse); speech.id = null; speech.look = ''; showScribes();
+}
+function refuseTranscript(why) { stopTranscript(); showSpeech(); showToast(why); }
+function receiveScribe(from, entry, kind, id) {
+  if (!/^[0-9a-f-]{36}$/.test(id || '')) return;
+  if (kind === 'yes' || kind === 'no') {
+    if (speech.id !== id || !speech.asked.has(entry)) return;
+    if (kind === 'no') return refuseTranscript(speech.agreed.has(entry) ? T`${entry.name} останавливает расшифровку` : T`${entry.name} не соглашается на расшифровку`);
+    speech.agreed.add(entry); return consentTick();
+  }
+  let s = scribes.get(id);
+  if (s && s.entry !== entry) return;
+  if (kind === 'ask') {
+    if (granted.get(id) === from) { if (!s) scribes.set(id, {entry, id, state:'yes'}); sendControl(entry, 'text:yes:' + id); return showScribes(); }
+    if (s) return;
+    s = {entry, id, from, state:'ask', until:Date.now() + 60000}; scribes.set(id, s);
+    s.timer = setInterval(() => askConsent(s), 400); askConsent(s);
+  } else if (kind === 'on' || kind === 'hold') {
+    if (granted.get(id) !== from) return sendControl(entry, 'text:no:' + id);
+    if (!s) scribes.set(id, s = {entry, id, state:'yes'});
+    if (s.state === 'yes') noteArrival(T`${entry.name} расшифровывает разговор`);
+    s.state = kind; showScribes();
+  } else if (kind === 'end' && s) {
+    if (s.state === 'on' || s.state === 'hold') noteArrival(T`${entry.name} больше не расшифровывает разговор`, true);
+    granted.delete(id); dropScribe(s);
+  }
+}
+// Another question may be open already, then this one waits for its turn.
+function askConsent(s) {
+  if (scribes.get(s.id) !== s || s.state !== 'ask') return clearInterval(s.timer);
+  if (Date.now() > s.until) return refuseScribe(s);
+  if (!byId('recordDialog').classList.contains('hidden') || !byId('leaveModal').classList.contains('hidden')) return;
+  recordDialog(T('Разрешить расшифровку?'), T`${s.entry.name} хочет превратить разговор в текст с именами говорящих. Текст можно будет отправить в чат. Речь распознаётся на устройстве этого участника, звук не сохраняется. Остановить может каждый в любой момент.`,
+    T('Разрешить'), () => { if (scribes.get(s.id) !== s) return; s.state = 'yes'; clearInterval(s.timer); granted.set(s.id, s.from); sendControl(s.entry, 'text:yes:' + s.id); showScribes(); },
+    T('Отклонить'), () => refuseScribe(s));
+  s.shown = byId('recordOk').onclick;
+}
+function dropScribe(s) {
+  clearInterval(s.timer); scribes.delete(s.id);
+  if (s.state === 'ask' && s.shown && byId('recordOk').onclick === s.shown) closeSheet('recordDialog');
+  showScribes();
+}
+function refuseScribe(s) { if (scribes.get(s.id) !== s) return; granted.delete(s.id); sendControl(s.entry, 'text:no:' + s.id); dropScribe(s); }
+function pruneScribes() { const here = new Set(peers.values()); for (const s of [...scribes.values()]) if (!here.has(s.entry)) dropScribe(s); if (!joined) granted.clear(); }
+function showScribes() {
+  const others = [...scribes.values()].filter(s => s.state === 'on' || s.state === 'hold'), badge = byId('speechBadge');
+  const names = [...(speech.id && speech.on ? [T('вы')] : []), ...others.map(s => s.entry.name)], who = names.length > 3 ? names.slice(0, 2).join(', ') + ' +' + (names.length - 2) : names.join(', ');
+  const held = speech.id && speech.on ? unasked().length > 0 : others.length > 0 && others.every(s => s.state === 'hold');
+  badge.textContent = names.length ? held ? T`Расшифровка на паузе: ${who} · Остановить` : T`● Идёт расшифровка: ${who} · Остановить`
+    : speech.id ? speech.busy ? T('Готовим расшифровку · Отменить') : T`Ждём согласия на расшифровку · ${unasked().length} · Отменить`
+    : [...scribes.values()].some(s => s.state === 'yes') ? T('Согласие на расшифровку дано · Отозвать') : '';
+  badge.hidden = !badge.textContent;
+  badge.dataset.who = names.length ? T`Кто расшифровывает: ${names.join(', ')}` : '';
+  showLive();
+}
+// The badge stops my own transcript first, otherwise everybody's, because my consent is gone.
+function speechBadgeAction() {
+  if (speech.id) return stopTranscript();
+  for (const s of [...scribes.values()]) refuseScribe(s);
+}
 async function startTranscript() {
-  if (speech.on || speech.busy || !joined) return;
+  if (speech.on || speech.busy || !joined || !speech.id) return;
+  const {id} = speech;
   speech.busy = true; speech.error = ''; showSpeech();
   let ac;
   try {
@@ -5407,14 +5567,14 @@ async function startTranscript() {
     const url = URL.createObjectURL(new Blob([byId('speechListener').textContent], {type:'text/javascript'}));
     await ac.audioWorklet.addModule(url).finally(() => URL.revokeObjectURL(url));
     ac.resume().catch(() => {});
-    if (!joined) throw Error('ended');
-    speech.ac = ac; speech.on = true; speech.follow = setInterval(followVoices, 500); followVoices();
-  } catch (e) { ac?.close(); speech.error = joined ? 'engine' : ''; speechCall('stop').catch(() => {}); }
-  speech.busy = false; showSpeech();
+    if (!joined || speech.id !== id) throw Error('ended');
+    speech.ac = ac; speech.on = true;
+  } catch (e) { ac?.close(); speech.error = joined && speech.id === id ? 'engine' : ''; forgetConsent(); await speechCall('stop').catch(() => {}); }
+  speech.busy = false; consentTick(); showSpeech();
 }
 // Tracks change during a call: another microphone, cleaner on or off, a new connection.
 function followVoices() {
-  const now = new Map([[myPeerId, [myName, localStream?.getAudioTracks()[0]]], ...[...peers].filter(([, e]) => !e.com42Hidden).map(([id, e]) => [id, [e.name, e.voiceCopy]])]);
+  const now = new Map(unasked().length ? [] : [[myPeerId, [myName, localStream?.getAudioTracks()[0]]], ...[...peers].filter(([, e]) => !e.com42Hidden).map(([id, e]) => [id, [e.name, e.voiceCopy]])]);
   for (const [id, ear] of speech.ears) if (now.get(id)?.[1] !== ear.track) { ear.source.disconnect(); ear.node.port.postMessage('end'); setTimeout(() => ear.node.disconnect(), 200); speech.ears.delete(id); }
   for (const [id, [name, track]] of now) {
     if (speech.ears.has(id) || track?.readyState !== 'live') continue;
@@ -5435,8 +5595,9 @@ function hearPhrase(name, at, pcm) {
 }
 // The last phrases are finished before the model is put away.
 async function stopTranscript() {
-  if (!speech.on) return;
-  speech.on = false; speech.busy = true; clearInterval(speech.follow); showSpeech();
+  forgetConsent();
+  if (!speech.on) return showSpeech();
+  speech.on = false; speech.busy = true; showSpeech();
   for (const ear of speech.ears.values()) ear.node.port.postMessage('end');
   await new Promise(done => setTimeout(done, 150));
   const ac = speech.ac; speech.ears.clear();
